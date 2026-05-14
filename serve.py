@@ -57,6 +57,7 @@ def _load_song(slug_dir: Path) -> dict | None:
     return {
         "slug": slug_dir.name,
         "title": Path(data["input"]).stem,
+        "input": data.get("input", ""),
         "key": data["key"]["key"],
         "key_conf": data["key"]["confidence"],
         "bpm": data["bpm"],
@@ -109,15 +110,29 @@ def render_homepage(port: int = 8765) -> str:
             badges += '<span class="badge">samples</span>'
         if s["has_lyrics"]:
             badges += '<span class="badge">lyrics</span>'
+        # re-analyze form runs the existing local audio file again (no re-download)
+        # `input` may be missing on legacy entries; in that case skip the button
+        reanalyze_html = ""
+        if s.get("input"):
+            reanalyze_html = (
+                f'<form class="reanalyze" method="POST" action="/analyze" '
+                f'onsubmit="return confirm(\'Re-analyze {s["title"].replace(chr(39), chr(92)+chr(39))}? This will re-run demucs + librosa on the existing audio (a few minutes).\');">'
+                f'<input type="hidden" name="src" value="{s["input"]}">'
+                f'<button type="submit" title="re-analyze (re-runs demucs + chops)">↻</button>'
+                f'</form>'
+            )
         song_cards += f"""
-    <a class="song-card" href="{s['report']}">
-      <div class="cover">{cover_html}</div>
-      <div class="meta">
-        <div class="title">{s['title']}</div>
-        <div class="stats"><span>{_sharp(s['key'])}</span><span>{s['bpm']:.0f} bpm</span><span>{_fmt_mss(s['duration'])}</span></div>
-        <div class="badges">{badges}</div>
-      </div>
-    </a>"""
+    <div class="song-card">
+      <a class="song-link" href="{s['report']}">
+        <div class="cover">{cover_html}</div>
+        <div class="meta">
+          <div class="title">{s['title']}</div>
+          <div class="stats"><span>{_sharp(s['key'])}</span><span>{s['bpm']:.0f} bpm</span><span>{_fmt_mss(s['duration'])}</span></div>
+          <div class="badges">{badges}</div>
+        </div>
+      </a>
+      {reanalyze_html}
+    </div>"""
 
     jobs_html = ""
     if active_jobs or done_recent:
@@ -197,8 +212,14 @@ def render_homepage(port: int = 8765) -> str:
   .lib-count{{font-family:'JetBrains Mono',monospace;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.18em;color:var(--ink-faint)}}
 
   .songs{{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1.4rem}}
-  .song-card{{display:flex;flex-direction:column;text-decoration:none;color:var(--ink);background:var(--paper-2);border:1px solid var(--rule);border-radius:6px;overflow:hidden;transition:transform 0.15s,border-color 0.15s,box-shadow 0.15s}}
+  .song-card{{position:relative;display:flex;flex-direction:column;background:var(--paper-2);border:1px solid var(--rule);border-radius:6px;overflow:hidden;transition:transform 0.15s,border-color 0.15s,box-shadow 0.15s}}
   .song-card:hover{{transform:translateY(-3px);border-color:var(--ink-soft);box-shadow:4px 6px 0 rgba(0,0,0,0.04)}}
+  .song-link{{display:flex;flex-direction:column;text-decoration:none;color:var(--ink)}}
+  /* re-analyze button — small floating "↻" in the cover's top-right; only visible on hover */
+  .reanalyze{{position:absolute;top:0.5rem;right:0.5rem;margin:0;opacity:0;transition:opacity 0.15s}}
+  .song-card:hover .reanalyze,.reanalyze:focus-within{{opacity:1}}
+  .reanalyze button{{font-family:'JetBrains Mono',monospace;font-size:0.95rem;width:1.9rem;height:1.9rem;line-height:1;border:1px solid var(--rule);background:rgba(251,250,247,0.92);color:var(--ink-soft);border-radius:50%;cursor:pointer;backdrop-filter:blur(4px)}}
+  .reanalyze button:hover{{background:var(--paper);color:var(--accent);border-color:var(--accent)}}
   .cover{{aspect-ratio:1/1;background:var(--paper-3);position:relative;overflow:hidden}}
   .cover img{{width:100%;height:100%;object-fit:cover;display:block}}
   .placeholder{{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-family:'Fraunces',Georgia,serif;font-size:3rem;color:var(--ink-faint);font-style:italic}}
@@ -610,20 +631,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length).decode("utf-8", errors="replace")
         params = parse_qs(body)
-        url = params.get("url", [""])[0].strip()
-        if not url or not re.match(r"^https?://", url):
-            self.send_error(400, "url required")
+        # accept either `src` (new, used by re-analyze) or `url` (existing form field)
+        src = (params.get("src", [""])[0] or params.get("url", [""])[0]).strip()
+        is_url = bool(re.match(r"^https?://", src))
+        # for re-analysis we pass an absolute local file path; require it to exist
+        if not src or (not is_url and not Path(src).is_file()):
+            self.send_error(400, "src must be an http(s) URL or an existing audio file path")
             return
         jid = uuid.uuid4().hex[:8]
         log_path = JOBS_DIR / f"{jid}.log"
-        job = {"id": jid, "url": url, "status": "running", "log": str(log_path), "started": time.time()}
+        # store a short label for the jobs table — file basename for local re-analyses
+        label = src if is_url else Path(src).name
+        job = {"id": jid, "url": label, "status": "running", "log": str(log_path), "started": time.time()}
         JOBS[jid] = job
 
         def run():
             try:
                 with log_path.open("wb") as lf:
+                    # `highlights` runs grid+oneshots+loops+curation so the report has
+                    # scored loops and a curated "highlights" tab — without it the samples
+                    # browser shows unscored oneshots only and looks empty per stem
                     rc = subprocess.call(
-                        ["./analyze.sh", url, "--chop-mode", "oneshots"],
+                        ["./analyze.sh", src, "--chop-mode", "highlights"],
                         cwd=str(ROOT),
                         stdout=lf, stderr=subprocess.STDOUT,
                     )
