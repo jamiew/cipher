@@ -159,11 +159,13 @@ def render_homepage(port: int = 8765) -> str:
   .wrap{{max-width:1240px;margin:0 auto;padding:2rem 2.5rem 6rem}}
 
   /* MASTHEAD */
-  .mast{{border-top:1px solid var(--ink);padding-top:1.2rem;margin-bottom:1.6rem}}
-  .mast-meta{{display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.2em;color:var(--ink-soft)}}
+  .mast{{position:relative;border-top:1px solid var(--ink);padding-top:1.2rem;margin-bottom:1.6rem;min-height:360px}}
+  .mast-meta{{position:relative;z-index:2;display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.2em;color:var(--ink-soft)}}
   .mast-meta strong{{color:var(--ink);font-weight:500}}
-  h1.title{{font-family:'Fraunces',Georgia,serif;font-weight:380;font-variation-settings:"opsz" 144,"SOFT" 100;font-size:clamp(2.4rem,5.5vw,4rem);line-height:0.96;letter-spacing:-0.022em;margin:0.5rem 0 0}}
+  h1.title{{position:relative;z-index:2;display:inline-block;font-family:'Fraunces',Georgia,serif;font-weight:380;font-variation-settings:"opsz" 144,"SOFT" 100;font-size:clamp(2.4rem,5.5vw,4rem);line-height:0.96;letter-spacing:-0.022em;margin:0.5rem 0 0}}
   h1.title em{{font-style:italic;color:var(--accent);font-weight:320}}
+  .mast-art{{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}}
+  @media (max-width:720px){{.mast-art{{display:none}}.mast{{min-height:0}}}}
   .dek{{font-family:'Fraunces',Georgia,serif;font-style:italic;font-weight:350;font-size:1.15rem;color:var(--ink-soft);margin:0 0 2rem;max-width:60ch}}
 
   /* SUBMIT FORM */
@@ -213,10 +215,11 @@ def render_homepage(port: int = 8765) -> str:
 
 <header class="mast">
   <div class="mast-meta">
-    <span><strong>Analisi</strong> · Local Music Analysis Library</span>
+    <span>Music Analysis Tool</span>
     <span>localhost:{port}</span>
   </div>
   <h1 class="title">Analisi</h1>
+  <canvas class="mast-art" aria-hidden="true"></canvas>
 </header>
 
 <form class="new-form" method="POST" action="/analyze">
@@ -243,6 +246,131 @@ def render_homepage(port: int = 8765) -> str:
   // auto-refresh page when there are running jobs so the user sees them complete
   const hasRunning = {('true' if active_jobs else 'false')};
   if (hasRunning) setTimeout(() => location.reload(), 5000);
+</script>
+<script>
+// harmonograph — slow decaying coupled-pendulum figure, classy & musical
+(() => {{
+  const canvas = document.querySelector('.mast-art');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const PAPER = '#fbfaf7';
+  const INK_PALETTE = [
+    'rgba(22,20,15,0.40)', 'rgba(22,20,15,0.40)', 'rgba(22,20,15,0.40)',
+    'rgba(122,27,20,0.46)', 'rgba(200,149,41,0.55)'
+  ];
+  let W = 0, H = 0, dpr = 1;
+
+  function resize() {{
+    dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    const r = canvas.getBoundingClientRect();
+    W = r.width; H = r.height;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(0, 0, W, H);
+  }}
+  resize();
+  window.addEventListener('resize', () => {{ resize(); fig = makeFig(); t = 0; }});
+
+  // ratios near small-integer harmonic ratios — the consonant ones
+  const RATIOS = [[2,3],[3,4],[3,5],[4,5],[5,6],[5,7],[2,5]];
+  function rand(a,b) {{ return a + Math.random() * (b - a); }}
+
+  function makeFig() {{
+    const [p, q] = RATIOS[(Math.random() * RATIOS.length) | 0];
+    const base = rand(1.6, 2.4);
+    // tiny detuning so the figure precesses slowly — never quite closes
+    const fx1 = base * p * (1 + rand(-0.004, 0.004));
+    const fy1 = base * q * (1 + rand(-0.004, 0.004));
+    const fx2 = base * (p + (Math.random() < 0.5 ? 1 : -1)) * (1 + rand(-0.01, 0.01));
+    const fy2 = base * (q + (Math.random() < 0.5 ? 1 : -1)) * (1 + rand(-0.01, 0.01));
+    return {{
+      fx1, fy1, fx2, fy2,
+      px1: rand(0, Math.PI*2), py1: rand(0, Math.PI*2),
+      px2: rand(0, Math.PI*2), py2: rand(0, Math.PI*2),
+      d1: rand(0.012, 0.022),
+      d2: rand(0.020, 0.040),
+      stroke: INK_PALETTE[(Math.random() * INK_PALETTE.length) | 0],
+      lifeMs: rand(20000, 28000),
+    }};
+  }}
+
+  function pt(f, t) {{
+    const A = Math.exp(-f.d1 * t), B = Math.exp(-f.d2 * t) * 0.55;
+    const x = A * Math.sin(f.fx1 * t + f.px1) + B * Math.sin(f.fx2 * t + f.px2);
+    const y = A * Math.sin(f.fy1 * t + f.py1) + B * Math.sin(f.fy2 * t + f.py2);
+    return [x, y];
+  }}
+
+  let fig = makeFig();
+  let t = 0;
+  let phase = 'draw';  // 'draw' | 'fade'
+  let fadeStart = 0;
+  let last = performance.now();
+
+  // origin anchored near the wordmark on the left; figure radiates out toward
+  // the right/top/bottom. since a harmonograph is symmetric about origin, the
+  // left half of the curve clips off-canvas — which is what we want.
+  function origin() {{ return [W * 0.18, H * 0.58]; }}
+  function scale() {{ return Math.min(W * 0.62, H * 0.95); }}
+
+  function step(now) {{
+    const dt = Math.min(0.05, (now - last) / 1000);  // seconds; clamp tab-switch jumps
+    last = now;
+
+    if (phase === 'draw') {{
+      const [ox, oy] = origin();
+      const s = scale();
+      ctx.strokeStyle = fig.stroke;
+      ctx.lineWidth = 1.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      // sub-step for smoothness
+      const steps = 6;
+      const sdt = dt / steps;
+      const [x0, y0] = pt(fig, t);
+      ctx.moveTo(ox + x0 * s, oy + y0 * s);
+      for (let i = 1; i <= steps; i++) {{
+        const [x, y] = pt(fig, t + i * sdt);
+        ctx.lineTo(ox + x * s, oy + y * s);
+      }}
+      ctx.stroke();
+      t += dt;
+      if (t * 1000 > fig.lifeMs) {{ phase = 'fade'; fadeStart = now; }}
+    }} else {{
+      const k = Math.min(1, (now - fadeStart) / 2200);
+      ctx.fillStyle = 'rgba(251,250,247,' + (0.04 + k * 0.08).toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+      if (k >= 1) {{
+        ctx.fillStyle = PAPER;
+        ctx.fillRect(0, 0, W, H);
+        fig = makeFig(); t = 0; phase = 'draw';
+      }}
+    }}
+    raf = requestAnimationFrame(step);
+  }}
+
+  let raf;
+  if (reduced) {{
+    // draw a single static figure, no animation
+    const [ox, oy] = origin();
+    const s = scale();
+    ctx.strokeStyle = fig.stroke;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    const [x0, y0] = pt(fig, 0);
+    ctx.moveTo(ox + x0 * s, oy + y0 * s);
+    for (let tt = 0; tt < 18; tt += 0.012) {{
+      const [x, y] = pt(fig, tt);
+      ctx.lineTo(ox + x * s, oy + y * s);
+    }}
+    ctx.stroke();
+  }} else {{
+    raf = requestAnimationFrame(step);
+  }}
+}})();
 </script>
 </body></html>"""
 
