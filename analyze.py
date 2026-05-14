@@ -58,6 +58,20 @@ stem_colors = {
 # section colors used by both matplotlib and wavesurfer regions
 section_colors = ["#fde2e2", "#e2f0fd", "#e2fde9", "#fdf5e2", "#f0e2fd", "#e2fdf5", "#fdede2", "#edfde2"]
 
+# section accent palette — same hue family as stem_colors so sections "rhyme" with the stems they highlight,
+# but rotated through 8 distinct hues so consecutive sections never collide.
+# order: warm → cool, with 5 echoes of stem hues (vocals/guitar/piano/other/bass) + 3 bridge hues.
+section_palette = [
+    "#e35d6a",  # vocals red
+    "#f59e0b",  # guitar orange
+    "#facc15",  # bridge: amber
+    "#10b981",  # piano green
+    "#06b6d4",  # bridge: cyan
+    "#5b8def",  # other blue
+    "#8b5cf6",  # bass purple
+    "#ec4899",  # bridge: pink
+]
+
 
 def slugify(name: str) -> str:
     stem = Path(name).stem
@@ -301,6 +315,18 @@ def _chord_progression_summary(merged: list[dict], beat_dur: float) -> list[dict
     return summary
 
 
+def _info(html: str) -> str:
+    """Inline (i) icon that toggles a popover with the given explainer HTML.
+    Uses <details>/<summary> so it works without JS and is keyboard-accessible."""
+    icon = ('<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'
+            '<circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.2"/>'
+            '<circle cx="8" cy="4.5" r="0.9" fill="currentColor"/>'
+            '<path d="M8 7v5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/>'
+            '</svg>')
+    return (f'<details class="block-info"><summary aria-label="about this section" title="about this section">{icon}</summary>'
+            f'<div class="block-info-body">{html}</div></details>')
+
+
 def _fmt_mss(t: float, _pos: int | None = None) -> str:
     return f"{int(t // 60)}:{int(t % 60):02d}"
 
@@ -504,6 +530,7 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
         "sections": sections,
         "stems": stems_data,
         "stem_colors": {k.replace(".wav", ""): v for k, v in stem_colors.items()},
+        "section_palette": section_palette,
         "samples": sample_data,
         "slug": slugify(src.name),
     }
@@ -521,7 +548,16 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     )
 
     prog_html = "<br>".join(prog_lines) if prog_lines else "(no chords detected)"
-    sections_html = "".join(f'<span class="sect-tag">{s["label"]} · {_fmt_mss(s["start"])}–{_fmt_mss(s["end"])}</span>' for s in sections) or "(none)"
+    sections_html = "".join(
+        f'<button class="sect-btn" data-start="{s["start"]:.3f}" data-end="{s["end"]:.3f}" '
+        f'style="--sc:{section_palette[i % len(section_palette)]}" '
+        f'title="play from {_fmt_mss(s["start"])}">'
+        f'<span class="sect-dot" aria-hidden="true"></span>'
+        f'<span class="sect-name">{s["label"]}</span>'
+        f'<span class="sect-time">{_fmt_mss(s["start"])}</span>'
+        f'</button>'
+        for i, s in enumerate(sections)
+    ) or "(none)"
 
     # rebuild lyrics_section in new style if present
     if lyrics:
@@ -529,17 +565,36 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
             f'<div class="lyric-row"><span class="lyric-t">{_fmt_mss(l["start"])}</span><span class="lyric-text">{l["text"]}</span></div>'
             for l in lyrics
         )
+        lyrics_info = _info("Whisper transcription of the isolated vocals stem. May skip instrumental passages or invent phrases when the model isn't sure.")
         lyrics_section = f'''
-<section class="block">
+<section class="block" id="sec-lyrics">
   <header class="block-head">
     <span class="num">06</span>
     <h2 class="display">Lyrics<em> — transcribed</em></h2>
+    {lyrics_info}
   </header>
-  <p class="dek">Whisper transcription of the isolated vocals stem. May skip instrumental passages or invent phrases when the model isn't sure.</p>
   <div class="lyrics-box">{lyric_rows}</div>
 </section>'''
     else:
         lyrics_section = ""
+
+    title_html = re.sub(r' \[([A-Za-z0-9_-]{11})\]', r' <span class="title-id">\1</span>', src.stem)
+
+    # section explainers — surfaced via (i) popovers instead of inline prose
+    info_shape = "A bird's-eye view of the recording. Click anywhere on the waveform to jump there. Colored bands are the auto-detected structural sections."
+    info_stems = "Demucs's six-source model decomposes the mix into vocals, drums, bass, guitar, piano, and a catch-all <em>other</em>. Stems can play together; starting the main mix pauses all stems, and vice versa."
+    info_midi = "<code>bass.mid</code> is monophonic pitch from the isolated bass stem (librosa pyin). <code>basic_pitch.mid</code> is Spotify's polyphonic transcription of the full mix."
+    info_chords = "Chord labels inferred from chroma + template matching. Hue encodes the root note; saturation distinguishes major (vivid) from minor (muted)."
+    info_voicings = "Two octaves of keyboard. Click any chord below; the triad lights up. Useful for studying transitions or learning the changes by ear."
+    info_samples = ('Auto-chopped samples from each stem: <em>highlights</em> (curated), <em>oneshots</em> (transient hits), '
+                    '<em>loops</em> (repeating phrases), <em>grid</em> (beat-aligned slices). '
+                    'Click a tile to play. Keys: '
+                    '<code class="kbd">S</code> save, <code class="kbd">F</code> filter to saved, '
+                    '<code class="kbd">←↑→↓</code> navigate, <code class="kbd">space</code> play, '
+                    '<code class="kbd">1/2/3</code> view, <code class="kbd">M/T</code> cycle mode/stem.')
+    info_chroma = "Energy in each of the 12 pitch classes across time. Bright horizontal bands reveal which notes dominate when; the brightest rows often correlate with the song's tonal center."
+    info_energy = "Top: RMS loudness in decibels — peaks mark emotional crescendos. Bottom: spectral centroid in Hz — rises with treble content, cymbals, distortion, vocal sibilance."
+    info_tempo = "Rhythmic energy by candidate BPM at each moment. The brightest horizontal band is the song's tempo; harmonics appear at half- and double-time. Wobbles reveal tempo drift or ambiguous downbeats."
 
     html = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>{src.stem} — analysis</title>
@@ -584,6 +639,77 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 
   .wrap {{ max-width: 1180px; margin: 0 auto; padding: 4rem 2.5rem 8rem; }}
 
+  /* TOPBAR --------------------------------------------------- */
+  .topbar-wrap {{
+    position: sticky; top: 0; z-index: 60;
+    background: rgba(251, 250, 247, 0.92);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--rule);
+  }}
+  .topbar {{
+    max-width: 1300px; margin: 0 auto;
+    padding: 0.55rem 2.5rem 0.5rem;
+  }}
+  .topbar-row {{
+    display: grid;
+    grid-template-columns: 2.4rem minmax(140px, 1fr) minmax(220px, 2fr) 5rem;
+    gap: 0.9rem; align-items: center;
+  }}
+  .topbar-play {{
+    width: 2.2rem; height: 2.2rem; border-radius: 50%;
+    background: var(--ink); color: var(--paper);
+    border: none; cursor: pointer; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s, transform 0.1s;
+  }}
+  .topbar-play:hover {{ background: var(--accent); transform: scale(1.06); }}
+  .topbar-play svg {{ fill: var(--paper); margin-left: 1px; pointer-events: none; }}
+  .topbar-play.playing svg {{ margin-left: 0; }}
+  .topbar-title {{
+    font-family: 'Fraunces', Georgia, serif;
+    font-style: italic; font-weight: 420;
+    font-size: 0.98rem; line-height: 1.15;
+    color: var(--ink);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }}
+  .topbar-title .topbar-sub {{
+    display: block;
+    font-family: 'JetBrains Mono', monospace;
+    font-style: normal; font-weight: 400;
+    font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.15em;
+    color: var(--ink-faint); margin-top: 0.1rem;
+  }}
+  .topbar-ws {{ min-width: 0; }}
+  #ws-mini {{ height: 32px; cursor: pointer; }}
+  .topbar-time {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem; color: var(--ink-soft);
+    text-align: right; letter-spacing: 0.04em;
+  }}
+  .topbar-tabs {{
+    display: flex; gap: 0; overflow-x: auto;
+    margin-top: 0.45rem; padding-bottom: 0.15rem;
+    scrollbar-width: thin;
+  }}
+  .tab {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.14em;
+    color: var(--ink-faint); text-decoration: none;
+    padding: 0.4rem 0.85rem 0.35rem;
+    border-bottom: 2px solid transparent;
+    transition: color 0.12s, border-color 0.12s;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }}
+  .tab:hover {{ color: var(--ink); }}
+  .tab .tab-num {{ color: var(--ink-faint); margin-right: 0.4em; font-size: 0.85em; }}
+  .tab.active {{ color: var(--ink); border-bottom-color: var(--accent); }}
+  .tab.active .tab-num {{ color: var(--accent); }}
+
+  /* offset for sticky topbar when jumping to anchors */
+  section.block {{ scroll-margin-top: 8.5rem; }}
+
   /* MASTHEAD ------------------------------------------------- */
   .mast {{ border-top: 1px solid var(--ink); padding-top: 1.2rem; margin-bottom: 3.5rem; }}
   .mast-grid {{
@@ -623,14 +749,14 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     font-variation-settings: "opsz" 144, "SOFT" 100;
   }}
   h1.title .title-id {{
-    font-style: italic;
-    font-weight: 320;
-    color: var(--accent);
-    font-size: 0.32em;
-    letter-spacing: 0;
-    vertical-align: 0.45em;
-    margin-left: 0.3em;
-    font-variation-settings: "opsz" 24, "SOFT" 100;
+    font-family: 'JetBrains Mono', monospace;
+    font-style: normal;
+    font-weight: 400;
+    color: var(--ink-faint);
+    font-size: 0.26em;
+    letter-spacing: 0.04em;
+    vertical-align: 0.7em;
+    margin-left: 0.5em;
   }}
   .dek {{
     font-family: 'Fraunces', Georgia, serif;
@@ -698,14 +824,66 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.18em;
     color: var(--ink); margin-right: 0.5rem;
   }}
-  .sect-tag {{
+  .sect-btn {{
     font-family: 'JetBrains Mono', monospace;
-    font-style: normal;
-    font-size: 0.78rem; color: var(--ink-soft);
-    margin-right: 0.6rem;
+    font-size: 0.72rem; letter-spacing: 0.04em;
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.28rem 0.55rem 0.28rem 0.45rem;
+    margin: 0 0.3rem 0.35rem 0;
+    background: transparent;
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--sc, var(--ink-soft));
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.05s;
+    border-radius: 1px;
   }}
-  .sect-tag::before {{ content: "·"; color: var(--ink-faint); margin-right: 0.4rem; }}
-  .sect-tag:first-of-type::before {{ content: ""; margin: 0; }}
+  .sect-btn:hover {{ background: var(--sc, var(--ink)); color: var(--paper); border-color: var(--sc); }}
+  .sect-btn:hover .sect-dot {{ background: var(--paper); }}
+  .sect-btn:hover .sect-time {{ color: var(--paper); opacity: 0.85; }}
+  .sect-btn:active {{ transform: translateY(1px); }}
+  .sect-btn.active {{ background: color-mix(in srgb, var(--sc) 14%, transparent); color: var(--ink); border-color: var(--sc); }}
+  .sect-btn .sect-dot {{
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--sc, var(--ink-soft));
+    flex: 0 0 6px;
+  }}
+  .sect-btn .sect-name {{ font-weight: 500; color: inherit; }}
+  .sect-btn .sect-time {{ color: var(--ink-faint); }}
+
+  /* (i) info popovers on section headers */
+  .block-info {{ position: relative; display: inline-block; margin-left: 0.4rem; vertical-align: 0.1em; }}
+  .block-info > summary {{
+    list-style: none; cursor: pointer; user-select: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 50%;
+    color: var(--ink-faint);
+    transition: color 0.12s, background 0.12s, transform 0.05s;
+  }}
+  .block-info > summary::-webkit-details-marker {{ display: none; }}
+  .block-info > summary::marker {{ display: none; content: ""; }}
+  .block-info > summary:hover {{ color: var(--ink); background: rgba(0,0,0,0.05); }}
+  .block-info[open] > summary {{ color: var(--accent); }}
+  .block-info-body {{
+    position: absolute; top: calc(100% + 4px); left: -4px;
+    z-index: 20; min-width: 260px; max-width: 380px;
+    background: var(--paper); border: 1px solid var(--ink);
+    box-shadow: 4px 4px 0 var(--ink);
+    padding: 0.8rem 1rem; font-size: 0.92rem; line-height: 1.5;
+    font-family: 'Fraunces', Georgia, serif; font-style: italic;
+    color: var(--ink-soft);
+    animation: info-pop 0.15s ease-out;
+  }}
+  @keyframes info-pop {{
+    from {{ opacity: 0; transform: translateY(-4px); }}
+    to {{ opacity: 1; transform: translateY(0); }}
+  }}
+  @media (max-width: 640px) {{
+    .block-info-body {{
+      position: fixed; left: 1rem; right: 1rem; top: auto; bottom: 1rem;
+      max-width: none; min-width: 0;
+    }}
+  }}
 
   /* SECTION BLOCKS ------------------------------------------- */
   section.block {{ margin: 4.5rem 0 0; padding-top: 1.4rem; border-top: 1px solid var(--rule); }}
@@ -1177,6 +1355,29 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
   }}
 </style>
 </head><body>
+<div class="topbar-wrap">
+  <div class="topbar">
+    <div class="topbar-row">
+      <button class="topbar-play" id="topbar-play" aria-label="play"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
+      <div class="topbar-title">{src.stem.split(' [')[0]}<span class="topbar-sub">{_sharp(key)} · {bpm:.0f} bpm · {_fmt_mss(duration)}</span></div>
+      <div class="topbar-ws"><div id="ws-mini"></div></div>
+      <div class="topbar-time"><span id="time-mini">0:00</span></div>
+    </div>
+    <nav class="topbar-tabs">
+      <a class="tab" href="#sec-shape" data-target="sec-shape"><span class="tab-num">01</span>shape</a>
+      <a class="tab" href="#sec-stems" data-target="sec-stems"><span class="tab-num">02</span>stems</a>
+      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">03</span>data</a>
+      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">04</span>chords</a>
+      <a class="tab" href="#sec-voicings" data-target="sec-voicings"><span class="tab-num">05</span>piano</a>
+      {'<a class="tab" href="#sec-lyrics" data-target="sec-lyrics"><span class="tab-num">06</span>lyrics</a>' if lyrics else ''}
+      <a class="tab" href="#samples-section" data-target="samples-section"><span class="tab-num">07</span>samples</a>
+      <a class="tab" href="#sec-chromagram" data-target="sec-chromagram"><span class="tab-num">08</span>chroma</a>
+      <a class="tab" href="#sec-loudness" data-target="sec-loudness"><span class="tab-num">09</span>loudness</a>
+      <a class="tab" href="#sec-tempogram" data-target="sec-tempogram"><span class="tab-num">10</span>tempo</a>
+    </nav>
+  </div>
+</div>
+
 <div class="wrap">
 
 <header class="mast">
@@ -1187,8 +1388,7 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
         <span><strong>Analisi</strong> · Music Analysis Report</span>
         <span>{_fmt_mss(duration)} · {bpm:.0f} bpm · {_sharp(key)}</span>
       </div>
-      <h1 class="title">{src.stem.replace(' [', ' <span class="title-id">[').replace(']', ']</span>')}</h1>
-      <p class="dek">A close-reading of one song — stems separated, key estimated, beats counted, chords inferred, notes transcribed.</p>
+      <h1 class="title">{title_html}</h1>
     </div>
   </div>
 </header>
@@ -1203,12 +1403,12 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 <p class="meta-line"><span class="meta-label">Alt keys</span> {_sharp(alts)}</p>
 <p class="meta-line"><span class="meta-label">Sections</span> {sections_html}</p>
 
-<section class="block">
+<section class="block" id="sec-shape">
   <header class="block-head">
     <span class="num">01</span>
     <h2 class="display">Song Shape<em> — interactive waveform &amp; sections</em></h2>
+    {_info(info_shape)}
   </header>
-  <p class="dek-sub">A bird's-eye view of the recording. Click anywhere on the waveform to jump there. Colored bands behind are the auto-detected structural sections.</p>
   <div class="ws-main-wrap">
     <button class="ws-play ws-play-main" data-target="main" aria-label="play"><svg viewBox="0 0 16 16" width="16" height="16"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
     <div class="ws-main-inner">
@@ -1218,21 +1418,22 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
   </div>
 </section>
 
-<section class="block">
+<section class="block" id="sec-stems">
   <header class="block-head">
     <span class="num">02</span>
     <h2 class="display">Isolated Stems<em> — six channels</em></h2>
+    {_info(info_stems)}
   </header>
-  <p class="dek-sub">Demucs's six-source model decomposes the mix into vocals, drums, bass, guitar, piano, and a catch-all "other". Tap a play button or click anywhere on a waveform to scrub. Stems can play together; starting the main mix above pauses all stems, and vice versa.</p>
   <div class="stems-list">
 {stem_blocks}
   </div>
 </section>
 
-<section class="block">
+<section class="block" id="sec-data">
   <header class="block-head">
     <span class="num">03</span>
     <h2 class="display">Data <em>&amp;</em> MIDI</h2>
+    {_info(info_midi)}
   </header>
   <div class="two-col">
     <div class="card">
@@ -1254,26 +1455,25 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     <div class="card" style="grid-column: 1 / -1;">
       <h3>MIDI transcriptions</h3>
       <ul>{midi_links}</ul>
-      <p class="dek-sub">bass.mid is monophonic pitch from the isolated bass stem (librosa pyin). basic_pitch.mid is Spotify's polyphonic transcription of the full mix.</p>
     </div>
   </div>
 </section>
 
-<section class="block">
+<section class="block" id="sec-chords">
   <header class="block-head">
     <span class="num">04</span>
     <h2 class="display">Chord Progression<em> — over time</em></h2>
+    {_info(info_chords)}
   </header>
-  <p class="dek-sub">Chord labels inferred from chroma + template matching. Hue encodes the root note; saturation distinguishes major (vivid) from minor (muted).</p>
   <div class="plot"><img src="plots/chords.png"></div>
 </section>
 
-<section class="block">
+<section class="block" id="sec-voicings">
   <header class="block-head">
     <span class="num">05</span>
     <h2 class="display">Voicings<em> — tap to play</em></h2>
+    {_info(info_voicings)}
   </header>
-  <p class="dek-sub">Two octaves of keyboard. Click any chord below; the triad lights up. Use this to study transitions or learn the changes by ear.</p>
   <div class="piano-wrap">
     <div class="piano-label" id="piano-label"><span class="ch-name">—</span><span id="piano-notes">tap a chord to highlight notes</span></div>
     <svg id="piano" width="700" height="120" viewBox="0 0 700 120"></svg>
@@ -1287,8 +1487,8 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
   <header class="block-head">
     <span class="num">07</span>
     <h2 class="display">Sample Browser<em> — chopped &amp; ready</em></h2>
+    {_info(info_samples)}
   </header>
-  <p class="dek-sub">Auto-chopped samples from each stem: <em>highlights</em> (curated), <em>oneshots</em> (transient hits), <em>loops</em> (repeating phrases), <em>grid</em> (beat-aligned slices). Click a tile to play; press <code class="kbd">S</code> to save, <code class="kbd">F</code> to filter to saved, <code class="kbd">←↑→↓</code> to navigate, <code class="kbd">space</code> to play, <code class="kbd">1/2/3</code> to switch views, <code class="kbd">M/T</code> to cycle mode/stem.</p>
 
   <div class="sb-toolbar">
     <div class="sb-filters">
@@ -1344,30 +1544,30 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
   </div>
 </section>
 
-<section class="block">
+<section class="block" id="sec-chromagram">
   <header class="block-head">
     <span class="num">08</span>
     <h2 class="display">Chromagram<em> — pitch class energy</em></h2>
+    {_info(info_chroma)}
   </header>
-  <p class="dek-sub">Energy in each of the 12 pitch classes across time. Bright horizontal bands reveal which notes dominate when. The brightest rows often correlate with the song's tonal center.</p>
   <div class="plot"><img src="plots/chromagram.png"></div>
 </section>
 
-<section class="block">
+<section class="block" id="sec-loudness">
   <header class="block-head">
     <span class="num">09</span>
     <h2 class="display">Loudness <em>&amp;</em> Brightness</h2>
+    {_info(info_energy)}
   </header>
-  <p class="dek-sub">Top: RMS loudness in decibels — peaks mark the song's emotional crescendos. Bottom: spectral centroid in Hz — rises with treble content, cymbals, distortion, vocal sibilance.</p>
   <div class="plot"><img src="plots/energy.png"></div>
 </section>
 
-<section class="block">
+<section class="block" id="sec-tempogram">
   <header class="block-head">
     <span class="num">10</span>
     <h2 class="display">Tempogram<em> — rhythmic structure</em></h2>
+    {_info(info_tempo)}
   </header>
-  <p class="dek-sub">Rhythmic energy by candidate BPM at each moment. The brightest horizontal band is the song's tempo; harmonics appear at half- and double-time. Wobbles reveal tempo drift, sections with stronger/weaker pulse, or ambiguous downbeats.</p>
   <div class="plot"><img src="plots/tempogram.png"></div>
 </section>
 
@@ -1440,14 +1640,55 @@ const mainWs = makePlayer({{
   }},
   onPlay: () => stemPlayers.forEach(p => p.pause()),
 }});
-const SECT_COLORS = ['rgba(253,226,226,0.35)','rgba(226,240,253,0.35)','rgba(226,253,233,0.35)','rgba(253,245,226,0.35)','rgba(240,226,253,0.35)','rgba(226,253,245,0.35)','rgba(253,237,226,0.35)','rgba(237,253,226,0.35)'];
+// section palette (provided by python). minimalist: very low-alpha fill + a stronger top-border-only marker.
+const SECT_PALETTE = data.section_palette || ['#e35d6a','#f59e0b','#facc15','#10b981','#06b6d4','#5b8def','#8b5cf6','#ec4899'];
+function hexToRgba(hex, a) {{
+  const h = hex.replace('#','');
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c+c).join('') : h, 16);
+  return `rgba(${{(n>>16)&255}}, ${{(n>>8)&255}}, ${{n&255}}, ${{a}})`;
+}}
 // regions need the waveform to exist first; addRegion right after create works for peaks-only init
-data.sections.forEach((s, i) => {{
-  mainRegions.addRegion({{
+const sectionRegions = data.sections.map((s, i) => {{
+  const c = SECT_PALETTE[i % SECT_PALETTE.length];
+  return mainRegions.addRegion({{
     start: s.start, end: s.end,
-    color: SECT_COLORS[i % SECT_COLORS.length],
+    color: hexToRgba(c, 0.08),
     content: s.label,
     drag: false, resize: false,
+    id: 'sect-' + i,
+  }});
+}});
+// after regions render, paint a thin colored top-border on each so boundaries pop without obscuring the waveform.
+queueMicrotask(() => {{
+  document.querySelectorAll('#ws-main [part="region"]').forEach((el, i) => {{
+    const c = SECT_PALETTE[i % SECT_PALETTE.length];
+    el.style.borderTop = `2px solid ${{c}}`;
+    el.style.borderRadius = '0';
+    const content = el.querySelector('[part="region-content"]');
+    if (content) {{
+      content.style.cssText += `;font-family:'JetBrains Mono',monospace;font-size:0.62rem;letter-spacing:0.08em;text-transform:uppercase;color:${{c}};padding:2px 6px;background:rgba(251,250,247,0.85);border-left:2px solid ${{c}};margin:0;`;
+    }}
+  }});
+}});
+
+// wire .sect-btn buttons in the masthead to seek the main player
+document.querySelectorAll('.sect-btn').forEach((btn, i) => {{
+  btn.addEventListener('click', () => {{
+    const start = parseFloat(btn.dataset.start);
+    if (!Number.isFinite(start)) return;
+    stemPlayers.forEach(p => p.pause());
+    const dur = mainWs.getDuration() || data.main.duration || 1;
+    mainWs.setTime(start);
+    mainWs.play();
+    document.getElementById('ws-main').scrollIntoView({{ behavior: 'smooth', block: 'center' }});
+  }});
+}});
+// reflect active section in the buttons based on playhead
+mainWs.on('timeupdate', t => {{
+  const buttons = document.querySelectorAll('.sect-btn');
+  buttons.forEach(b => {{
+    const a = parseFloat(b.dataset.start), z = parseFloat(b.dataset.end);
+    b.classList.toggle('active', t >= a && t < z);
   }});
 }});
 
@@ -1475,6 +1716,73 @@ data.stems.forEach(s => {{
   }});
   stemPlayers.push(ws);
 }});
+
+// MINI WAVEFORM IN STICKY TOPBAR (shares audio with mainWs)
+const miniWs = WaveSurfer.create({{
+  container: '#ws-mini',
+  media: mainWs.getMediaElement(),
+  peaks: [data.main.peaks],
+  duration: data.main.duration,
+  waveColor: '#a09c92',
+  progressColor: '#16140f',
+  cursorColor: '#7a1b14',
+  cursorWidth: 1.5,
+  height: 32,
+  barWidth: 1.5,
+  barGap: 1,
+  barRadius: 1,
+  normalize: true,
+}});
+const miniTime = document.getElementById('time-mini');
+const topPlay = document.getElementById('topbar-play');
+function setTopPlaying(p) {{
+  topPlay.classList.toggle('playing', p);
+  topPlay.querySelector('.play-icon').style.display = p ? 'none' : '';
+  topPlay.querySelector('.pause-icon').style.display = p ? '' : 'none';
+}}
+mainWs.on('play', () => setTopPlaying(true));
+mainWs.on('pause', () => setTopPlaying(false));
+mainWs.on('finish', () => setTopPlaying(false));
+mainWs.on('timeupdate', t => {{ if (miniTime) miniTime.textContent = fmt(t); }});
+topPlay.addEventListener('click', () => {{
+  if (mainWs.isPlaying()) mainWs.pause();
+  else {{ stemPlayers.forEach(p => p.pause()); mainWs.play(); }}
+}});
+
+// TAB NAV / SCROLL SPY
+const tabs = Array.from(document.querySelectorAll('.tab'));
+let lastClickTs = 0;
+tabs.forEach(t => t.addEventListener('click', e => {{
+  e.preventDefault();
+  const el = document.getElementById(t.dataset.target);
+  if (!el) return;
+  // mark active immediately and suppress scroll-spy for a moment;
+  // content-visibility sections can report wrong height during scrollIntoView
+  tabs.forEach(x => x.classList.toggle('active', x === t));
+  lastClickTs = Date.now();
+  el.scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+}}));
+const tabByTarget = new Map(tabs.map(t => [t.dataset.target, t]));
+const sectionEls = Array.from(document.querySelectorAll('section.block[id]'));
+function updateActiveTab() {{
+  // suppress spy briefly after a tab click so smooth-scroll doesn't trigger flicker
+  if (Date.now() - lastClickTs < 1500) return;
+  const offset = 140;
+  let current = sectionEls[0]?.id;
+  for (const s of sectionEls) {{
+    if (s.getBoundingClientRect().top - offset <= 10) current = s.id;
+    else break;
+  }}
+  if (current && tabByTarget.has(current)) {{
+    tabs.forEach(t => t.classList.toggle('active', t.dataset.target === current));
+  }}
+}}
+let raf = null;
+window.addEventListener('scroll', () => {{
+  if (raf) return;
+  raf = requestAnimationFrame(() => {{ updateActiveTab(); raf = null; }});
+}}, {{ passive: true }});
+updateActiveTab();
 
 // =============================================================
 // SAMPLE BROWSER
