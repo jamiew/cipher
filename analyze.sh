@@ -58,14 +58,14 @@ EOF
   if [[ ! -d "$REPORT_DIR/samples" ]]; then
     echo "ℹ  no samples in $REPORT_DIR — sample browser will be empty. run: ./chop.sh $(basename "$REPORT_DIR")"
   fi
-  URL="http://localhost:$PORT/$REPORT"
+  URL="http://localhost:$PORT/"
   echo
   echo "→ serving from $(pwd) on port $PORT"
-  echo "→ opening: $URL"
-  python3 -m http.server "$PORT" >/dev/null 2>&1 &
+  echo "→ opening homepage: $URL"
+  PORT="$PORT" uv run python serve.py &
   SERVER_PID=$!
   trap "kill $SERVER_PID 2>/dev/null || true" EXIT
-  sleep 0.4
+  sleep 0.6
   open "$URL" 2>/dev/null || true
   echo "→ ctrl+c to stop"
   wait $SERVER_PID

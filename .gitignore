@@ -9,6 +9,15 @@ analysis/
 *.flac
 *.m4a
 *.ogg
+*.jpg
+*.jpeg
+*.png
+*.webp
+
+# server runtime
+.jobs/
+.classics.log
+.classics.sh
 
 # python
 .venv/
