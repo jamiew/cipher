@@ -461,6 +461,40 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
             "peaks": _compute_peaks(ys, n=1400),
             "duration": float(len(ys) / 8000),
         })
+    # load sample manifest(s) from the chop tool (if it has run)
+    samples_dir = out / "samples"
+    sample_data = []
+    try:
+        idx = json.loads((samples_dir / "index.json").read_text())
+        highlights_idx = {}
+        hl_path = samples_dir / "highlights" / "highlights.json"
+        if hl_path.exists():
+            hl = json.loads(hl_path.read_text())
+            for p in hl.get("picks", []):
+                highlights_idx[p["file"]] = p
+        for s in idx.get("samples", []):
+            hl_info = highlights_idx.get(s["file"])
+            sample_data.append({
+                "file": s["file"],
+                "url": f"samples/{s['file']}",
+                "stem": s["stem"],
+                "mode": s["mode"],
+                "start": round(float(s.get("start_sec", 0)), 3),
+                "dur": round(float(s.get("dur_sec", 0)), 3),
+                "grid": s.get("grid"),
+                "bars": s.get("bars"),
+                "score": round(float(s.get("score", 0)), 3) if s.get("score") is not None else None,
+                "hl": {
+                    "category": hl_info["highlight_category"],
+                    "label": hl_info["highlight_label"],
+                    "reason": hl_info["highlight_reason"],
+                } if hl_info else None,
+            })
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print(f"  [warn] failed to load samples manifest: {e}")
+
     ws_data = {
         "main": {
             "url": f"../../{src.name}",
@@ -469,6 +503,9 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
         },
         "sections": sections,
         "stems": stems_data,
+        "stem_colors": {k.replace(".wav", ""): v for k, v in stem_colors.items()},
+        "samples": sample_data,
+        "slug": slugify(src.name),
     }
     ws_data_json = json.dumps(ws_data, separators=(",", ":"))
 
@@ -875,6 +912,213 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     color: var(--ink);
   }}
 
+  /* SAMPLE BROWSER ------------------------------------------- */
+  .kbd {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78em;
+    padding: 1px 5px;
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    color: var(--ink);
+  }}
+  .sb-toolbar {{
+    display: flex; align-items: center; gap: 1.2rem;
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    padding: 0.9rem 1.2rem;
+    margin: 1.5rem 0 0.6rem;
+    flex-wrap: wrap;
+  }}
+  .sb-filters {{ display: flex; gap: 0.9rem; flex-wrap: wrap; align-items: center; }}
+  .sb-toolbar label {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.14em;
+    color: var(--ink-soft);
+    display: flex; align-items: center; gap: 0.5rem;
+  }}
+  .sb-toolbar select {{
+    font-family: 'Fraunces', Georgia, serif; font-style: italic; font-weight: 420;
+    font-size: 0.95rem; padding: 0.25rem 0.5rem;
+    border: 1px solid var(--rule); background: var(--paper);
+    color: var(--ink); border-radius: 3px;
+    text-transform: lowercase; letter-spacing: 0;
+  }}
+  .sb-toolbar input[type=range] {{ accent-color: var(--accent); width: 110px; }}
+  .sb-toggle {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.14em;
+    padding: 0.4rem 0.7rem;
+    border: 1px solid var(--rule); background: var(--paper);
+    color: var(--ink-soft); cursor: pointer; border-radius: 3px;
+    transition: all 0.15s;
+  }}
+  .sb-toggle:hover {{ background: var(--paper-3); }}
+  .sb-toggle[data-active="true"] {{ background: var(--accent); color: var(--paper); border-color: var(--accent); }}
+  .sb-zoom {{ flex: 1; }}
+  .sb-views {{
+    display: flex; gap: 0; border: 1px solid var(--rule); border-radius: 3px;
+    overflow: hidden;
+  }}
+  .sb-view {{
+    background: var(--paper); border: none; padding: 0.45rem 0.6rem;
+    cursor: pointer; color: var(--ink-soft);
+    border-right: 1px solid var(--rule);
+    transition: background 0.12s, color 0.12s;
+  }}
+  .sb-view:last-child {{ border-right: none; }}
+  .sb-view:hover {{ background: var(--paper-3); color: var(--ink); }}
+  .sb-view.active {{ background: var(--ink); color: var(--paper); }}
+  .sb-view svg {{ fill: currentColor; display: block; }}
+
+  .sb-counts {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.14em;
+    color: var(--ink-faint); margin: 0.4rem 0 0.8rem;
+  }}
+
+  .sb-container {{ outline: none; min-height: 200px; }}
+  .sb-container:focus-visible {{ outline: 1px dashed var(--accent); outline-offset: 4px; }}
+  .sb-container[data-view="grid"] {{
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--sb-tile, 120px), 1fr));
+    gap: 0.6rem;
+  }}
+  .sb-container[data-view="list"] {{ display: flex; flex-direction: column; gap: 0.3rem; }}
+  .sb-container[data-view="gallery"] {{
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 0.5rem;
+  }}
+
+  .sb-tile {{
+    content-visibility: auto;
+    contain-intrinsic-size: 0 90px;
+    cursor: pointer;
+    border: 1px solid var(--rule-soft);
+    background: var(--paper-2);
+    padding: 0.5rem 0.6rem;
+    border-radius: 4px;
+    position: relative;
+    transition: border-color 0.1s, background 0.1s;
+    display: flex; flex-direction: column; gap: 0.35rem;
+    user-select: none;
+  }}
+  .sb-tile:hover {{ border-color: var(--ink-soft); background: var(--paper); }}
+  .sb-tile.selected {{ border-color: var(--accent); border-width: 2px; padding: calc(0.5rem - 1px) calc(0.6rem - 1px); }}
+  .sb-tile.saved::after {{ content: "★"; position: absolute; top: 0.3rem; right: 0.45rem; color: var(--gold); font-size: 0.9rem; }}
+  .sb-tile-bar {{
+    height: calc(var(--sb-tile, 120px) * 0.18);
+    min-height: 18px;
+    background: linear-gradient(90deg, var(--stem-color, var(--ink-soft)) 0%, var(--stem-color, var(--ink-soft)) var(--bar-width, 100%), transparent var(--bar-width, 100%));
+    border-radius: 2px;
+    opacity: 0.7;
+  }}
+  .sb-tile-meta {{ display: flex; justify-content: space-between; align-items: baseline; gap: 0.4rem; }}
+  .sb-tile-mode {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--stem-color, var(--ink-soft));
+    font-weight: 500;
+  }}
+  .sb-tile-time {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.62rem;
+    color: var(--ink-faint);
+  }}
+  .sb-tile-stem {{
+    font-family: 'Fraunces', Georgia, serif;
+    font-style: italic; font-size: 0.95rem;
+    color: var(--ink);
+    line-height: 1.1;
+  }}
+  .sb-tile-sub {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--ink-faint);
+    text-transform: uppercase; letter-spacing: 0.08em;
+  }}
+
+  /* list view tile */
+  .sb-container[data-view="list"] .sb-tile {{
+    display: grid;
+    grid-template-columns: 6rem 7rem 1fr 4rem 4rem 2rem;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 0.45rem 0.8rem;
+    contain-intrinsic-size: 0 36px;
+  }}
+  .sb-container[data-view="list"] .sb-tile-bar {{ height: 16px; min-height: 16px; margin: 0; }}
+  .sb-container[data-view="list"] .sb-tile-mode {{ font-size: 0.68rem; }}
+  .sb-container[data-view="list"] .sb-tile-time {{ text-align: right; font-size: 0.72rem; }}
+  .sb-container[data-view="list"] .sb-tile-stem {{ font-size: 1rem; }}
+  .sb-container[data-view="list"] .sb-tile-sub {{ font-size: 0.65rem; }}
+  .sb-container[data-view="list"] .sb-tile.saved::after {{ position: static; }}
+
+  /* gallery view: same as grid but bigger */
+  .sb-container[data-view="gallery"] {{ --sb-tile: 200px; }}
+  .sb-container[data-view="gallery"] .sb-tile-bar {{ height: 38px; }}
+
+  /* now playing panel */
+  .sb-nowplaying {{
+    position: sticky;
+    bottom: 1rem;
+    margin: 1.5rem 0 0;
+    background: var(--ink);
+    color: var(--paper);
+    border-radius: 6px;
+    padding: 1rem 1.2rem;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 1rem;
+    align-items: center;
+    z-index: 5;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+  }}
+  .sb-np-meta {{ min-width: 0; }}
+  .sb-np-title {{
+    font-family: 'Fraunces', Georgia, serif;
+    font-style: italic; font-weight: 420;
+    font-size: 1.15rem;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }}
+  .sb-np-sub {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.14em;
+    color: var(--paper-3); opacity: 0.7;
+    margin-top: 0.2rem;
+  }}
+  .sb-np-controls {{ display: flex; gap: 0.6rem; align-items: center; grid-column: 2; }}
+  .sb-np-controls .ws-play {{ background: var(--paper); color: var(--ink); }}
+  .sb-np-controls .ws-play svg {{ fill: var(--ink); }}
+  .sb-np-controls .ws-play:hover {{ background: var(--gold-soft); }}
+  .sb-save-btn {{
+    background: transparent; border: 1px solid var(--paper); color: var(--paper);
+    width: 2rem; height: 2rem; border-radius: 50%; cursor: pointer; font-size: 1rem;
+    transition: all 0.12s;
+  }}
+  .sb-save-btn:hover {{ background: var(--paper); color: var(--ink); }}
+  .sb-save-btn.saved {{ background: var(--gold); border-color: var(--gold); color: var(--ink); }}
+  .sb-dl {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--paper); text-decoration: none;
+    border: 1px solid var(--paper); padding: 0.35rem 0.7rem;
+    border-radius: 3px;
+    transition: all 0.12s;
+  }}
+  .sb-dl:hover {{ background: var(--paper); color: var(--ink); }}
+  .sb-np-ws {{
+    grid-column: 1 / -1; min-height: 50px;
+  }}
+  #ws-np {{ min-height: 50px; }}
+
+  .sb-empty {{
+    text-align: center; padding: 3rem 1rem;
+    font-family: 'Fraunces', Georgia, serif; font-style: italic;
+    color: var(--ink-soft);
+    font-size: 1.1rem;
+  }}
+
   /* COLOPHON ------------------------------------------------- */
   .colophon {{
     margin: 6rem 0 0;
@@ -1012,9 +1256,70 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 
 {lyrics_section}
 
-<section class="block">
+<section class="block" id="samples-section">
   <header class="block-head">
     <span class="num">07</span>
+    <h2 class="display">Sample Browser<em> — chopped &amp; ready</em></h2>
+  </header>
+  <p class="dek-sub">Auto-chopped samples from each stem: <em>highlights</em> (curated), <em>oneshots</em> (transient hits), <em>loops</em> (repeating phrases), <em>grid</em> (beat-aligned slices). Click a tile to play; press <code class="kbd">S</code> to save, <code class="kbd">F</code> to filter to saved, <code class="kbd">←↑→↓</code> to navigate, <code class="kbd">space</code> to play, <code class="kbd">1/2/3</code> to switch views, <code class="kbd">M/T</code> to cycle mode/stem.</p>
+
+  <div class="sb-toolbar">
+    <div class="sb-filters">
+      <label>Mode <select id="sb-mode">
+        <option value="all">all</option>
+        <option value="highlight">highlights</option>
+        <option value="oneshot">oneshots</option>
+        <option value="loop">loops</option>
+        <option value="grid">grid</option>
+      </select></label>
+      <label>Stem <select id="sb-stem">
+        <option value="all">all</option>
+        <option value="vocals">vocals</option>
+        <option value="drums">drums</option>
+        <option value="bass">bass</option>
+        <option value="guitar">guitar</option>
+        <option value="piano">piano</option>
+        <option value="other">other</option>
+      </select></label>
+      <label>Sort <select id="sb-sort">
+        <option value="time">time in song</option>
+        <option value="dur-asc">duration ↑</option>
+        <option value="dur-desc">duration ↓</option>
+        <option value="score">score</option>
+        <option value="stem">stem</option>
+      </select></label>
+      <button id="sb-saved-only" class="sb-toggle" data-active="false" title="show saved only (F)">★ saved only</button>
+    </div>
+    <div class="sb-zoom">
+      <label>Zoom <input id="sb-zoom" type="range" min="60" max="280" value="120" step="10"></label>
+    </div>
+    <div class="sb-views" role="tablist">
+      <button class="sb-view active" data-view="grid" title="grid view (1)"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="1" width="6" height="6"/><rect x="9" y="1" width="6" height="6"/><rect x="1" y="9" width="6" height="6"/><rect x="9" y="9" width="6" height="6"/></svg></button>
+      <button class="sb-view" data-view="list" title="list view (2)"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="2" width="14" height="2"/><rect x="1" y="7" width="14" height="2"/><rect x="1" y="12" width="14" height="2"/></svg></button>
+      <button class="sb-view" data-view="gallery" title="gallery view (3)"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="1" width="14" height="9"/><rect x="1" y="12" width="4" height="3"/><rect x="6" y="12" width="4" height="3"/><rect x="11" y="12" width="4" height="3"/></svg></button>
+    </div>
+  </div>
+
+  <div class="sb-counts" id="sb-counts"></div>
+  <div class="sb-container" id="sb-container" data-view="grid" tabindex="0"></div>
+
+  <div class="sb-nowplaying" id="sb-nowplaying">
+    <div class="sb-np-meta">
+      <div class="sb-np-title" id="sb-np-title">select a sample</div>
+      <div class="sb-np-sub" id="sb-np-sub">click a tile or use arrow keys</div>
+    </div>
+    <div class="sb-np-controls">
+      <button id="sb-np-play" class="ws-play" aria-label="play"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
+      <button id="sb-np-save" class="sb-save-btn" title="save (S)">☆</button>
+      <a id="sb-np-dl" class="sb-dl" href="#" download>⤓ wav</a>
+    </div>
+    <div class="sb-np-ws"><div id="ws-np"></div></div>
+  </div>
+</section>
+
+<section class="block">
+  <header class="block-head">
+    <span class="num">08</span>
     <h2 class="display">Chromagram<em> — pitch class energy</em></h2>
   </header>
   <p class="dek-sub">Energy in each of the 12 pitch classes across time. Bright horizontal bands reveal which notes dominate when. The brightest rows often correlate with the song's tonal center.</p>
@@ -1023,7 +1328,7 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 
 <section class="block">
   <header class="block-head">
-    <span class="num">08</span>
+    <span class="num">09</span>
     <h2 class="display">Loudness <em>&amp;</em> Brightness</h2>
   </header>
   <p class="dek-sub">Top: RMS loudness in decibels — peaks mark the song's emotional crescendos. Bottom: spectral centroid in Hz — rises with treble content, cymbals, distortion, vocal sibilance.</p>
@@ -1032,7 +1337,7 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 
 <section class="block">
   <header class="block-head">
-    <span class="num">09</span>
+    <span class="num">10</span>
     <h2 class="display">Tempogram<em> — rhythmic structure</em></h2>
   </header>
   <p class="dek-sub">Rhythmic energy by candidate BPM at each moment. The brightest horizontal band is the song's tempo; harmonics appear at half- and double-time. Wobbles reveal tempo drift, sections with stronger/weaker pulse, or ambiguous downbeats.</p>
@@ -1143,6 +1448,292 @@ data.stems.forEach(s => {{
   }});
   stemPlayers.push(ws);
 }});
+
+// =============================================================
+// SAMPLE BROWSER
+// =============================================================
+const samples = data.samples || [];
+const stemColors = data.stem_colors || {{}};
+const slug = data.slug || 'song';
+const SAVED_KEY = 'analisi:saved:' + slug;
+
+// merge highlights as a synthesized "highlight" mode for filtering
+// (each sample is its real mode; if it has hl, also count as highlight)
+function effectiveModes(s) {{
+  const m = [s.mode];
+  if (s.hl) m.push('highlight');
+  return m;
+}}
+
+// state
+const SB = {{
+  mode: 'all',
+  stem: 'all',
+  sort: 'time',
+  savedOnly: false,
+  view: 'grid',
+  zoom: 120,
+  selected: null,
+  filtered: [],
+  saved: new Set(),
+}};
+try {{
+  const s = JSON.parse(localStorage.getItem(SAVED_KEY) || '[]');
+  SB.saved = new Set(s);
+}} catch (e) {{}}
+
+function saveSaved() {{
+  localStorage.setItem(SAVED_KEY, JSON.stringify([...SB.saved]));
+}}
+
+function applyFilters() {{
+  SB.filtered = samples.filter(s => {{
+    if (SB.mode !== 'all' && !effectiveModes(s).includes(SB.mode)) return false;
+    if (SB.stem !== 'all' && s.stem !== SB.stem) return false;
+    if (SB.savedOnly && !SB.saved.has(s.file)) return false;
+    return true;
+  }});
+  switch (SB.sort) {{
+    case 'time': SB.filtered.sort((a, b) => a.start - b.start); break;
+    case 'dur-asc': SB.filtered.sort((a, b) => a.dur - b.dur); break;
+    case 'dur-desc': SB.filtered.sort((a, b) => b.dur - a.dur); break;
+    case 'score': SB.filtered.sort((a, b) => (b.score || 0) - (a.score || 0)); break;
+    case 'stem': SB.filtered.sort((a, b) => a.stem.localeCompare(b.stem) || a.start - b.start); break;
+  }}
+}}
+
+function fmtSec(t) {{ return Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0'); }}
+function fmtDur(d) {{
+  if (d < 1) return Math.round(d * 1000) + 'ms';
+  return d.toFixed(2) + 's';
+}}
+
+function modeLabel(s) {{
+  if (s.mode === 'loop') return 'loop ' + (s.bars || '?') + 'bar';
+  if (s.mode === 'oneshot') return 'oneshot';
+  if (s.mode === 'grid') return 'grid ' + (s.grid || '');
+  if (s.mode === 'highlight') return 'highlight';
+  return s.mode;
+}}
+
+const container = document.getElementById('sb-container');
+const countsEl = document.getElementById('sb-counts');
+
+// max duration across all (for relative bar width)
+const maxDur = Math.max(0.5, ...samples.map(s => s.dur));
+
+function tileHtml(s, isSelected) {{
+  const stemCol = stemColors[s.stem] || '#888';
+  const bw = Math.max(8, Math.min(100, (s.dur / maxDur) * 100)).toFixed(0) + '%';
+  const saved = SB.saved.has(s.file);
+  const sel = isSelected ? ' selected' : '';
+  const sav = saved ? ' saved' : '';
+  const hlTag = s.hl ? '★' : '';
+  if (SB.view === 'list') {{
+    return '<div class="sb-tile' + sel + sav + '" data-file="' + s.file + '" style="--stem-color: ' + stemCol + '; --bar-width: ' + bw + '">'
+      + '<div class="sb-tile-mode">' + modeLabel(s) + '</div>'
+      + '<div class="sb-tile-stem">' + s.stem + '</div>'
+      + '<div class="sb-tile-bar"></div>'
+      + '<div class="sb-tile-time">' + fmtSec(s.start) + '</div>'
+      + '<div class="sb-tile-time">' + fmtDur(s.dur) + '</div>'
+      + '<div class="sb-tile-sub" style="text-align:right">' + hlTag + (saved ? '★' : '') + '</div>'
+      + '</div>';
+  }}
+  // grid + gallery share tile shape; gallery is just bigger via --sb-tile
+  return '<div class="sb-tile' + sel + sav + '" data-file="' + s.file + '" style="--stem-color: ' + stemCol + '; --bar-width: ' + bw + '">'
+    + '<div class="sb-tile-meta">'
+    + '<span class="sb-tile-mode">' + modeLabel(s) + '</span>'
+    + '<span class="sb-tile-time">' + fmtSec(s.start) + '</span>'
+    + '</div>'
+    + '<div class="sb-tile-bar"></div>'
+    + '<div class="sb-tile-stem">' + s.stem + '</div>'
+    + '<div class="sb-tile-sub">' + fmtDur(s.dur) + (s.score ? ' · score ' + s.score.toFixed(2) : '') + '</div>'
+    + '</div>';
+}}
+
+function render() {{
+  applyFilters();
+  container.dataset.view = SB.view;
+  container.style.setProperty('--sb-tile', SB.zoom + 'px');
+  if (SB.filtered.length === 0) {{
+    container.innerHTML = '<div class="sb-empty">no samples match these filters.</div>';
+  }} else {{
+    container.innerHTML = SB.filtered.map(s => tileHtml(s, s.file === SB.selected)).join('');
+  }}
+  countsEl.textContent = SB.filtered.length + ' samples · '
+    + (SB.savedOnly ? '★ saved only · ' : '')
+    + 'mode: ' + SB.mode + ' · stem: ' + SB.stem + ' · sort: ' + SB.sort
+    + ' · view: ' + SB.view;
+  // re-find selected if still in filtered list
+  if (SB.selected && !SB.filtered.find(s => s.file === SB.selected)) {{
+    SB.selected = null;
+  }}
+}}
+
+// shared now-playing wavesurfer
+let npWs = null;
+let npAudio = null;
+let npCurrent = null;
+const npTitle = document.getElementById('sb-np-title');
+const npSub = document.getElementById('sb-np-sub');
+const npPlay = document.getElementById('sb-np-play');
+const npSave = document.getElementById('sb-np-save');
+const npDl = document.getElementById('sb-np-dl');
+
+function selectSample(file) {{
+  const s = samples.find(x => x.file === file);
+  if (!s) return;
+  SB.selected = file;
+  // visual update
+  container.querySelectorAll('.sb-tile').forEach(t => t.classList.toggle('selected', t.dataset.file === file));
+  // scroll into view
+  const tile = container.querySelector('.sb-tile.selected');
+  if (tile) tile.scrollIntoView({{ block: 'nearest', behavior: 'smooth' }});
+  // update np
+  npTitle.textContent = s.stem + ' · ' + modeLabel(s) + (s.hl ? ' — ' + s.hl.reason : '');
+  npSub.textContent = 'at ' + fmtSec(s.start) + ' · ' + fmtDur(s.dur) + (s.score ? ' · score ' + s.score.toFixed(2) : '') + ' · ' + s.file;
+  npSave.textContent = SB.saved.has(file) ? '★' : '☆';
+  npSave.classList.toggle('saved', SB.saved.has(file));
+  npDl.href = s.url;
+  npDl.download = s.file.split('/').pop();
+  // build wavesurfer fresh per sample (small audio, fast)
+  if (npWs) npWs.destroy();
+  npAudio = new Audio();
+  npAudio.preload = 'none';
+  npAudio.src = s.url;
+  npWs = WaveSurfer.create({{
+    container: '#ws-np',
+    media: npAudio,
+    waveColor: (stemColors[s.stem] || '#888') + '90',
+    progressColor: stemColors[s.stem] || '#fff',
+    cursorColor: '#fff',
+    cursorWidth: 1,
+    height: 50,
+    barWidth: 1.5, barGap: 0, barRadius: 0.5,
+    normalize: true,
+  }});
+  npWs.on('play', () => setNpPlaying(true));
+  npWs.on('pause', () => setNpPlaying(false));
+  npWs.on('finish', () => setNpPlaying(false));
+  npCurrent = file;
+}}
+
+function setNpPlaying(p) {{
+  npPlay.classList.toggle('playing', p);
+  npPlay.querySelector('.play-icon').style.display = p ? 'none' : '';
+  npPlay.querySelector('.pause-icon').style.display = p ? '' : 'none';
+}}
+
+function togglePlayNp() {{
+  if (!npWs) return;
+  if (npWs.isPlaying()) npWs.pause();
+  else {{ mainWs.pause(); stemPlayers.forEach(p => p.pause()); npWs.play(); }}
+}}
+
+function toggleSaved(file) {{
+  if (!file) return;
+  if (SB.saved.has(file)) SB.saved.delete(file);
+  else SB.saved.add(file);
+  saveSaved();
+  // update UI
+  const tile = container.querySelector('.sb-tile[data-file="' + CSS.escape(file) + '"]');
+  if (tile) tile.classList.toggle('saved', SB.saved.has(file));
+  if (file === SB.selected) {{
+    npSave.textContent = SB.saved.has(file) ? '★' : '☆';
+    npSave.classList.toggle('saved', SB.saved.has(file));
+  }}
+  // if filter is "saved only", re-render so unsaved disappear
+  if (SB.savedOnly) render();
+}}
+
+// event wiring
+container.addEventListener('click', e => {{
+  const tile = e.target.closest('.sb-tile');
+  if (!tile) return;
+  selectSample(tile.dataset.file);
+  setTimeout(togglePlayNp, 30);
+}});
+document.getElementById('sb-mode').addEventListener('change', e => {{ SB.mode = e.target.value; render(); }});
+document.getElementById('sb-stem').addEventListener('change', e => {{ SB.stem = e.target.value; render(); }});
+document.getElementById('sb-sort').addEventListener('change', e => {{ SB.sort = e.target.value; render(); }});
+document.getElementById('sb-saved-only').addEventListener('click', e => {{
+  SB.savedOnly = !SB.savedOnly;
+  e.target.dataset.active = SB.savedOnly;
+  render();
+}});
+document.getElementById('sb-zoom').addEventListener('input', e => {{
+  SB.zoom = parseInt(e.target.value);
+  container.style.setProperty('--sb-tile', SB.zoom + 'px');
+}});
+document.querySelectorAll('.sb-view').forEach(btn => {{
+  btn.addEventListener('click', () => {{
+    document.querySelectorAll('.sb-view').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    SB.view = btn.dataset.view;
+    render();
+  }});
+}});
+npPlay.addEventListener('click', togglePlayNp);
+npSave.addEventListener('click', () => toggleSaved(SB.selected));
+
+// keyboard navigation when sample browser has focus (or no input focused)
+function isTypingTarget(el) {{
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || el.isContentEditable;
+}}
+document.addEventListener('keydown', e => {{
+  if (isTypingTarget(e.target)) return;
+  // require focus to be in or near the sample browser to avoid hijacking
+  const inSb = document.activeElement === container || container.contains(document.activeElement) ||
+               document.getElementById('samples-section').contains(document.activeElement) ||
+               !document.activeElement || document.activeElement === document.body;
+  if (!inSb) return;
+  const key = e.key.toLowerCase();
+  if (key === 's' && SB.selected) {{ toggleSaved(SB.selected); e.preventDefault(); return; }}
+  if (key === 'f') {{
+    SB.savedOnly = !SB.savedOnly;
+    document.getElementById('sb-saved-only').dataset.active = SB.savedOnly;
+    render(); e.preventDefault(); return;
+  }}
+  if (key === '1' || key === '2' || key === '3') {{
+    const v = {{'1':'grid', '2':'list', '3':'gallery'}}[key];
+    document.querySelectorAll('.sb-view').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+    SB.view = v; render(); e.preventDefault(); return;
+  }}
+  if (key === 'm') {{
+    const modes = ['all','highlight','oneshot','loop','grid'];
+    SB.mode = modes[(modes.indexOf(SB.mode) + 1) % modes.length];
+    document.getElementById('sb-mode').value = SB.mode;
+    render(); e.preventDefault(); return;
+  }}
+  if (key === 't') {{
+    const stms = ['all','vocals','drums','bass','guitar','piano','other'];
+    SB.stem = stms[(stms.indexOf(SB.stem) + 1) % stms.length];
+    document.getElementById('sb-stem').value = SB.stem;
+    render(); e.preventDefault(); return;
+  }}
+  if (key === ' ') {{ togglePlayNp(); e.preventDefault(); return; }}
+  // navigation
+  const idx = SB.filtered.findIndex(s => s.file === SB.selected);
+  let next = idx;
+  if (key === 'arrowright' || key === 'arrowdown') next = Math.min(SB.filtered.length - 1, idx + 1);
+  else if (key === 'arrowleft' || key === 'arrowup') next = Math.max(0, idx - 1);
+  else if (key === 'home') next = 0;
+  else if (key === 'end') next = SB.filtered.length - 1;
+  else return;
+  e.preventDefault();
+  if (next === -1) next = 0;
+  if (SB.filtered[next]) selectSample(SB.filtered[next].file);
+}});
+
+// initial render (only if there are samples)
+if (samples.length > 0) {{
+  render();
+}} else {{
+  container.innerHTML = '<div class="sb-empty">no samples chopped yet. run <code class="kbd">./chop.sh ' + slug + '</code> to populate this section.</div>';
+  countsEl.textContent = '0 samples';
+}}
 </script>
 <script>
 (function() {{
