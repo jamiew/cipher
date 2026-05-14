@@ -1931,14 +1931,25 @@ function buildSectionGradient(canvas, makeColor) {{
 // reapplying when nothing has changed — otherwise setOptions → redraw → setOptions loops
 let mainGradientW = 0;
 let miniGradientW = 0;
-function widestCanvas(sel) {{
-  const list = document.querySelectorAll(sel);
+// wavesurfer 7 renders into a shadow root inside its container, so a regular
+// querySelector('#ws-main canvas') returns nothing. dig through the shadow tree.
+function widestCanvas(containerSel) {{
+  const root = document.querySelector(containerSel);
+  if (!root) return null;
+  const canvases = [];
+  function collect(node) {{
+    if (!node) return;
+    if (node.querySelectorAll) node.querySelectorAll('canvas').forEach(c => canvases.push(c));
+    const walker = node.querySelectorAll ? node.querySelectorAll('*') : [];
+    walker.forEach(el => {{ if (el.shadowRoot) collect(el.shadowRoot); }});
+  }}
+  collect(root);
   let best = null;
-  list.forEach(c => {{ if (!best || c.width > best.width) best = c; }});
+  canvases.forEach(c => {{ if (!best || c.width > best.width) best = c; }});
   return best;
 }}
 function applySectionGradient() {{
-  const mainCanvas = widestCanvas('#ws-main canvas');
+  const mainCanvas = widestCanvas('#ws-main');
   if (mainCanvas && mainCanvas.width && mainCanvas.width !== mainGradientW) {{
     const gMain = buildSectionGradient(mainCanvas, hex => hexToRgba(hex, 0.85));
     const gMainProg = buildSectionGradient(mainCanvas, hex => darkenHex(hex, 0.45));
@@ -1949,7 +1960,7 @@ function applySectionGradient() {{
       mainWs.setOptions(opts);
     }}
   }}
-  const miniCanvas = widestCanvas('#ws-mini canvas');
+  const miniCanvas = widestCanvas('#ws-mini');
   if (miniCanvas && miniCanvas.width && miniCanvas.width !== miniGradientW && typeof miniWs !== 'undefined') {{
     const gMini = buildSectionGradient(miniCanvas, hex => hexToRgba(hex, 0.6));
     const gMiniProg = buildSectionGradient(miniCanvas, hex => darkenHex(hex, 0.55));
