@@ -1,0 +1,20 @@
+# analysis outputs (stems, plots, MIDI, lyrics, reports — large, regeneratable)
+analysis/
+
+# source media (user content, not source code)
+*.mp3
+*.mp4
+*.webm
+*.wav
+*.flac
+*.m4a
+*.ogg
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.ruff_cache/
+
+# os
+.DS_Store
