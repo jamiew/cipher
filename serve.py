@@ -136,13 +136,13 @@ def render_homepage(port: int = 8765) -> str:
   *{{box-sizing:border-box}}
   html,body{{background:var(--paper);color:var(--ink);margin:0;font-family:'Instrument Sans',system-ui,sans-serif;font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}}
   body{{background-image:radial-gradient(ellipse at 15% 0%, rgba(200,149,41,0.05), transparent 55%),radial-gradient(ellipse at 85% 100%, rgba(122,27,20,0.03), transparent 55%);background-attachment:fixed}}
-  .wrap{{max-width:1240px;margin:0 auto;padding:4rem 2.5rem 6rem}}
+  .wrap{{max-width:1240px;margin:0 auto;padding:2rem 2.5rem 6rem}}
 
   /* MASTHEAD */
-  .mast{{border-top:1px solid var(--ink);padding-top:1.2rem;margin-bottom:3rem}}
+  .mast{{border-top:1px solid var(--ink);padding-top:1.2rem;margin-bottom:1.6rem}}
   .mast-meta{{display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.2em;color:var(--ink-soft)}}
   .mast-meta strong{{color:var(--ink);font-weight:500}}
-  h1.title{{font-family:'Fraunces',Georgia,serif;font-weight:380;font-variation-settings:"opsz" 144,"SOFT" 100;font-size:clamp(2.8rem,7vw,5rem);line-height:0.96;letter-spacing:-0.022em;margin:1.2rem 0 0.5rem}}
+  h1.title{{font-family:'Fraunces',Georgia,serif;font-weight:380;font-variation-settings:"opsz" 144,"SOFT" 100;font-size:clamp(2.4rem,5.5vw,4rem);line-height:0.96;letter-spacing:-0.022em;margin:0.5rem 0 0}}
   h1.title em{{font-style:italic;color:var(--accent);font-weight:320}}
   .dek{{font-family:'Fraunces',Georgia,serif;font-style:italic;font-weight:350;font-size:1.15rem;color:var(--ink-soft);margin:0 0 2rem;max-width:60ch}}
 
@@ -196,8 +196,7 @@ def render_homepage(port: int = 8765) -> str:
     <span><strong>Analisi</strong> · Local Music Analysis Library</span>
     <span>localhost:{port}</span>
   </div>
-  <h1 class="title">Analisi<em> — a song-by-song study</em></h1>
-  <p class="dek">A local library of close-read songs: stems separated, key estimated, beats counted, chords inferred, samples chopped. Paste any YouTube URL below to analyze a new track; everything else lives in <code>analysis/</code>.</p>
+  <h1 class="title">Analisi</h1>
 </header>
 
 <form class="new-form" method="POST" action="/analyze">
