@@ -1823,6 +1823,11 @@ function makePlayer(opts) {{
     if (ws.isPlaying()) ws.pause();
     else {{ opts.onPlay && opts.onPlay(); ws.play(); }}
   }});
+  // clicking the waveform to seek should also start playback if paused.
+  // 'click' (not 'interaction') so region drags on the main waveform don't auto-play.
+  ws.on('click', () => {{
+    if (!ws.isPlaying()) {{ opts.onPlay && opts.onPlay(); ws.play(); }}
+  }});
   return ws;
 }}
 
@@ -1927,14 +1932,6 @@ mainWs.on('ready', () => {{ if (!gradientApplied) {{ gradientApplied = true; app
 // peaks-only init may already be 'ready' — apply on next tick too
 setTimeout(() => {{ if (!gradientApplied) {{ gradientApplied = true; applySectionGradient(); }} }}, 100);
 
-// clicking the main waveform when paused should seek + play (not just seek)
-mainWs.on('interaction', () => {{
-  if (!mainWs.isPlaying()) {{
-    stemPlayers.forEach(p => p.pause());
-    mainWs.play();
-  }}
-}});
-
 // persist drag edits + rebuild visuals
 function persistSections() {{
   try {{ localStorage.setItem(SECTIONS_KEY, JSON.stringify(data.sections.map(s => ({{ start: s.start, end: s.end }})))); }} catch (e) {{}}
@@ -2017,7 +2014,7 @@ data.stems.forEach(s => {{
       barRadius: 0.5,
       normalize: true,
     }},
-    onPlay: () => {{ mainWs.pause(); }},
+    onPlay: () => {{ mainWs.pause(); stemPlayers.forEach(p => p.pause()); }},
   }});
   stemPlayers.push(ws);
 }});
@@ -2334,6 +2331,9 @@ function selectSample(file) {{
   npWs.on('play', () => setNpPlaying(true));
   npWs.on('pause', () => setNpPlaying(false));
   npWs.on('finish', () => setNpPlaying(false));
+  npWs.on('click', () => {{
+    if (!npWs.isPlaying()) {{ mainWs.pause(); stemPlayers.forEach(p => p.pause()); npWs.play(); }}
+  }});
   npCurrent = file;
 }}
 
