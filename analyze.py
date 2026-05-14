@@ -1297,21 +1297,51 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     margin: 1.5rem 0 0.6rem;
     flex-wrap: wrap;
   }}
-  .sb-filters {{ display: flex; gap: 0.9rem; flex-wrap: wrap; align-items: center; }}
+  .sb-filters {{ display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }}
   .sb-toolbar label {{
     font-family: 'JetBrains Mono', monospace;
-    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.14em;
+    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.12em;
     color: var(--ink-soft);
-    display: flex; align-items: center; gap: 0.5rem;
+    display: flex; align-items: center; gap: 0.35rem;
   }}
   .sb-toolbar select {{
     font-family: 'Fraunces', Georgia, serif; font-style: italic; font-weight: 420;
-    font-size: 0.95rem; padding: 0.25rem 0.5rem;
+    font-size: 0.9rem; padding: 0.2rem 0.4rem;
     border: 1px solid var(--rule); background: var(--paper);
     color: var(--ink); border-radius: 3px;
     text-transform: lowercase; letter-spacing: 0;
   }}
-  .sb-toolbar input[type=range] {{ accent-color: var(--accent); width: 110px; }}
+  /* segmented toggle groups — used by mode + stem filters */
+  .sb-mode-toggles, .sb-stem-toggles {{
+    display: flex; gap: 0; border: 1px solid var(--rule); border-radius: 3px; overflow: hidden;
+  }}
+  .sb-mode-btn, .sb-stem-btn {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.12em;
+    padding: 0.32rem 0.5rem;
+    background: var(--paper); border: none; border-right: 1px solid var(--rule);
+    color: var(--ink-soft); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 0.3rem;
+    transition: background 0.12s, color 0.12s;
+  }}
+  .sb-mode-btn:last-child, .sb-stem-btn:last-child {{ border-right: none; }}
+  .sb-mode-btn:hover, .sb-stem-btn:hover {{ background: var(--paper-3); color: var(--ink); }}
+  .sb-mode-btn.active, .sb-stem-btn.active {{ background: var(--ink); color: var(--paper); }}
+  /* colored stem dot uses inline --stem-color from the button */
+  .sb-stem-dot {{
+    display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%;
+    background: var(--stem-color, var(--ink-faint));
+    box-shadow: 0 0 0 1px rgba(0,0,0,0.05);
+  }}
+  /* heart-shaped saved-only toggle */
+  .sb-saved-btn {{
+    border: 1px solid var(--rule); background: var(--paper);
+    color: var(--ink-faint); cursor: pointer; border-radius: 3px;
+    padding: 0.28rem 0.42rem; display: inline-flex; align-items: center;
+    transition: all 0.12s;
+  }}
+  .sb-saved-btn:hover {{ background: var(--paper-3); color: var(--accent); }}
+  .sb-saved-btn[data-active="true"] {{ background: var(--accent); border-color: var(--accent); color: var(--paper); }}
   .sb-toggle {{
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.14em;
@@ -1322,21 +1352,6 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   }}
   .sb-toggle:hover {{ background: var(--paper-3); }}
   .sb-toggle[data-active="true"] {{ background: var(--accent); color: var(--paper); border-color: var(--accent); }}
-  .sb-zoom {{ flex: 1; }}
-  .sb-views {{
-    display: flex; gap: 0; border: 1px solid var(--rule); border-radius: 3px;
-    overflow: hidden;
-  }}
-  .sb-view {{
-    background: var(--paper); border: none; padding: 0.45rem 0.6rem;
-    cursor: pointer; color: var(--ink-soft);
-    border-right: 1px solid var(--rule);
-    transition: background 0.12s, color 0.12s;
-  }}
-  .sb-view:last-child {{ border-right: none; }}
-  .sb-view:hover {{ background: var(--paper-3); color: var(--ink); }}
-  .sb-view.active {{ background: var(--ink); color: var(--paper); }}
-  .sb-view svg {{ fill: currentColor; display: block; }}
 
   .sb-counts {{
     font-family: 'JetBrains Mono', monospace;
@@ -1710,39 +1725,33 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 
   <div class="sb-toolbar">
     <div class="sb-filters">
-      <label>Mode <select id="sb-mode">
-        <option value="all">all</option>
-        <option value="highlight">highlights</option>
-        <option value="oneshot">oneshots</option>
-        <option value="loop">loops</option>
-        <option value="grid">grid</option>
-      </select></label>
-      <label>Stem <select id="sb-stem">
-        <option value="all">all</option>
-        <option value="vocals">vocals</option>
-        <option value="drums">drums</option>
-        <option value="bass">bass</option>
-        <option value="guitar">guitar</option>
-        <option value="piano">piano</option>
-        <option value="other">other</option>
-      </select></label>
-      <label>Sort <select id="sb-sort">
-        <option value="time">time in song</option>
-        <option value="dur-asc">duration ↑</option>
-        <option value="dur-desc">duration ↓</option>
-        <option value="score">score</option>
-        <option value="stem">stem</option>
-        <option value="random">random</option>
-      </select></label>
-      <button id="sb-saved-only" class="sb-toggle" data-active="false" title="show saved only (B)">★ saved only</button>
-    </div>
-    <div class="sb-zoom">
-      <label>Zoom <input id="sb-zoom" type="range" min="60" max="280" value="120" step="10"></label>
-    </div>
-    <div class="sb-views" role="tablist">
-      <button class="sb-view active" data-view="grid" title="grid view (1)"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="1" width="6" height="6"/><rect x="9" y="1" width="6" height="6"/><rect x="1" y="9" width="6" height="6"/><rect x="9" y="9" width="6" height="6"/></svg></button>
-      <button class="sb-view" data-view="list" title="list view (2)"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="2" width="14" height="2"/><rect x="1" y="7" width="14" height="2"/><rect x="1" y="12" width="14" height="2"/></svg></button>
-      <button class="sb-view" data-view="gallery" title="gallery view (3)"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="1" width="14" height="9"/><rect x="1" y="12" width="4" height="3"/><rect x="6" y="12" width="4" height="3"/><rect x="11" y="12" width="4" height="3"/></svg></button>
+      <div class="sb-mode-toggles" id="sb-mode-toggles" role="group" aria-label="Mode">
+        <button type="button" class="sb-mode-btn" data-mode="all">all</button>
+        <button type="button" class="sb-mode-btn" data-mode="highlight">highlights</button>
+        <button type="button" class="sb-mode-btn" data-mode="oneshot">oneshots</button>
+        <button type="button" class="sb-mode-btn" data-mode="loop">loops</button>
+        <button type="button" class="sb-mode-btn" data-mode="grid">grid</button>
+      </div>
+      <div class="sb-stem-toggles" id="sb-stem-toggles" role="group" aria-label="Stem">
+        <button type="button" class="sb-stem-btn" data-stem="all" title="all stems">all</button>
+        <button type="button" class="sb-stem-btn" data-stem="vocals" title="vocals" style="--stem-color: {stem_colors['vocals.wav']}"><span class="sb-stem-dot"></span>vox</button>
+        <button type="button" class="sb-stem-btn" data-stem="drums" title="drums" style="--stem-color: {stem_colors['drums.wav']}"><span class="sb-stem-dot"></span>drm</button>
+        <button type="button" class="sb-stem-btn" data-stem="bass" title="bass" style="--stem-color: {stem_colors['bass.wav']}"><span class="sb-stem-dot"></span>bas</button>
+        <button type="button" class="sb-stem-btn" data-stem="guitar" title="guitar" style="--stem-color: {stem_colors['guitar.wav']}"><span class="sb-stem-dot"></span>gtr</button>
+        <button type="button" class="sb-stem-btn" data-stem="piano" title="piano / keys" style="--stem-color: {stem_colors['piano.wav']}"><span class="sb-stem-dot"></span>kys</button>
+        <button type="button" class="sb-stem-btn" data-stem="other" title="other" style="--stem-color: {stem_colors['other.wav']}"><span class="sb-stem-dot"></span>oth</button>
+      </div>
+      <select id="sb-sort" title="sort">
+        <option value="score">sort: score</option>
+        <option value="time">sort: time</option>
+        <option value="dur-asc">sort: duration ↑</option>
+        <option value="dur-desc">sort: duration ↓</option>
+        <option value="stem">sort: stem</option>
+        <option value="random">sort: random</option>
+      </select>
+      <button id="sb-saved-only" class="sb-saved-btn" data-active="false" title="show saved only (B)" aria-label="show saved only">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 21s-7-4.5-9.5-9C1 8 3 4 7 4c2 0 3.5 1 5 3 1.5-2 3-3 5-3 4 0 6 4 4.5 8C19 16.5 12 21 12 21z" fill="currentColor"/></svg>
+      </button>
     </div>
   </div>
 
@@ -1776,7 +1785,6 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
       <dt><kbd>Space</kbd></dt><dd>play / pause</dd>
       <dt><kbd>← →</kbd></dt><dd>prev / next</dd>
       <dt><kbd>↑ ↓</kbd></dt><dd>row up / down</dd>
-      <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>grid / list / gallery</dd>
       <dt><kbd>M</kbd></dt><dd>cycle mode</dd>
       <dt><kbd>T</kbd></dt><dd>cycle stem</dd>
       <dt><kbd>Esc</kbd></dt><dd>exit</dd>
@@ -2208,8 +2216,7 @@ document.querySelectorAll('.qs-chip').forEach(chip => {{
       // apply optional filters
       if (chip.dataset.sbMode) {{
         SB.mode = chip.dataset.sbMode;
-        const sel = document.getElementById('sb-mode');
-        if (sel) sel.value = SB.mode;
+        if (typeof syncModeButtons === 'function') syncModeButtons();
       }}
       if (chip.dataset.sbSavedOnly === 'true') {{
         SB.savedOnly = true;
@@ -2407,9 +2414,8 @@ function render() {{
     container.innerHTML = shown.map(s => tileHtml(s, s.file === SB.selected)).join('');
   }}
   countsEl.textContent = SB.filtered.length + ' samples · '
-    + (SB.savedOnly ? '★ saved only · ' : '')
-    + 'mode: ' + SB.mode + ' · stem: ' + SB.stem + ' · sort: ' + SB.sort
-    + ' · view: ' + SB.view;
+    + (SB.savedOnly ? '♥ saved only · ' : '')
+    + 'mode: ' + SB.mode + ' · stem: ' + SB.stem + ' · sort: ' + SB.sort;
   // update the compact-mode hint to reflect actual counts
   const hint = document.querySelector('.sb-compact-hint');
   if (hint) {{
@@ -2526,25 +2532,28 @@ container.addEventListener('click', e => {{
   selectSample(tile.dataset.file);
   setTimeout(togglePlayNp, 30);
 }});
-document.getElementById('sb-mode').addEventListener('change', e => {{ SB.mode = e.target.value; render(); }});
-document.getElementById('sb-stem').addEventListener('change', e => {{ SB.stem = e.target.value; render(); }});
+// mode toggle buttons — segmented control, single-select
+function syncModeButtons() {{
+  document.querySelectorAll('#sb-mode-toggles .sb-mode-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.mode === SB.mode));
+}}
+document.querySelectorAll('#sb-mode-toggles .sb-mode-btn').forEach(b => {{
+  b.addEventListener('click', () => {{ SB.mode = b.dataset.mode; syncModeButtons(); render(); }});
+}});
+// stem toggle buttons — single-select segmented control, mirrors mode buttons
+function syncStemButtons() {{
+  document.querySelectorAll('#sb-stem-toggles .sb-stem-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.stem === SB.stem));
+}}
+document.querySelectorAll('#sb-stem-toggles .sb-stem-btn').forEach(b => {{
+  b.addEventListener('click', () => {{ SB.stem = b.dataset.stem; syncStemButtons(); render(); }});
+}});
 document.getElementById('sb-sort').addEventListener('change', e => {{ SB.sort = e.target.value; render(); }});
+// saved-only is a heart toggle now — currentTarget is the button (click may land on the inner svg)
 document.getElementById('sb-saved-only').addEventListener('click', e => {{
   SB.savedOnly = !SB.savedOnly;
-  e.target.dataset.active = SB.savedOnly;
+  e.currentTarget.dataset.active = SB.savedOnly;
   render();
-}});
-document.getElementById('sb-zoom').addEventListener('input', e => {{
-  SB.zoom = parseInt(e.target.value);
-  container.style.setProperty('--sb-tile', SB.zoom + 'px');
-}});
-document.querySelectorAll('.sb-view').forEach(btn => {{
-  btn.addEventListener('click', () => {{
-    document.querySelectorAll('.sb-view').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    SB.view = btn.dataset.view;
-    render();
-  }});
 }});
 npPlay.addEventListener('click', togglePlayNp);
 npSave.addEventListener('click', () => toggleSaved(SB.selected));
@@ -2587,21 +2596,16 @@ document.addEventListener('keydown', e => {{
     document.getElementById('sb-saved-only').dataset.active = SB.savedOnly;
     render(); e.preventDefault(); return;
   }}
-  if (key === '1' || key === '2' || key === '3') {{
-    const v = {{'1':'grid', '2':'list', '3':'gallery'}}[key];
-    document.querySelectorAll('.sb-view').forEach(b => b.classList.toggle('active', b.dataset.view === v));
-    SB.view = v; render(); e.preventDefault(); return;
-  }}
   if (key === 'm') {{
     const modes = ['all','highlight','oneshot','loop','grid'];
     SB.mode = modes[(modes.indexOf(SB.mode) + 1) % modes.length];
-    document.getElementById('sb-mode').value = SB.mode;
+    syncModeButtons();
     render(); e.preventDefault(); return;
   }}
   if (key === 't') {{
     const stms = ['all','vocals','drums','bass','guitar','piano','other'];
     SB.stem = stms[(stms.indexOf(SB.stem) + 1) % stms.length];
-    document.getElementById('sb-stem').value = SB.stem;
+    syncStemButtons();
     render(); e.preventDefault(); return;
   }}
   if (key === ' ') {{ togglePlayNp(); e.preventDefault(); return; }}
@@ -2621,9 +2625,9 @@ document.addEventListener('keydown', e => {{
   if (SB.filtered[next]) selectSample(SB.filtered[next].file);
 }});
 
-// sync the toolbar <select>s with SB defaults so the visible UI matches state on first paint
-document.getElementById('sb-mode').value = SB.mode;
-document.getElementById('sb-stem').value = SB.stem;
+// sync the toolbar with SB defaults so the visible UI matches state on first paint
+syncModeButtons();
+syncStemButtons();
 document.getElementById('sb-sort').value = SB.sort;
 
 // initial render (only if there are samples)
