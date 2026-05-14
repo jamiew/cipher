@@ -267,6 +267,21 @@ def render_homepage(port: int = 8765) -> str:
     'rgba(36,98,112,0.50)',    // teal
   ];
   let W = 0, H = 0, dpr = 1;
+  // logo bbox in canvas coords — birds burst out from this region
+  let LOGO = {{ x: 60, y: 80, w: 200, h: 60 }};
+  const titleEl = document.querySelector('h1.title');
+
+  function recomputeLogo() {{
+    if (!titleEl) return;
+    const cr = canvas.getBoundingClientRect();
+    const tr = titleEl.getBoundingClientRect();
+    LOGO = {{
+      x: tr.left - cr.left,
+      y: tr.top - cr.top,
+      w: tr.width,
+      h: tr.height,
+    }};
+  }}
 
   function resize() {{
     dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
@@ -277,6 +292,7 @@ def render_homepage(port: int = 8765) -> str:
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = PAPER;
     ctx.fillRect(0, 0, W, H);
+    recomputeLogo();
   }}
   resize();
   window.addEventListener('resize', () => {{ resize(); flock = makeFlock(); }});
@@ -307,24 +323,28 @@ def render_homepage(port: int = 8765) -> str:
       d2: rand(0.008, 0.018),
       d3: rand(0.015, 0.030),
       stroke: c, shadow: c,
-      lineWidth: rand(0.8, 1.4),
-      tempo: rand(0.65, 1.45),  // per-bird speed
+      lineWidth: rand(0.7, 1.5),
+      tempo: rand(0.45, 1.85),  // wider per-bird speed spread for more variation
       aF: rand(0.05, 0.13), aP: rand(0, Math.PI*2),
       wF: rand(0.03, 0.07), wP: rand(0, Math.PI*2),
       gF: rand(0.02, 0.05), gP: rand(0, Math.PI*2),
-      // birth offset: each bird starts way off-canvas in a random direction,
-      // then exponentially homes in. so the curve enters from outside the
-      // frame and there's no visible "start point" anywhere on the canvas.
-      birthAngle: rand(0, Math.PI * 2),
-      birthDist: rand(1.3, 2.2),    // multiples of max(W,H)
-      birthRate: rand(0.08, 0.18),  // decay rate in curve-seconds
+      // per-bird baseline opacity — some birds are bold, some are whispers,
+      // multiplied with the per-frame LFO to keep things breathing
+      baseAlpha: rand(0.22, 0.95),
+      // birth: bird starts inside the logo bbox at a small random jitter,
+      // then exponentially settles into its natural harmonograph trajectory.
+      // each bird's natural curve already pulls in its own direction, so they
+      // burst outward from the logo organically without us picking angles.
+      jitterFx: rand(-0.45, 0.45),  // jitter in fractions of LOGO.w / .h
+      jitterFy: rand(-0.45, 0.45),
+      birthRate: rand(0.45, 0.95),  // higher = settle into natural curve faster
     }};
   }}
 
   function makeFlock() {{
     const ratio = pick(RATIOS);
     const base = rand(1.4, 2.2);
-    const n = 6;
+    const n = 9;  // bigger flock — busier first paint, more variation overall
     const birds = [];
     for (let i = 0; i < n; i++) birds.push(makeFig(ratio, base));
     // wandering origin: independent slow LFOs per axis so the figure roams
@@ -369,16 +389,19 @@ def render_homepage(port: int = 8765) -> str:
     return {{ ox, oy, sx, sy }};
   }}
 
-  // project a bird's curve coord to a screen point at curve-time t. includes
-  // the decaying birth offset so birds enter from outside the canvas — no
-  // visible start point anywhere on screen.
+  // project a bird's curve coord to a screen point at curve-time t.
+  // at t=0 each bird sits at the logo bbox (with small jitter so they don't all
+  // stack on one pixel); as t grows the birth weight decays exponentially and
+  // the bird settles into its natural harmonograph trajectory. since each bird
+  // has unique oscillator frequencies, they burst outward in different directions.
   function projectAt(f, t, v) {{
     const [x, y] = pt(f, t);
-    const dim = Math.max(W, H);
-    const k = Math.exp(-f.birthRate * t);  // 1 at birth → 0 over time
-    const bx = Math.cos(f.birthAngle) * f.birthDist * dim * k;
-    const by = Math.sin(f.birthAngle) * f.birthDist * dim * k;
-    return [v.ox + x * v.sx + bx, v.oy + y * v.sy + by];
+    const natX = v.ox + x * v.sx;
+    const natY = v.oy + y * v.sy;
+    const k = Math.exp(-f.birthRate * t);  // 1 at birth → 0 once settled
+    const logoX = LOGO.x + LOGO.w * (0.5 + f.jitterFx);
+    const logoY = LOGO.y + LOGO.h * (0.5 + f.jitterFy);
+    return [natX + (logoX - natX) * k, natY + (logoY - natY) * k];
   }}
 
   let flock = makeFlock();
@@ -406,8 +429,9 @@ def render_homepage(port: int = 8765) -> str:
     }}
     flock.t = seconds;
   }}
-  // very short prerender — birds are still off-canvas, so nothing visible yet
-  prerender(0.5);
+  // small prerender so a tight starburst nub is already on the page when it loads;
+  // most of the burst happens in real-time so the user actually sees it expand outward
+  prerender(0.8);
 
   function step(now) {{
     const rawDt = Math.min(0.05, (now - last) / 1000);
@@ -431,7 +455,7 @@ def render_homepage(port: int = 8765) -> str:
         const aLfo = 0.5 + 0.5 * Math.sin(tt * f.aF + f.aP);
         const wLfo = 0.5 + 0.5 * Math.sin(tt * f.wF + f.wP);
         const gLfo = Math.max(0, Math.sin(tt * f.gF + f.gP) - 0.55) / 0.45;
-        ctx.globalAlpha = 0.35 + 0.65 * aLfo;
+        ctx.globalAlpha = f.baseAlpha * (0.45 + 0.55 * aLfo);
         ctx.strokeStyle = f.stroke;
         ctx.lineWidth = f.lineWidth * (0.7 + 0.9 * wLfo);
         if (gLfo > 0) {{ ctx.shadowColor = f.shadow; ctx.shadowBlur = 10 * gLfo; }}
@@ -460,7 +484,7 @@ def render_homepage(port: int = 8765) -> str:
         ctx.fillStyle = PAPER;
         ctx.fillRect(0, 0, W, H);
         flock = makeFlock();
-        prerender(0.5);
+        prerender(0.8);
       }}
     }}
     raf = requestAnimationFrame(step);
