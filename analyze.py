@@ -1897,14 +1897,13 @@ function styleRegionEls() {{
 queueMicrotask(styleRegionEls);
 
 // build a horizontal CanvasGradient where each section gets its own waveColor band
-function buildSectionGradient() {{
-  const canvas = document.querySelector('#ws-main canvas');
+function buildSectionGradient(canvas, alpha) {{
   if (!canvas || !data.sections || data.sections.length === 0) return null;
   const ctx = canvas.getContext('2d');
   const dur = data.main.duration || 1;
   const g = ctx.createLinearGradient(0, 0, canvas.width, 0);
   data.sections.forEach((s, i) => {{
-    const c = hexToRgba(SECT_PALETTE[i % SECT_PALETTE.length], 0.85);
+    const c = hexToRgba(SECT_PALETTE[i % SECT_PALETTE.length], alpha);
     const a = Math.max(0, Math.min(1, s.start / dur));
     const b = Math.max(0, Math.min(1, s.end / dur));
     g.addColorStop(a, c);
@@ -1913,13 +1912,28 @@ function buildSectionGradient() {{
   return g;
 }}
 function applySectionGradient() {{
-  const g = buildSectionGradient();
-  if (g) mainWs.setOptions({{ waveColor: g }});
+  const mainCanvas = document.querySelector('#ws-main canvas');
+  const gMain = buildSectionGradient(mainCanvas, 0.85);
+  if (gMain) mainWs.setOptions({{ waveColor: gMain }});
+  // mini topbar waveform: tinted with the same palette but lighter so it stays subtle
+  const miniCanvas = document.querySelector('#ws-mini canvas');
+  if (miniCanvas && typeof miniWs !== 'undefined') {{
+    const gMini = buildSectionGradient(miniCanvas, 0.6);
+    if (gMini) miniWs.setOptions({{ waveColor: gMini }});
+  }}
 }}
 let gradientApplied = false;
 mainWs.on('ready', () => {{ if (!gradientApplied) {{ gradientApplied = true; applySectionGradient(); }} }});
 // peaks-only init may already be 'ready' — apply on next tick too
 setTimeout(() => {{ if (!gradientApplied) {{ gradientApplied = true; applySectionGradient(); }} }}, 100);
+
+// clicking the main waveform when paused should seek + play (not just seek)
+mainWs.on('interaction', () => {{
+  if (!mainWs.isPlaying()) {{
+    stemPlayers.forEach(p => p.pause());
+    mainWs.play();
+  }}
+}});
 
 // persist drag edits + rebuild visuals
 function persistSections() {{
@@ -2024,6 +2038,16 @@ const miniWs = WaveSurfer.create({{
   barRadius: 1,
   normalize: true,
 }});
+miniWs.on('ready', () => applySectionGradient());
+// peaks-init may have already fired ready before this listener attached
+setTimeout(() => applySectionGradient(), 120);
+miniWs.on('interaction', () => {{
+  if (!mainWs.isPlaying()) {{
+    stemPlayers.forEach(p => p.pause());
+    mainWs.play();
+  }}
+}});
+
 const miniTime = document.getElementById('time-mini');
 const topPlay = document.getElementById('topbar-play');
 function setTopPlaying(p) {{
