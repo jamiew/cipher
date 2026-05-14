@@ -248,16 +248,23 @@ def render_homepage(port: int = 8765) -> str:
   if (hasRunning) setTimeout(() => location.reload(), 5000);
 </script>
 <script>
-// harmonograph — slow decaying coupled-pendulum figure, classy & musical
+// harmonograph flock — multiple coupled-pendulum figures drawing in parallel
 (() => {{
   const canvas = document.querySelector('.mast-art');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const PAPER = '#fbfaf7';
+  // richer palette — warm earth + a few bolder accents, all muted to keep it classy
   const INK_PALETTE = [
-    'rgba(22,20,15,0.40)', 'rgba(22,20,15,0.40)', 'rgba(22,20,15,0.40)',
-    'rgba(122,27,20,0.46)', 'rgba(200,149,41,0.55)'
+    'rgba(22,20,15,0.38)',     // ink black
+    'rgba(122,27,20,0.50)',    // oxblood
+    'rgba(200,149,41,0.55)',   // ochre
+    'rgba(46,86,71,0.50)',     // forest
+    'rgba(64,76,128,0.50)',    // indigo
+    'rgba(168,82,46,0.52)',    // rust
+    'rgba(110,60,128,0.48)',   // plum
+    'rgba(36,98,112,0.50)',    // teal
   ];
   let W = 0, H = 0, dpr = 1;
 
@@ -272,81 +279,188 @@ def render_homepage(port: int = 8765) -> str:
     ctx.fillRect(0, 0, W, H);
   }}
   resize();
-  window.addEventListener('resize', () => {{ resize(); fig = makeFig(); t = 0; }});
+  window.addEventListener('resize', () => {{ resize(); flock = makeFlock(); }});
 
-  // ratios near small-integer harmonic ratios — the consonant ones
   const RATIOS = [[2,3],[3,4],[3,5],[4,5],[5,6],[5,7],[2,5]];
   function rand(a,b) {{ return a + Math.random() * (b - a); }}
+  function pick(arr) {{ return arr[(Math.random() * arr.length) | 0]; }}
 
-  function makeFig() {{
-    const [p, q] = RATIOS[(Math.random() * RATIOS.length) | 0];
-    const base = rand(1.6, 2.4);
-    // tiny detuning so the figure precesses slowly — never quite closes
-    const fx1 = base * p * (1 + rand(-0.004, 0.004));
-    const fy1 = base * q * (1 + rand(-0.004, 0.004));
-    const fx2 = base * (p + (Math.random() < 0.5 ? 1 : -1)) * (1 + rand(-0.01, 0.01));
-    const fy2 = base * (q + (Math.random() < 0.5 ? 1 : -1)) * (1 + rand(-0.01, 0.01));
+  // a bird: 3-oscillator harmonograph (more curls than 2) + per-bird tempo
+  // and modulation LFOs so each one moves and breathes a little differently
+  function makeFig(baseRatio, baseFreq) {{
+    const [p, q] = baseRatio;
+    const c = pick(INK_PALETTE);
     return {{
-      fx1, fy1, fx2, fy2,
+      // primary — defines gross shape
+      fx1: baseFreq * p * (1 + rand(-0.02, 0.02)),
+      fy1: baseFreq * q * (1 + rand(-0.02, 0.02)),
       px1: rand(0, Math.PI*2), py1: rand(0, Math.PI*2),
+      // secondary — alternate harmonic, mid amplitude
+      fx2: baseFreq * (p + (Math.random() < 0.5 ? 1 : -1)) * (1 + rand(-0.03, 0.03)),
+      fy2: baseFreq * (q + (Math.random() < 0.5 ? 1 : -1)) * (1 + rand(-0.03, 0.03)),
       px2: rand(0, Math.PI*2), py2: rand(0, Math.PI*2),
-      d1: rand(0.012, 0.022),
-      d2: rand(0.020, 0.040),
-      stroke: INK_PALETTE[(Math.random() * INK_PALETTE.length) | 0],
-      lifeMs: rand(20000, 28000),
+      // tertiary — higher freq small amplitude, adds curls and wiggles
+      fx3: baseFreq * (p * 2 + rand(-0.5, 0.5)),
+      fy3: baseFreq * (q * 2 + rand(-0.5, 0.5)),
+      px3: rand(0, Math.PI*2), py3: rand(0, Math.PI*2),
+      d1: rand(0.004, 0.010),
+      d2: rand(0.008, 0.018),
+      d3: rand(0.015, 0.030),
+      stroke: c, shadow: c,
+      lineWidth: rand(0.8, 1.4),
+      tempo: rand(0.65, 1.45),  // per-bird speed
+      aF: rand(0.05, 0.13), aP: rand(0, Math.PI*2),
+      wF: rand(0.03, 0.07), wP: rand(0, Math.PI*2),
+      gF: rand(0.02, 0.05), gP: rand(0, Math.PI*2),
+      // birth offset: each bird starts way off-canvas in a random direction,
+      // then exponentially homes in. so the curve enters from outside the
+      // frame and there's no visible "start point" anywhere on the canvas.
+      birthAngle: rand(0, Math.PI * 2),
+      birthDist: rand(1.3, 2.2),    // multiples of max(W,H)
+      birthRate: rand(0.08, 0.18),  // decay rate in curve-seconds
+    }};
+  }}
+
+  function makeFlock() {{
+    const ratio = pick(RATIOS);
+    const base = rand(1.4, 2.2);
+    const n = 6;
+    const birds = [];
+    for (let i = 0; i < n; i++) birds.push(makeFig(ratio, base));
+    // wandering origin: independent slow LFOs per axis so the figure roams
+    const drift = {{
+      oxF1: rand(0.04, 0.09), oxP1: rand(0, Math.PI*2), oxA1: rand(0.14, 0.26),
+      oxF2: rand(0.02, 0.05), oxP2: rand(0, Math.PI*2), oxA2: rand(0.06, 0.14),
+      oyF1: rand(0.03, 0.07), oyP1: rand(0, Math.PI*2), oyA1: rand(0.10, 0.20),
+      oyF2: rand(0.05, 0.10), oyP2: rand(0, Math.PI*2), oyA2: rand(0.04, 0.10),
+    }};
+    return {{
+      birds, drift, t: 0,
+      lifeMs: rand(45000, 65000),
+      phase: 'draw', fadeStart: 0,
     }};
   }}
 
   function pt(f, t) {{
-    const A = Math.exp(-f.d1 * t), B = Math.exp(-f.d2 * t) * 0.55;
-    const x = A * Math.sin(f.fx1 * t + f.px1) + B * Math.sin(f.fx2 * t + f.px2);
-    const y = A * Math.sin(f.fy1 * t + f.py1) + B * Math.sin(f.fy2 * t + f.py2);
+    const tt = t * f.tempo;
+    const A = Math.exp(-f.d1 * tt);
+    const B = Math.exp(-f.d2 * tt) * 0.55;
+    const C = Math.exp(-f.d3 * tt) * 0.22;
+    const x = A * Math.sin(f.fx1 * tt + f.px1)
+            + B * Math.sin(f.fx2 * tt + f.px2)
+            + C * Math.sin(f.fx3 * tt + f.px3);
+    const y = A * Math.sin(f.fy1 * tt + f.py1)
+            + B * Math.sin(f.fy2 * tt + f.py2)
+            + C * Math.sin(f.fy3 * tt + f.py3);
     return [x, y];
   }}
 
-  let fig = makeFig();
-  let t = 0;
-  let phase = 'draw';  // 'draw' | 'fade'
-  let fadeStart = 0;
+  // stretched horizontally (sx > sy) and drifting per LFOs — figure roams
+  // across the masthead. excursion can leave the canvas occasionally, which
+  // is intentional (looks ~70% contained, not boxed-in).
+  function viewAt(t) {{
+    const sx = W * 0.34;
+    const sy = Math.min(H * 0.40, W * 0.17);
+    const d = flock.drift;
+    const ox = W * 0.5 + W * (d.oxA1 * Math.sin(t * d.oxF1 + d.oxP1)
+                            + d.oxA2 * Math.sin(t * d.oxF2 + d.oxP2));
+    const oy = H * 0.55 + H * (d.oyA1 * Math.sin(t * d.oyF1 + d.oyP1)
+                             + d.oyA2 * Math.sin(t * d.oyF2 + d.oyP2));
+    return {{ ox, oy, sx, sy }};
+  }}
+
+  // project a bird's curve coord to a screen point at curve-time t. includes
+  // the decaying birth offset so birds enter from outside the canvas — no
+  // visible start point anywhere on screen.
+  function projectAt(f, t, v) {{
+    const [x, y] = pt(f, t);
+    const dim = Math.max(W, H);
+    const k = Math.exp(-f.birthRate * t);  // 1 at birth → 0 over time
+    const bx = Math.cos(f.birthAngle) * f.birthDist * dim * k;
+    const by = Math.sin(f.birthAngle) * f.birthDist * dim * k;
+    return [v.ox + x * v.sx + bx, v.oy + y * v.sy + by];
+  }}
+
+  let flock = makeFlock();
   let last = performance.now();
 
-  // origin anchored near the wordmark on the left; figure radiates out toward
-  // the right/top/bottom. since a harmonograph is symmetric about origin, the
-  // left half of the curve clips off-canvas — which is what we want.
-  function origin() {{ return [W * 0.18, H * 0.58]; }}
-  function scale() {{ return Math.min(W * 0.62, H * 0.95); }}
+  const PACE = 0.40;
 
-  function step(now) {{
-    const dt = Math.min(0.05, (now - last) / 1000);  // seconds; clamp tab-switch jumps
-    last = now;
-
-    if (phase === 'draw') {{
-      const [ox, oy] = origin();
-      const s = scale();
-      ctx.strokeStyle = fig.stroke;
-      ctx.lineWidth = 1.1;
-      ctx.lineCap = 'round';
+  // small head-start so canvas isn't empty on load. kept short so it doesn't
+  // dump a wad of curve onto the page before the user even sees it.
+  function prerender(seconds) {{
+    ctx.lineCap = 'round';
+    const dt = 0.04;
+    for (const f of flock.birds) {{
+      ctx.strokeStyle = f.stroke;
+      ctx.lineWidth = f.lineWidth;
       ctx.beginPath();
-      // sub-step for smoothness
-      const steps = 6;
-      const sdt = dt / steps;
-      const [x0, y0] = pt(fig, t);
-      ctx.moveTo(ox + x0 * s, oy + y0 * s);
-      for (let i = 1; i <= steps; i++) {{
-        const [x, y] = pt(fig, t + i * sdt);
-        ctx.lineTo(ox + x * s, oy + y * s);
+      let first = true;
+      for (let tt = 0; tt <= seconds; tt += dt) {{
+        const v = viewAt(tt);
+        const [px, py] = projectAt(f, tt, v);
+        if (first) {{ ctx.moveTo(px, py); first = false; }}
+        else ctx.lineTo(px, py);
       }}
       ctx.stroke();
-      t += dt;
-      if (t * 1000 > fig.lifeMs) {{ phase = 'fade'; fadeStart = now; }}
+    }}
+    flock.t = seconds;
+  }}
+  // very short prerender — birds are still off-canvas, so nothing visible yet
+  prerender(0.5);
+
+  function step(now) {{
+    const rawDt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    // global tempo LFO — speeds up and slows down ~every 60s
+    const tempoLfo = 0.55 + 0.55 * (0.5 + 0.5 * Math.sin(flock.t * 0.10));
+    const dt = rawDt * PACE * tempoLfo;
+
+    if (flock.phase === 'draw') {{
+      // slow continuous fade so tails are long; rate breathes via a slow LFO
+      const tt = flock.t;
+      const fadeAlpha = 0.0035 + 0.0030 * (0.5 + 0.5 * Math.sin(tt * 0.07));
+      ctx.fillStyle = 'rgba(251,250,247,' + fadeAlpha.toFixed(4) + ')';
+      ctx.fillRect(0, 0, W, H);
+
+      const t = flock.t;
+      const steps = 5;
+      const sdt = dt / steps;
+      ctx.lineCap = 'round';
+      for (const f of flock.birds) {{
+        const aLfo = 0.5 + 0.5 * Math.sin(tt * f.aF + f.aP);
+        const wLfo = 0.5 + 0.5 * Math.sin(tt * f.wF + f.wP);
+        const gLfo = Math.max(0, Math.sin(tt * f.gF + f.gP) - 0.55) / 0.45;
+        ctx.globalAlpha = 0.35 + 0.65 * aLfo;
+        ctx.strokeStyle = f.stroke;
+        ctx.lineWidth = f.lineWidth * (0.7 + 0.9 * wLfo);
+        if (gLfo > 0) {{ ctx.shadowColor = f.shadow; ctx.shadowBlur = 10 * gLfo; }}
+        else ctx.shadowBlur = 0;
+        ctx.beginPath();
+        const v0 = viewAt(t);
+        const [px0, py0] = projectAt(f, t, v0);
+        ctx.moveTo(px0, py0);
+        for (let i = 1; i <= steps; i++) {{
+          const tn = t + i * sdt;
+          const v = viewAt(tn);
+          const [pxn, pyn] = projectAt(f, tn, v);
+          ctx.lineTo(pxn, pyn);
+        }}
+        ctx.stroke();
+      }}
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+      flock.t += dt;
+      if (flock.t * 1000 > flock.lifeMs) {{ flock.phase = 'fade'; flock.fadeStart = now; }}
     }} else {{
-      const k = Math.min(1, (now - fadeStart) / 2200);
-      ctx.fillStyle = 'rgba(251,250,247,' + (0.04 + k * 0.08).toFixed(3) + ')';
+      const k = Math.min(1, (now - flock.fadeStart) / 3500);
+      ctx.fillStyle = 'rgba(251,250,247,' + (0.025 + k * 0.05).toFixed(3) + ')';
       ctx.fillRect(0, 0, W, H);
       if (k >= 1) {{
         ctx.fillStyle = PAPER;
         ctx.fillRect(0, 0, W, H);
-        fig = makeFig(); t = 0; phase = 'draw';
+        flock = makeFlock();
+        prerender(0.5);
       }}
     }}
     raf = requestAnimationFrame(step);
@@ -354,19 +468,19 @@ def render_homepage(port: int = 8765) -> str:
 
   let raf;
   if (reduced) {{
-    // draw a single static figure, no animation
-    const [ox, oy] = origin();
-    const s = scale();
-    ctx.strokeStyle = fig.stroke;
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    const [x0, y0] = pt(fig, 0);
-    ctx.moveTo(ox + x0 * s, oy + y0 * s);
-    for (let tt = 0; tt < 18; tt += 0.012) {{
-      const [x, y] = pt(fig, tt);
-      ctx.lineTo(ox + x * s, oy + y * s);
+    for (const f of flock.birds) {{
+      ctx.strokeStyle = f.stroke;
+      ctx.lineWidth = f.lineWidth;
+      ctx.beginPath();
+      let first = true;
+      for (let tt = 0; tt < 18; tt += 0.02) {{
+        const v = viewAt(tt);
+        const [px, py] = projectAt(f, tt, v);
+        if (first) {{ ctx.moveTo(px, py); first = false; }}
+        else ctx.lineTo(px, py);
+      }}
+      ctx.stroke();
     }}
-    ctx.stroke();
   }} else {{
     raf = requestAnimationFrame(step);
   }}
