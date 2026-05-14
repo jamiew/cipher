@@ -446,15 +446,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if src_mt <= rep_mt:
                 return
             slug = report_path.parent.name
+            t_total = time.perf_counter()
             # lazy import: avoids loading librosa/torch at server start
+            t0 = time.perf_counter()
             import importlib, analyze
             importlib.reload(analyze)
+            t_reload = time.perf_counter() - t0
             if hasattr(analyze, "render_report_from_cache"):
+                t0 = time.perf_counter()
                 html = analyze.render_report_from_cache(report_path.parent)
+                t_render = time.perf_counter() - t0
                 if html:
                     report_path.write_text(html)
                     os.utime(report_path, None)
-                    print(f"  [hmr] regenerated {rel}")
+                    print(f"  [hmr] {rel} regenerated in {time.perf_counter()-t_total:.2f}s (reload={t_reload*1000:.0f}ms, render={t_render*1000:.0f}ms)")
         except Exception as e:
             print(f"  [hmr] regenerate failed: {e}")
 
