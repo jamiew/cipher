@@ -1506,15 +1506,12 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   }}
   .sb-viewmore {{ padding: 0.55rem 1.1rem; font-size: 0.78rem; }}
 
-  /* compact mode (default in-page): hide toolbar, now-playing, shortcuts, close btn */
-  .samples-section.compact .sb-toolbar,
-  .samples-section.compact .sb-counts,
-  .samples-section.compact .sb-nowplaying,
+  /* compact mode (default in-page): keep toolbar + now-playing so tiles are tappable
+     and colored just like the full browser; hide only the shortcuts guide + close btn,
+     which belong to the fullscreen overlay */
   .samples-section.compact .sb-shortcuts,
   .samples-section.compact .sb-fullscreen-close {{ display: none; }}
   .samples-section.compact .sb-container {{ max-height: none; }}
-  .samples-section.compact .sb-tile {{ pointer-events: none; }}  /* tiles aren't actionable in preview — encourage opening full browser */
-  .samples-section.compact .sb-tile.has-link {{ pointer-events: auto; }}
 
   /* fullscreen mode: takes over the viewport */
   .samples-section:not(.compact) .sb-compact-cta,
