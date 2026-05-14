@@ -521,6 +521,13 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     except Exception as e:
         print(f"  [warn] failed to load samples manifest: {e}")
 
+    # rollup counts used by the masthead quick-stats chips
+    n_stems_count = len(stems_data)
+    n_samples_count = len(sample_data)
+    n_highlights_count = sum(1 for s in sample_data if s.get("hl"))
+    n_loops_count = sum(1 for s in sample_data if s.get("mode") == "loop")
+    n_oneshots_count = sum(1 for s in sample_data if s.get("mode") == "oneshot")
+
     ws_data = {
         "main": {
             "url": f"../../{src.name}",
@@ -569,7 +576,7 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
         lyrics_section = f'''
 <section class="block" id="sec-lyrics">
   <header class="block-head">
-    <span class="num">06</span>
+    <span class="num">07</span>
     <h2 class="display">Lyrics<em> — transcribed</em></h2>
     {lyrics_info}
   </header>
@@ -588,10 +595,8 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     info_voicings = "Two octaves of keyboard. Click any chord below; the triad lights up. Useful for studying transitions or learning the changes by ear."
     info_samples = ('Auto-chopped samples from each stem: <em>highlights</em> (curated), <em>oneshots</em> (transient hits), '
                     '<em>loops</em> (repeating phrases), <em>grid</em> (beat-aligned slices). '
-                    'Click a tile to play. Keys: '
-                    '<code class="kbd">S</code> save, <code class="kbd">F</code> filter to saved, '
-                    '<code class="kbd">←↑→↓</code> navigate, <code class="kbd">space</code> play, '
-                    '<code class="kbd">1/2/3</code> view, <code class="kbd">M/T</code> cycle mode/stem.')
+                    'The preview here shows top picks. Press <code class="kbd">F</code> '
+                    'or click <em>View full browser</em> to crate-dig everything.')
     info_chroma = "Energy in each of the 12 pitch classes across time. Bright horizontal bands reveal which notes dominate when; the brightest rows often correlate with the song's tonal center."
     info_energy = "Top: RMS loudness in decibels — peaks mark emotional crescendos. Bottom: spectral centroid in Hz — rises with treble content, cymbals, distortion, vocal sibilance."
     info_tempo = "Rhythmic energy by candidate BPM at each moment. The brightest horizontal band is the song's tempo; harmonics appear at half- and double-time. Wobbles reveal tempo drift or ambiguous downbeats."
@@ -824,6 +829,36 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.18em;
     color: var(--ink); margin-right: 0.5rem;
   }}
+  /* quick-stats chips: metadata + clickable jumps */
+  .quick-stats {{
+    display: flex; flex-wrap: wrap; gap: 0.5rem;
+    margin: 1.4rem 0 1rem;
+  }}
+  .qs-chip {{
+    display: inline-flex; align-items: baseline; gap: 0.45rem;
+    padding: 0.5rem 0.8rem 0.45rem;
+    background: transparent;
+    border: 1px solid var(--rule);
+    color: var(--ink);
+    text-decoration: none;
+    font-family: 'JetBrains Mono', monospace;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.05s;
+  }}
+  .qs-chip:hover {{ border-color: var(--ink); background: var(--ink); color: var(--paper); }}
+  .qs-chip:hover .qs-l {{ color: var(--paper); opacity: 0.85; }}
+  .qs-chip:active {{ transform: translateY(1px); }}
+  .qs-chip .qs-n {{
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 420; font-size: 1.1rem;
+    font-variation-settings: "opsz" 36;
+    line-height: 1; color: inherit;
+  }}
+  .qs-chip .qs-l {{
+    font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.16em;
+    color: var(--ink-soft);
+  }}
+
   .sect-btn {{
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.72rem; letter-spacing: 0.04em;
@@ -850,6 +885,25 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
   }}
   .sect-btn .sect-name {{ font-weight: 500; color: inherit; }}
   .sect-btn .sect-time {{ color: var(--ink-faint); }}
+
+  /* larger, more inviting variant when rendered inside the song-shape section */
+  .sect-btns-row {{ display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.4rem 0 1rem; }}
+  .sect-btns-row .sect-btn {{
+    font-size: 0.82rem; letter-spacing: 0.02em;
+    gap: 0.55rem;
+    padding: 0.55rem 0.95rem 0.55rem 0.7rem;
+    margin: 0;
+    border: 1px solid var(--ink-soft);
+    border-left-width: 4px;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 2px 2px 0 var(--rule);
+  }}
+  .sect-btns-row .sect-btn:hover {{ box-shadow: 3px 3px 0 var(--sc); transform: translate(-1px, -1px); }}
+  .sect-btns-row .sect-btn:active {{ transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--sc); }}
+  .sect-btns-row .sect-btn .sect-dot {{ width: 9px; height: 9px; flex-basis: 9px; }}
+  .sect-btns-row .sect-btn .sect-name {{ font-weight: 500; }}
+  .sect-btns-row .sect-btn .sect-time {{ font-size: 0.78rem; }}
 
   /* (i) info popovers on section headers */
   .block-info {{ position: relative; display: inline-block; margin-left: 0.4rem; vertical-align: 0.1em; }}
@@ -971,6 +1025,31 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
   .ws-play.playing svg {{ margin-left: 0; }}
 
   /* MAIN WAVEFORM -------------------------------------------- */
+  .ws-edit-hint {{
+    font-family: 'Fraunces', Georgia, serif; font-style: italic;
+    font-size: 0.88rem; color: var(--ink-faint);
+    margin: 0 0 0.6rem;
+  }}
+  .ws-banner {{
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    padding: 0.4rem 0.7rem;
+    margin-bottom: 0.6rem;
+    background: transparent;
+    border: 1px dashed var(--rule);
+    font-family: 'Fraunces', Georgia, serif; font-style: italic;
+    font-size: 0.82rem; color: var(--ink-faint);
+  }}
+  .ws-banner-btn {{
+    font-family: 'JetBrains Mono', monospace;
+    font-style: normal;
+    font-size: 0.66rem; letter-spacing: 0.08em;
+    padding: 0.18rem 0.55rem;
+    background: transparent; color: var(--ink-soft);
+    border: 1px solid var(--rule); cursor: pointer;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }}
+  .ws-banner-btn:hover {{ border-color: var(--ink); color: var(--ink); }}
+
   .ws-main-wrap {{
     display: flex; gap: 1.2rem; align-items: center;
     background: var(--paper-2);
@@ -1319,6 +1398,94 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     font-size: 1.1rem;
   }}
 
+  /* sample browser: compact (in-report preview) vs fullscreen (dedicated mode) */
+  .sb-header-actions {{ margin-left: auto; display: inline-flex; gap: 0.5rem; align-items: center; }}
+  .sb-fullscreen-open, .sb-fullscreen-close, .sb-viewmore {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.74rem; letter-spacing: 0.06em;
+    padding: 0.4rem 0.8rem;
+    background: transparent; color: var(--ink);
+    border: 1px solid var(--ink); cursor: pointer;
+    transition: background 0.12s, color 0.12s, transform 0.05s;
+  }}
+  .sb-fullscreen-open:hover, .sb-viewmore:hover {{ background: var(--ink); color: var(--paper); }}
+  .sb-fullscreen-close {{ width: 36px; height: 32px; padding: 0; font-size: 1.2rem; line-height: 1; border-radius: 0; }}
+  .sb-fullscreen-close:hover {{ background: var(--accent); color: var(--paper); border-color: var(--accent); }}
+  .sb-compact-cta {{
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 1rem; padding: 1rem 0 0;
+    border-top: 1px dashed var(--rule); margin-top: 1rem;
+  }}
+  .sb-compact-hint {{
+    font-family: 'Fraunces', Georgia, serif; font-style: italic; font-size: 0.92rem;
+    color: var(--ink-soft);
+  }}
+  .sb-viewmore {{ padding: 0.55rem 1.1rem; font-size: 0.78rem; }}
+
+  /* compact mode (default in-page): hide toolbar, now-playing, shortcuts, close btn */
+  .samples-section.compact .sb-toolbar,
+  .samples-section.compact .sb-counts,
+  .samples-section.compact .sb-nowplaying,
+  .samples-section.compact .sb-shortcuts,
+  .samples-section.compact .sb-fullscreen-close {{ display: none; }}
+  .samples-section.compact .sb-container {{ max-height: none; }}
+  .samples-section.compact .sb-tile {{ pointer-events: none; }}  /* tiles aren't actionable in preview — encourage opening full browser */
+  .samples-section.compact .sb-tile.has-link {{ pointer-events: auto; }}
+
+  /* fullscreen mode: takes over the viewport */
+  .samples-section:not(.compact) .sb-compact-cta,
+  .samples-section:not(.compact) .sb-fullscreen-open {{ display: none; }}
+  .samples-section.fullscreen {{
+    position: fixed; inset: 0; z-index: 200;
+    background: var(--paper);
+    margin: 0; padding: 1.5rem 2rem 2rem;
+    border-top: none;
+    overflow: auto;
+    display: grid; grid-template-columns: 1fr 220px; grid-template-rows: auto auto 1fr auto;
+    grid-template-areas: "head head" "tools shortcuts" "container shortcuts" "nowplaying nowplaying";
+    gap: 1rem 1.5rem;
+  }}
+  .samples-section.fullscreen > .block-head {{ grid-area: head; margin: 0; }}
+  .samples-section.fullscreen .sb-toolbar {{ grid-area: tools; margin: 0; }}
+  .samples-section.fullscreen .sb-counts {{ grid-column: 1 / 2; margin: 0; }}
+  .samples-section.fullscreen .sb-container {{ grid-area: container; min-height: 0; overflow: auto; }}
+  .samples-section.fullscreen .sb-shortcuts {{ grid-area: shortcuts; }}
+  .samples-section.fullscreen .sb-nowplaying {{ grid-area: nowplaying; }}
+  body.samples-fullscreen {{ overflow: hidden; }}
+  @media (max-width: 880px) {{
+    .samples-section.fullscreen {{
+      grid-template-columns: 1fr; grid-template-areas: "head" "tools" "container" "nowplaying" "shortcuts";
+    }}
+  }}
+
+  /* keyboard shortcuts panel */
+  .sb-shortcuts {{
+    background: var(--paper);
+    border: 1px solid var(--ink);
+    box-shadow: 4px 4px 0 var(--ink);
+    padding: 0.9rem 1rem; font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem; color: var(--ink-soft);
+    align-self: start;
+  }}
+  .sb-shortcuts .sb-sc-title {{
+    font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.2em;
+    color: var(--ink); margin-bottom: 0.55rem;
+    padding-bottom: 0.4rem; border-bottom: 1px solid var(--rule);
+  }}
+  .sb-shortcuts dl {{ display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 0.7rem; margin: 0; }}
+  .sb-shortcuts dt {{ display: flex; gap: 0.25rem; align-items: center; }}
+  .sb-shortcuts dd {{ margin: 0; align-self: center; }}
+  .sb-shortcuts kbd {{
+    display: inline-block;
+    font-family: inherit; font-size: 0.7rem;
+    padding: 0.08rem 0.38rem;
+    background: var(--paper); color: var(--ink);
+    border: 1px solid var(--ink-soft);
+    box-shadow: 1px 1px 0 var(--ink-soft);
+    border-radius: 2px;
+    line-height: 1;
+  }}
+
   /* COLOPHON ------------------------------------------------- */
   .colophon {{
     margin: 6rem 0 0;
@@ -1366,11 +1533,11 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     <nav class="topbar-tabs">
       <a class="tab" href="#sec-shape" data-target="sec-shape"><span class="tab-num">01</span>shape</a>
       <a class="tab" href="#sec-stems" data-target="sec-stems"><span class="tab-num">02</span>stems</a>
-      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">03</span>data</a>
-      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">04</span>chords</a>
-      <a class="tab" href="#sec-voicings" data-target="sec-voicings"><span class="tab-num">05</span>piano</a>
-      {'<a class="tab" href="#sec-lyrics" data-target="sec-lyrics"><span class="tab-num">06</span>lyrics</a>' if lyrics else ''}
-      <a class="tab" href="#samples-section" data-target="samples-section"><span class="tab-num">07</span>samples</a>
+      <a class="tab" href="#samples-section" data-target="samples-section"><span class="tab-num">03</span>samples</a>
+      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">04</span>data</a>
+      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">05</span>chords</a>
+      <a class="tab" href="#sec-voicings" data-target="sec-voicings"><span class="tab-num">06</span>piano</a>
+      {'<a class="tab" href="#sec-lyrics" data-target="sec-lyrics"><span class="tab-num">07</span>lyrics</a>' if lyrics else ''}
       <a class="tab" href="#sec-chromagram" data-target="sec-chromagram"><span class="tab-num">08</span>chroma</a>
       <a class="tab" href="#sec-loudness" data-target="sec-loudness"><span class="tab-num">09</span>loudness</a>
       <a class="tab" href="#sec-tempogram" data-target="sec-tempogram"><span class="tab-num">10</span>tempo</a>
@@ -1401,7 +1568,17 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 </div>
 
 <p class="meta-line"><span class="meta-label">Alt keys</span> {_sharp(alts)}</p>
-<p class="meta-line"><span class="meta-label">Sections</span> {sections_html}</p>
+
+<div class="quick-stats" role="navigation" aria-label="jump to data">
+  <a class="qs-chip" href="#sec-stems"><span class="qs-n">{n_stems_count}</span><span class="qs-l">stems</span></a>
+  <button class="qs-chip" data-target="samples-section"><span class="qs-n">{n_samples_count:,}</span><span class="qs-l">samples</span></button>
+  <button class="qs-chip" data-target="samples-section" data-sb-mode="highlight"><span class="qs-n">{n_highlights_count}</span><span class="qs-l">highlights</span></button>
+  <button class="qs-chip" data-target="samples-section" data-sb-mode="loop"><span class="qs-n">{n_loops_count}</span><span class="qs-l">loops</span></button>
+  <button class="qs-chip" data-target="samples-section" data-sb-mode="oneshot"><span class="qs-n">{n_oneshots_count}</span><span class="qs-l">oneshots</span></button>
+  <button class="qs-chip" data-target="samples-section" data-sb-saved-only="true" data-sb-fullscreen="true"><span class="qs-n" id="qs-saved-count">0</span><span class="qs-l">★ saved</span></button>
+  <a class="qs-chip" href="#sec-shape"><span class="qs-n">{len(sections)}</span><span class="qs-l">sections</span></a>
+  <a class="qs-chip" href="#sec-chords"><span class="qs-n">{len(merged)}</span><span class="qs-l">chords</span></a>
+</div>
 
 <section class="block" id="sec-shape">
   <header class="block-head">
@@ -1409,6 +1586,12 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     <h2 class="display">Song Shape<em> — interactive waveform &amp; sections</em></h2>
     {_info(info_shape)}
   </header>
+  <div class="sect-btns-row" aria-label="song sections">{sections_html}</div>
+  <p class="ws-edit-hint">Drag a section edge on the waveform to fix its boundary.</p>
+  <div id="sections-edit-banner" class="ws-banner" hidden>
+    <span>Section edits are saved in this browser only — not written back to the analysis files.</span>
+    <button id="sections-reset-btn" class="ws-banner-btn">reset</button>
+  </div>
   <div class="ws-main-wrap">
     <button class="ws-play ws-play-main" data-target="main" aria-label="play"><svg viewBox="0 0 16 16" width="16" height="16"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
     <div class="ws-main-inner">
@@ -1429,9 +1612,94 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
   </div>
 </section>
 
-<section class="block" id="sec-data">
+<section class="block samples-section compact" id="samples-section">
   <header class="block-head">
     <span class="num">03</span>
+    <h2 class="display">Samples<em> — chopped &amp; ready</em></h2>
+    {_info(info_samples)}
+    <div class="sb-header-actions">
+      <button class="sb-fullscreen-open" title="open full browser (F)">view full browser <span aria-hidden="true">↗</span></button>
+      <button class="sb-fullscreen-close" title="exit (Esc)" aria-label="close fullscreen browser">×</button>
+    </div>
+  </header>
+
+  <div class="sb-toolbar">
+    <div class="sb-filters">
+      <label>Mode <select id="sb-mode">
+        <option value="all">all</option>
+        <option value="highlight">highlights</option>
+        <option value="oneshot">oneshots</option>
+        <option value="loop">loops</option>
+        <option value="grid">grid</option>
+      </select></label>
+      <label>Stem <select id="sb-stem">
+        <option value="all">all</option>
+        <option value="vocals">vocals</option>
+        <option value="drums">drums</option>
+        <option value="bass">bass</option>
+        <option value="guitar">guitar</option>
+        <option value="piano">piano</option>
+        <option value="other">other</option>
+      </select></label>
+      <label>Sort <select id="sb-sort">
+        <option value="time">time in song</option>
+        <option value="dur-asc">duration ↑</option>
+        <option value="dur-desc">duration ↓</option>
+        <option value="score">score</option>
+        <option value="stem">stem</option>
+      </select></label>
+      <button id="sb-saved-only" class="sb-toggle" data-active="false" title="show saved only (B)">★ saved only</button>
+    </div>
+    <div class="sb-zoom">
+      <label>Zoom <input id="sb-zoom" type="range" min="60" max="280" value="120" step="10"></label>
+    </div>
+    <div class="sb-views" role="tablist">
+      <button class="sb-view active" data-view="grid" title="grid view (1)"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="1" width="6" height="6"/><rect x="9" y="1" width="6" height="6"/><rect x="1" y="9" width="6" height="6"/><rect x="9" y="9" width="6" height="6"/></svg></button>
+      <button class="sb-view" data-view="list" title="list view (2)"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="2" width="14" height="2"/><rect x="1" y="7" width="14" height="2"/><rect x="1" y="12" width="14" height="2"/></svg></button>
+      <button class="sb-view" data-view="gallery" title="gallery view (3)"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="1" width="14" height="9"/><rect x="1" y="12" width="4" height="3"/><rect x="6" y="12" width="4" height="3"/><rect x="11" y="12" width="4" height="3"/></svg></button>
+    </div>
+  </div>
+
+  <div class="sb-counts" id="sb-counts"></div>
+  <div class="sb-container" id="sb-container" data-view="grid" tabindex="0"></div>
+
+  <div class="sb-compact-cta">
+    <span class="sb-compact-hint">showing a curated preview — open the full browser to crate-dig</span>
+    <button class="sb-viewmore" title="open full browser (F)">View full browser <span aria-hidden="true">→</span></button>
+  </div>
+
+  <div class="sb-nowplaying" id="sb-nowplaying">
+    <div class="sb-np-meta">
+      <div class="sb-np-title" id="sb-np-title">select a sample</div>
+      <div class="sb-np-sub" id="sb-np-sub">click a tile or use arrow keys</div>
+    </div>
+    <div class="sb-np-controls">
+      <button id="sb-np-play" class="ws-play" aria-label="play"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
+      <button id="sb-np-save" class="sb-save-btn" title="save (S)">☆</button>
+      <a id="sb-np-dl" class="sb-dl" href="#" download>⤓ wav</a>
+    </div>
+    <div class="sb-np-ws"><div id="ws-np"></div></div>
+  </div>
+
+  <aside class="sb-shortcuts" aria-label="keyboard shortcuts">
+    <div class="sb-sc-title">keys</div>
+    <dl>
+      <dt><kbd>F</kbd></dt><dd>exit fullscreen</dd>
+      <dt><kbd>S</kbd></dt><dd>save sample</dd>
+      <dt><kbd>B</kbd></dt><dd>filter saved</dd>
+      <dt><kbd>Space</kbd></dt><dd>play / pause</dd>
+      <dt><kbd>← → ↑ ↓</kbd></dt><dd>navigate</dd>
+      <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>grid / list / gallery</dd>
+      <dt><kbd>M</kbd></dt><dd>cycle mode</dd>
+      <dt><kbd>T</kbd></dt><dd>cycle stem</dd>
+      <dt><kbd>Esc</kbd></dt><dd>exit</dd>
+    </dl>
+  </aside>
+</section>
+
+<section class="block" id="sec-data">
+  <header class="block-head">
+    <span class="num">04</span>
     <h2 class="display">Data <em>&amp;</em> MIDI</h2>
     {_info(info_midi)}
   </header>
@@ -1461,7 +1729,7 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 
 <section class="block" id="sec-chords">
   <header class="block-head">
-    <span class="num">04</span>
+    <span class="num">05</span>
     <h2 class="display">Chord Progression<em> — over time</em></h2>
     {_info(info_chords)}
   </header>
@@ -1470,7 +1738,7 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 
 <section class="block" id="sec-voicings">
   <header class="block-head">
-    <span class="num">05</span>
+    <span class="num">06</span>
     <h2 class="display">Voicings<em> — tap to play</em></h2>
     {_info(info_voicings)}
   </header>
@@ -1483,66 +1751,6 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 
 {lyrics_section}
 
-<section class="block" id="samples-section">
-  <header class="block-head">
-    <span class="num">07</span>
-    <h2 class="display">Sample Browser<em> — chopped &amp; ready</em></h2>
-    {_info(info_samples)}
-  </header>
-
-  <div class="sb-toolbar">
-    <div class="sb-filters">
-      <label>Mode <select id="sb-mode">
-        <option value="all">all</option>
-        <option value="highlight">highlights</option>
-        <option value="oneshot">oneshots</option>
-        <option value="loop">loops</option>
-        <option value="grid">grid</option>
-      </select></label>
-      <label>Stem <select id="sb-stem">
-        <option value="all">all</option>
-        <option value="vocals">vocals</option>
-        <option value="drums">drums</option>
-        <option value="bass">bass</option>
-        <option value="guitar">guitar</option>
-        <option value="piano">piano</option>
-        <option value="other">other</option>
-      </select></label>
-      <label>Sort <select id="sb-sort">
-        <option value="time">time in song</option>
-        <option value="dur-asc">duration ↑</option>
-        <option value="dur-desc">duration ↓</option>
-        <option value="score">score</option>
-        <option value="stem">stem</option>
-      </select></label>
-      <button id="sb-saved-only" class="sb-toggle" data-active="false" title="show saved only (F)">★ saved only</button>
-    </div>
-    <div class="sb-zoom">
-      <label>Zoom <input id="sb-zoom" type="range" min="60" max="280" value="120" step="10"></label>
-    </div>
-    <div class="sb-views" role="tablist">
-      <button class="sb-view active" data-view="grid" title="grid view (1)"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="1" width="6" height="6"/><rect x="9" y="1" width="6" height="6"/><rect x="1" y="9" width="6" height="6"/><rect x="9" y="9" width="6" height="6"/></svg></button>
-      <button class="sb-view" data-view="list" title="list view (2)"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="2" width="14" height="2"/><rect x="1" y="7" width="14" height="2"/><rect x="1" y="12" width="14" height="2"/></svg></button>
-      <button class="sb-view" data-view="gallery" title="gallery view (3)"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="1" y="1" width="14" height="9"/><rect x="1" y="12" width="4" height="3"/><rect x="6" y="12" width="4" height="3"/><rect x="11" y="12" width="4" height="3"/></svg></button>
-    </div>
-  </div>
-
-  <div class="sb-counts" id="sb-counts"></div>
-  <div class="sb-container" id="sb-container" data-view="grid" tabindex="0"></div>
-
-  <div class="sb-nowplaying" id="sb-nowplaying">
-    <div class="sb-np-meta">
-      <div class="sb-np-title" id="sb-np-title">select a sample</div>
-      <div class="sb-np-sub" id="sb-np-sub">click a tile or use arrow keys</div>
-    </div>
-    <div class="sb-np-controls">
-      <button id="sb-np-play" class="ws-play" aria-label="play"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
-      <button id="sb-np-save" class="sb-save-btn" title="save (S)">☆</button>
-      <a id="sb-np-dl" class="sb-dl" href="#" download>⤓ wav</a>
-    </div>
-    <div class="sb-np-ws"><div id="ws-np"></div></div>
-  </div>
-</section>
 
 <section class="block" id="sec-chromagram">
   <header class="block-head">
@@ -1647,28 +1855,111 @@ function hexToRgba(hex, a) {{
   const n = parseInt(h.length === 3 ? h.split('').map(c => c+c).join('') : h, 16);
   return `rgba(${{(n>>16)&255}}, ${{(n>>8)&255}}, ${{n&255}}, ${{a}})`;
 }}
-// regions need the waveform to exist first; addRegion right after create works for peaks-only init
+
+// section edits live in localStorage under this key. shape: array of {{start, end}}
+const SECTIONS_KEY = 'analisi:sections:' + (data.slug || '');
+let sectionsDirty = false;
+try {{
+  const stored = JSON.parse(localStorage.getItem(SECTIONS_KEY) || 'null');
+  if (Array.isArray(stored) && stored.length === data.sections.length) {{
+    stored.forEach((e, i) => {{
+      data.sections[i].start = e.start;
+      data.sections[i].end = e.end;
+    }});
+    sectionsDirty = true;
+  }}
+}} catch (e) {{}}
+
 const sectionRegions = data.sections.map((s, i) => {{
   const c = SECT_PALETTE[i % SECT_PALETTE.length];
   return mainRegions.addRegion({{
     start: s.start, end: s.end,
-    color: hexToRgba(c, 0.08),
+    color: hexToRgba(c, 0.06),
     content: s.label,
-    drag: false, resize: false,
+    drag: true, resize: true,    // boundaries draggable; section can be slid
     id: 'sect-' + i,
   }});
 }});
-// after regions render, paint a thin colored top-border on each so boundaries pop without obscuring the waveform.
-queueMicrotask(() => {{
+
+// thin colored top-border + label styling on each region (re-applied after edits)
+function styleRegionEls() {{
   document.querySelectorAll('#ws-main [part="region"]').forEach((el, i) => {{
     const c = SECT_PALETTE[i % SECT_PALETTE.length];
     el.style.borderTop = `2px solid ${{c}}`;
     el.style.borderRadius = '0';
+    el.style.cursor = 'grab';
     const content = el.querySelector('[part="region-content"]');
     if (content) {{
-      content.style.cssText += `;font-family:'JetBrains Mono',monospace;font-size:0.62rem;letter-spacing:0.08em;text-transform:uppercase;color:${{c}};padding:2px 6px;background:rgba(251,250,247,0.85);border-left:2px solid ${{c}};margin:0;`;
+      content.style.cssText += `;font-family:'JetBrains Mono',monospace;font-size:0.62rem;letter-spacing:0.08em;text-transform:uppercase;color:${{c}};padding:2px 6px;background:rgba(251,250,247,0.85);border-left:2px solid ${{c}};margin:0;pointer-events:none;`;
     }}
   }});
+}}
+queueMicrotask(styleRegionEls);
+
+// build a horizontal CanvasGradient where each section gets its own waveColor band
+function buildSectionGradient() {{
+  const canvas = document.querySelector('#ws-main canvas');
+  if (!canvas || !data.sections || data.sections.length === 0) return null;
+  const ctx = canvas.getContext('2d');
+  const dur = data.main.duration || 1;
+  const g = ctx.createLinearGradient(0, 0, canvas.width, 0);
+  data.sections.forEach((s, i) => {{
+    const c = hexToRgba(SECT_PALETTE[i % SECT_PALETTE.length], 0.85);
+    const a = Math.max(0, Math.min(1, s.start / dur));
+    const b = Math.max(0, Math.min(1, s.end / dur));
+    g.addColorStop(a, c);
+    g.addColorStop(Math.max(a, b - 0.0001), c);
+  }});
+  return g;
+}}
+function applySectionGradient() {{
+  const g = buildSectionGradient();
+  if (g) mainWs.setOptions({{ waveColor: g }});
+}}
+let gradientApplied = false;
+mainWs.on('ready', () => {{ if (!gradientApplied) {{ gradientApplied = true; applySectionGradient(); }} }});
+// peaks-only init may already be 'ready' — apply on next tick too
+setTimeout(() => {{ if (!gradientApplied) {{ gradientApplied = true; applySectionGradient(); }} }}, 100);
+
+// persist drag edits + rebuild visuals
+function persistSections() {{
+  try {{ localStorage.setItem(SECTIONS_KEY, JSON.stringify(data.sections.map(s => ({{ start: s.start, end: s.end }})))); }} catch (e) {{}}
+  sectionsDirty = true;
+  const banner = document.getElementById('sections-edit-banner');
+  if (banner) banner.hidden = false;
+}}
+mainRegions.on('region-updated', region => {{
+  const i = parseInt((region.id || '').replace('sect-', ''));
+  if (isNaN(i) || !data.sections[i]) return;
+  data.sections[i].start = region.start;
+  data.sections[i].end = region.end;
+  persistSections();
+  applySectionGradient();
+  styleRegionEls();
+  // refresh masthead .sect-btn data-attrs (timestamps + active highlighting)
+  document.querySelectorAll('.sect-btn').forEach((btn, idx) => {{
+    if (!data.sections[idx]) return;
+    btn.dataset.start = data.sections[idx].start.toFixed(3);
+    btn.dataset.end = data.sections[idx].end.toFixed(3);
+    const timeEl = btn.querySelector('.sect-time');
+    if (timeEl) {{
+      const t = data.sections[idx].start;
+      timeEl.textContent = `${{Math.floor(t/60)}}:${{String(Math.floor(t%60)).padStart(2,'0')}}`;
+    }}
+  }});
+}});
+if (sectionsDirty) {{
+  // show banner immediately on load if we restored edits
+  queueMicrotask(() => {{
+    const banner = document.getElementById('sections-edit-banner');
+    if (banner) banner.hidden = false;
+  }});
+}}
+
+// reset button: drop localStorage edits + reload to restore python-detected sections
+document.getElementById('sections-reset-btn')?.addEventListener('click', () => {{
+  try {{ localStorage.removeItem(SECTIONS_KEY); }} catch (e) {{}}
+  location.reload();
 }});
 
 // wire .sect-btn buttons in the masthead to seek the main player
@@ -1749,6 +2040,48 @@ topPlay.addEventListener('click', () => {{
   else {{ stemPlayers.forEach(p => p.pause()); mainWs.play(); }}
 }});
 
+// QUICK-STATS CHIPS — anchor-like jumps with optional sample-browser side effects
+document.querySelectorAll('.qs-chip').forEach(chip => {{
+  chip.addEventListener('click', e => {{
+    const target = chip.dataset.target;
+    if (!target) return; // <a> with href handles its own nav
+    e.preventDefault();
+    const sec = document.getElementById(target);
+    if (!sec) return;
+    if (target === 'samples-section') {{
+      // apply optional filters
+      if (chip.dataset.sbMode) {{
+        SB.mode = chip.dataset.sbMode;
+        const sel = document.getElementById('sb-mode');
+        if (sel) sel.value = SB.mode;
+      }}
+      if (chip.dataset.sbSavedOnly === 'true') {{
+        SB.savedOnly = true;
+        const btn = document.getElementById('sb-saved-only');
+        if (btn) btn.dataset.active = 'true';
+      }}
+      if (chip.dataset.sbFullscreen === 'true') {{
+        if (typeof setSamplesFullscreen === 'function') setSamplesFullscreen(true);
+      }} else {{
+        if (typeof render === 'function') render();
+        sec.scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+      }}
+    }} else {{
+      sec.scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+    }}
+  }});
+}});
+// keep the ★ saved count fresh from localStorage
+function updateSavedCount() {{
+  try {{
+    const s = JSON.parse(localStorage.getItem('analisi:saved:' + (data.slug || '')) || '[]');
+    const el = document.getElementById('qs-saved-count');
+    if (el) el.textContent = String(s.length);
+  }} catch (e) {{}}
+}}
+updateSavedCount();
+window.addEventListener('storage', updateSavedCount);
+
 // TAB NAV / SCROLL SPY
 const tabs = Array.from(document.querySelectorAll('.tab'));
 let lastClickTs = 0;
@@ -1801,16 +2134,18 @@ function effectiveModes(s) {{
 }}
 
 // state
+const COMPACT_LIMIT = 24;  // top-N samples shown in the report preview before "view full browser"
 const SB = {{
-  mode: 'all',
+  mode: 'highlight',         // preview defaults to curated picks
   stem: 'all',
-  sort: 'time',
+  sort: 'score',             // surface the best ones first in the preview
   savedOnly: false,
   view: 'grid',
   zoom: 120,
   selected: null,
   filtered: [],
   saved: new Set(),
+  compact: true,             // toggled by "view full browser" button or F key
 }};
 try {{
   const s = JSON.parse(localStorage.getItem(SAVED_KEY) || '[]');
@@ -1890,19 +2225,44 @@ function render() {{
   applyFilters();
   container.dataset.view = SB.view;
   container.style.setProperty('--sb-tile', SB.zoom + 'px');
-  if (SB.filtered.length === 0) {{
+  // compact mode shows just the top N picks
+  const shown = SB.compact ? SB.filtered.slice(0, COMPACT_LIMIT) : SB.filtered;
+  if (shown.length === 0) {{
     container.innerHTML = '<div class="sb-empty">no samples match these filters.</div>';
   }} else {{
-    container.innerHTML = SB.filtered.map(s => tileHtml(s, s.file === SB.selected)).join('');
+    container.innerHTML = shown.map(s => tileHtml(s, s.file === SB.selected)).join('');
   }}
   countsEl.textContent = SB.filtered.length + ' samples · '
     + (SB.savedOnly ? '★ saved only · ' : '')
     + 'mode: ' + SB.mode + ' · stem: ' + SB.stem + ' · sort: ' + SB.sort
     + ' · view: ' + SB.view;
+  // update the compact-mode hint to reflect actual counts
+  const hint = document.querySelector('.sb-compact-hint');
+  if (hint) {{
+    hint.textContent = SB.filtered.length > COMPACT_LIMIT
+      ? `showing top ${{COMPACT_LIMIT}} of ${{SB.filtered.length}} samples — open the full browser to crate-dig`
+      : `${{SB.filtered.length}} samples — open the full browser to crate-dig`;
+  }}
   // re-find selected if still in filtered list
   if (SB.selected && !SB.filtered.find(s => s.file === SB.selected)) {{
     SB.selected = null;
   }}
+}}
+
+// toggle between compact-preview and dedicated fullscreen browser
+function setSamplesFullscreen(on) {{
+  SB.compact = !on;
+  const sec = document.getElementById('samples-section');
+  sec.classList.toggle('compact', SB.compact);
+  sec.classList.toggle('fullscreen', !SB.compact);
+  document.body.classList.toggle('samples-fullscreen', !SB.compact);
+  if (!SB.compact) {{
+    // focus the container so keyboard nav works immediately; keep user's filter/sort (default: highlight + score)
+    container.focus({{ preventScroll: true }});
+  }} else {{
+    sec.scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+  }}
+  render();
 }}
 
 // shared now-playing wavesurfer
@@ -1970,6 +2330,7 @@ function toggleSaved(file) {{
   if (SB.saved.has(file)) SB.saved.delete(file);
   else SB.saved.add(file);
   saveSaved();
+  if (typeof updateSavedCount === 'function') updateSavedCount();
   // update UI
   const tile = container.querySelector('.sb-tile[data-file="' + CSS.escape(file) + '"]');
   if (tile) tile.classList.toggle('saved', SB.saved.has(file));
@@ -2011,6 +2372,12 @@ document.querySelectorAll('.sb-view').forEach(btn => {{
 npPlay.addEventListener('click', togglePlayNp);
 npSave.addEventListener('click', () => toggleSaved(SB.selected));
 
+// fullscreen / compact toggles
+document.querySelectorAll('.sb-fullscreen-open, .sb-viewmore').forEach(b => {{
+  b.addEventListener('click', () => setSamplesFullscreen(true));
+}});
+document.querySelector('.sb-fullscreen-close').addEventListener('click', () => setSamplesFullscreen(false));
+
 // keyboard navigation when sample browser has focus (or no input focused)
 function isTypingTarget(el) {{
   if (!el) return false;
@@ -2019,14 +2386,26 @@ function isTypingTarget(el) {{
 }}
 document.addEventListener('keydown', e => {{
   if (isTypingTarget(e.target)) return;
-  // require focus to be in or near the sample browser to avoid hijacking
-  const inSb = document.activeElement === container || container.contains(document.activeElement) ||
-               document.getElementById('samples-section').contains(document.activeElement) ||
-               !document.activeElement || document.activeElement === document.body;
-  if (!inSb) return;
   const key = e.key.toLowerCase();
-  if (key === 's' && SB.selected) {{ toggleSaved(SB.selected); e.preventDefault(); return; }}
+  // F is a page-level shortcut — opens/closes the dedicated sample browser from anywhere
   if (key === 'f') {{
+    setSamplesFullscreen(SB.compact);  // compact → fullscreen; fullscreen → compact
+    e.preventDefault();
+    return;
+  }}
+  // Esc always closes fullscreen if open
+  if (key === 'escape' && !SB.compact) {{
+    setSamplesFullscreen(false);
+    e.preventDefault();
+    return;
+  }}
+  // remaining shortcuts only apply when sample browser has focus (or fullscreen is active)
+  const inSb = !SB.compact || document.activeElement === container ||
+               container.contains(document.activeElement) ||
+               document.getElementById('samples-section').contains(document.activeElement);
+  if (!inSb) return;
+  if (key === 's' && SB.selected) {{ toggleSaved(SB.selected); e.preventDefault(); return; }}
+  if (key === 'b') {{
     SB.savedOnly = !SB.savedOnly;
     document.getElementById('sb-saved-only').dataset.active = SB.savedOnly;
     render(); e.preventDefault(); return;
@@ -2061,6 +2440,11 @@ document.addEventListener('keydown', e => {{
   if (next === -1) next = 0;
   if (SB.filtered[next]) selectSample(SB.filtered[next].file);
 }});
+
+// sync the toolbar <select>s with SB defaults so the visible UI matches state on first paint
+document.getElementById('sb-mode').value = SB.mode;
+document.getElementById('sb-stem').value = SB.stem;
+document.getElementById('sb-sort').value = SB.sort;
 
 // initial render (only if there are samples)
 if (samples.length > 0) {{
