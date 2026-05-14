@@ -1901,14 +1901,25 @@ function styleRegionEls() {{
 }}
 queueMicrotask(styleRegionEls);
 
-// build a horizontal CanvasGradient where each section gets its own waveColor band
-function buildSectionGradient(canvas, alpha) {{
-  if (!canvas || !data.sections || data.sections.length === 0) return null;
+// darken a #rrggbb hex toward black for progressColor (played-side tint)
+function darkenHex(hex, factor) {{
+  const h = hex.replace('#','');
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c+c).join('') : h, 16);
+  const r = Math.round(((n>>16)&255) * factor);
+  const g = Math.round(((n>>8)&255) * factor);
+  const b = Math.round((n&255) * factor);
+  return `rgb(${{r}}, ${{g}}, ${{b}})`;
+}}
+// build a horizontal CanvasGradient where each section gets its own band.
+// uses the actual rendered-canvas pixel width so stops align with wavesurfer's bars.
+function buildSectionGradient(canvas, makeColor) {{
+  if (!canvas || !canvas.width || !data.sections || data.sections.length === 0) return null;
   const ctx = canvas.getContext('2d');
   const dur = data.main.duration || 1;
-  const g = ctx.createLinearGradient(0, 0, canvas.width, 0);
+  const w = canvas.width;
+  const g = ctx.createLinearGradient(0, 0, w, 0);
   data.sections.forEach((s, i) => {{
-    const c = hexToRgba(SECT_PALETTE[i % SECT_PALETTE.length], alpha);
+    const c = makeColor(SECT_PALETTE[i % SECT_PALETTE.length], i);
     const a = Math.max(0, Math.min(1, s.start / dur));
     const b = Math.max(0, Math.min(1, s.end / dur));
     g.addColorStop(a, c);
@@ -1916,21 +1927,46 @@ function buildSectionGradient(canvas, alpha) {{
   }});
   return g;
 }}
+// remember the canvas-width we last built each gradient against so we skip
+// reapplying when nothing has changed — otherwise setOptions → redraw → setOptions loops
+let mainGradientW = 0;
+let miniGradientW = 0;
+function widestCanvas(sel) {{
+  const list = document.querySelectorAll(sel);
+  let best = null;
+  list.forEach(c => {{ if (!best || c.width > best.width) best = c; }});
+  return best;
+}}
 function applySectionGradient() {{
-  const mainCanvas = document.querySelector('#ws-main canvas');
-  const gMain = buildSectionGradient(mainCanvas, 0.85);
-  if (gMain) mainWs.setOptions({{ waveColor: gMain }});
-  // mini topbar waveform: tinted with the same palette but lighter so it stays subtle
-  const miniCanvas = document.querySelector('#ws-mini canvas');
-  if (miniCanvas && typeof miniWs !== 'undefined') {{
-    const gMini = buildSectionGradient(miniCanvas, 0.6);
-    if (gMini) miniWs.setOptions({{ waveColor: gMini }});
+  const mainCanvas = widestCanvas('#ws-main canvas');
+  if (mainCanvas && mainCanvas.width && mainCanvas.width !== mainGradientW) {{
+    const gMain = buildSectionGradient(mainCanvas, hex => hexToRgba(hex, 0.85));
+    const gMainProg = buildSectionGradient(mainCanvas, hex => darkenHex(hex, 0.45));
+    if (gMain) {{
+      mainGradientW = mainCanvas.width;
+      const opts = {{ waveColor: gMain }};
+      if (gMainProg) opts.progressColor = gMainProg;
+      mainWs.setOptions(opts);
+    }}
+  }}
+  const miniCanvas = widestCanvas('#ws-mini canvas');
+  if (miniCanvas && miniCanvas.width && miniCanvas.width !== miniGradientW && typeof miniWs !== 'undefined') {{
+    const gMini = buildSectionGradient(miniCanvas, hex => hexToRgba(hex, 0.6));
+    const gMiniProg = buildSectionGradient(miniCanvas, hex => darkenHex(hex, 0.55));
+    if (gMini) {{
+      miniGradientW = miniCanvas.width;
+      const o = {{ waveColor: gMini }};
+      if (gMiniProg) o.progressColor = gMiniProg;
+      miniWs.setOptions(o);
+    }}
   }}
 }}
-let gradientApplied = false;
-mainWs.on('ready', () => {{ if (!gradientApplied) {{ gradientApplied = true; applySectionGradient(); }} }});
-// peaks-only init may already be 'ready' — apply on next tick too
-setTimeout(() => {{ if (!gradientApplied) {{ gradientApplied = true; applySectionGradient(); }} }}, 100);
+function invalidateGradient() {{ mainGradientW = 0; miniGradientW = 0; }}
+mainWs.on('ready', () => applySectionGradient());
+// 'redrawcomplete' fires after wavesurfer has painted to a sized canvas — the only
+// reliable moment to grab canvas.width and rebuild a correctly-scaled gradient
+mainWs.on('redrawcomplete', () => applySectionGradient());
+setTimeout(() => applySectionGradient(), 100);
 
 // persist drag edits + rebuild visuals
 function persistSections() {{
@@ -1945,6 +1981,7 @@ mainRegions.on('region-updated', region => {{
   data.sections[i].start = region.start;
   data.sections[i].end = region.end;
   persistSections();
+  invalidateGradient();
   applySectionGradient();
   styleRegionEls();
   // refresh masthead .sect-btn data-attrs (timestamps + active highlighting)
@@ -2036,7 +2073,7 @@ const miniWs = WaveSurfer.create({{
   normalize: true,
 }});
 miniWs.on('ready', () => applySectionGradient());
-// peaks-init may have already fired ready before this listener attached
+miniWs.on('redrawcomplete', () => applySectionGradient());
 setTimeout(() => applySectionGradient(), 120);
 miniWs.on('interaction', () => {{
   if (!mainWs.isPlaying()) {{
