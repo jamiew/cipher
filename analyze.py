@@ -2292,7 +2292,7 @@ function effectiveModes(s) {{
 const COMPACT_LIMIT = 24;  // top-N samples shown in the report preview before "view full browser"
 // stable per-session random key so 'random' sort doesn't reshuffle on every render
 samples.forEach(s => {{ s._rand = Math.random(); }});
-const HAS_SCORES = samples.some(s => s.score \!= null && s.score \!== 0);
+const HAS_SCORES = samples.some(s => s.score != null && s.score !== 0);
 const SB = {{
   // prefer curated highlights when they exist; otherwise show everything
   mode: (data.n_highlights || 0) > 0 ? 'highlight' : 'all',
