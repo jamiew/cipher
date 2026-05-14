@@ -660,7 +660,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         lyrics_section = f'''
 <section class="block" id="sec-lyrics">
   <header class="block-head">
-    <span class="num">07</span>
+    <span class="num">06</span>
     <h2 class="display">Lyrics<em> — transcribed</em></h2>
     {lyrics_info}
   </header>
@@ -1618,13 +1618,13 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
       <a class="tab" href="#sec-shape" data-target="sec-shape"><span class="tab-num">01</span>shape</a>
       <a class="tab" href="#sec-stems" data-target="sec-stems"><span class="tab-num">02</span>stems</a>
       <a class="tab" href="#samples-section" data-target="samples-section"><span class="tab-num">03</span>samples</a>
-      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">04</span>data</a>
-      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">05</span>chords</a>
-      <a class="tab" href="#sec-voicings" data-target="sec-voicings"><span class="tab-num">06</span>piano</a>
-      {'<a class="tab" href="#sec-lyrics" data-target="sec-lyrics"><span class="tab-num">07</span>lyrics</a>' if lyrics else ''}
-      <a class="tab" href="#sec-chromagram" data-target="sec-chromagram"><span class="tab-num">08</span>chroma</a>
-      <a class="tab" href="#sec-loudness" data-target="sec-loudness"><span class="tab-num">09</span>loudness</a>
-      <a class="tab" href="#sec-tempogram" data-target="sec-tempogram"><span class="tab-num">10</span>tempo</a>
+      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">04</span>chords</a>
+      <a class="tab" href="#sec-voicings" data-target="sec-voicings"><span class="tab-num">05</span>piano</a>
+      {'<a class="tab" href="#sec-lyrics" data-target="sec-lyrics"><span class="tab-num">06</span>lyrics</a>' if lyrics else ''}
+      <a class="tab" href="#sec-chromagram" data-target="sec-chromagram"><span class="tab-num">07</span>chroma</a>
+      <a class="tab" href="#sec-loudness" data-target="sec-loudness"><span class="tab-num">08</span>loudness</a>
+      <a class="tab" href="#sec-tempogram" data-target="sec-tempogram"><span class="tab-num">09</span>tempo</a>
+      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">10</span>data</a>
     </nav>
   </div>
 </div>
@@ -1781,9 +1781,61 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   </aside>
 </section>
 
-<section class="block" id="sec-data">
+<section class="block" id="sec-chords">
   <header class="block-head">
     <span class="num">04</span>
+    <h2 class="display">Chord Progression<em> — over time</em></h2>
+    {_info(info_chords)}
+  </header>
+  <div class="plot"><img src="plots/chords.png"></div>
+</section>
+
+<section class="block" id="sec-voicings">
+  <header class="block-head">
+    <span class="num">05</span>
+    <h2 class="display">Voicings<em> — tap to play</em></h2>
+    {_info(info_voicings)}
+  </header>
+  <div class="piano-wrap">
+    <div class="piano-label" id="piano-label"><span class="ch-name">—</span><span id="piano-notes">tap a chord to highlight notes</span></div>
+    <svg id="piano" width="700" height="120" viewBox="0 0 700 120"></svg>
+  </div>
+  <div class="prog-box" id="prog-box">{prog_html}</div>
+</section>
+
+{lyrics_section}
+
+
+<section class="block" id="sec-chromagram">
+  <header class="block-head">
+    <span class="num">07</span>
+    <h2 class="display">Chromagram<em> — pitch class energy</em></h2>
+    {_info(info_chroma)}
+  </header>
+  <div class="plot"><img src="plots/chromagram.png"></div>
+</section>
+
+<section class="block" id="sec-loudness">
+  <header class="block-head">
+    <span class="num">08</span>
+    <h2 class="display">Loudness <em>&amp;</em> Brightness</h2>
+    {_info(info_energy)}
+  </header>
+  <div class="plot"><img src="plots/energy.png"></div>
+</section>
+
+<section class="block" id="sec-tempogram">
+  <header class="block-head">
+    <span class="num">09</span>
+    <h2 class="display">Tempogram<em> — rhythmic structure</em></h2>
+    {_info(info_tempo)}
+  </header>
+  <div class="plot"><img src="plots/tempogram.png"></div>
+</section>
+
+<section class="block" id="sec-data">
+  <header class="block-head">
+    <span class="num">10</span>
     <h2 class="display">Data <em>&amp;</em> MIDI</h2>
     {_info(info_midi)}
   </header>
@@ -1809,58 +1861,6 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
       <ul>{midi_links}</ul>
     </div>
   </div>
-</section>
-
-<section class="block" id="sec-chords">
-  <header class="block-head">
-    <span class="num">05</span>
-    <h2 class="display">Chord Progression<em> — over time</em></h2>
-    {_info(info_chords)}
-  </header>
-  <div class="plot"><img src="plots/chords.png"></div>
-</section>
-
-<section class="block" id="sec-voicings">
-  <header class="block-head">
-    <span class="num">06</span>
-    <h2 class="display">Voicings<em> — tap to play</em></h2>
-    {_info(info_voicings)}
-  </header>
-  <div class="piano-wrap">
-    <div class="piano-label" id="piano-label"><span class="ch-name">—</span><span id="piano-notes">tap a chord to highlight notes</span></div>
-    <svg id="piano" width="700" height="120" viewBox="0 0 700 120"></svg>
-  </div>
-  <div class="prog-box" id="prog-box">{prog_html}</div>
-</section>
-
-{lyrics_section}
-
-
-<section class="block" id="sec-chromagram">
-  <header class="block-head">
-    <span class="num">08</span>
-    <h2 class="display">Chromagram<em> — pitch class energy</em></h2>
-    {_info(info_chroma)}
-  </header>
-  <div class="plot"><img src="plots/chromagram.png"></div>
-</section>
-
-<section class="block" id="sec-loudness">
-  <header class="block-head">
-    <span class="num">09</span>
-    <h2 class="display">Loudness <em>&amp;</em> Brightness</h2>
-    {_info(info_energy)}
-  </header>
-  <div class="plot"><img src="plots/energy.png"></div>
-</section>
-
-<section class="block" id="sec-tempogram">
-  <header class="block-head">
-    <span class="num">10</span>
-    <h2 class="display">Tempogram<em> — rhythmic structure</em></h2>
-    {_info(info_tempo)}
-  </header>
-  <div class="plot"><img src="plots/tempogram.png"></div>
 </section>
 
 <footer class="colophon">
