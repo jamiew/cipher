@@ -42,6 +42,18 @@ PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
 KRUMHANSL_MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
 KRUMHANSL_MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
 
+# stem color palette shared between matplotlib stems plot and wavesurfer instances
+stem_colors = {
+    "vocals.wav": "#e35d6a",
+    "drums.wav": "#6c757d",
+    "bass.wav": "#8b5cf6",
+    "guitar.wav": "#f59e0b",
+    "piano.wav": "#10b981",
+    "other.wav": "#5b8def",
+}
+# section colors used by both matplotlib and wavesurfer regions
+section_colors = ["#fde2e2", "#e2f0fd", "#e2fde9", "#fdf5e2", "#f0e2fd", "#e2fdf5", "#fdede2", "#edfde2"]
+
 
 def slugify(name: str) -> str:
     stem = Path(name).stem
@@ -289,6 +301,20 @@ def _fmt_mss(t: float, _pos: int | None = None) -> str:
     return f"{int(t // 60)}:{int(t % 60):02d}"
 
 
+def _compute_peaks(y: np.ndarray, n: int = 2000) -> list[float]:
+    """Bucket audio into N max-abs amplitudes for waveform display."""
+    if len(y) == 0:
+        return [0.0] * n
+    bucket = max(1, len(y) // n)
+    peaks = []
+    for i in range(n):
+        chunk = y[i * bucket:(i + 1) * bucket]
+        peaks.append(float(np.max(np.abs(chunk))) if len(chunk) else 0.0)
+    # normalize to [0, 1]
+    pk_max = max(peaks) or 1.0
+    return [round(p / pk_max, 4) for p in peaks]
+
+
 def _sharp(s: str) -> str:
     """Replace ASCII # with proper sharp symbol for display."""
     return s.replace("#", "♯")
@@ -316,7 +342,6 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     times = np.linspace(0, duration, num=len(y_vis))
     step = max(1, len(y_vis) // 6000)
     ax.fill_between(times[::step], y_vis[::step], -y_vis[::step], color="#5b8def", linewidth=0)
-    section_colors = ["#fde2e2", "#e2f0fd", "#e2fde9", "#fdf5e2", "#f0e2fd", "#e2fdf5", "#fdede2", "#edfde2"]
     for i, s in enumerate(sections):
         ax.axvspan(s["start"], s["end"], color=section_colors[i % len(section_colors)], alpha=0.35, zorder=0)
         ax.text((s["start"] + s["end"]) / 2, 0.92, s["label"], ha="center", va="top", fontsize=11, fontweight="bold", color="#555")
@@ -334,7 +359,6 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     # 1b. per-stem mini waveforms (small, stacked)
     stems_dir = Path(summary["stems_dir"])
     stem_order = ["vocals.wav", "drums.wav", "bass.wav", "guitar.wav", "piano.wav", "other.wav"]
-    stem_colors = {"vocals.wav": "#e35d6a", "drums.wav": "#6c757d", "bass.wav": "#8b5cf6", "guitar.wav": "#f59e0b", "piano.wav": "#10b981", "other.wav": "#5b8def"}
     available = [s for s in stem_order if (stems_dir / s).exists()]
     if available:
         fig, axes = plt.subplots(len(available), 1, figsize=(18, 1.0 * len(available)), dpi=110, sharex=True)
@@ -450,19 +474,50 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     midi_links = "".join(f'<li><a href="midi/{m.name}">{m.name}</a></li>' for m in midi_files)
     stem_files = sorted(Path(summary["stems_dir"]).glob("*.wav"))
     stems_rel = os.path.relpath(summary["stems_dir"], start=out)
-    # stem audio players
     stem_descriptions = {
         "vocals.wav": "isolated vocals",
         "drums.wav": "drum kit only",
         "bass.wav": "bassline",
         "guitar.wav": "guitar parts",
         "piano.wav": "piano / keys",
-        "other.wav": "everything else (strings, fx, etc.)",
+        "other.wav": "everything else",
     }
+    # compute peaks for main + each stem; embed as JSON for wavesurfer instant render
+    print("  computing waveform peaks…")
+    main_peaks = _compute_peaks(y, n=2400)
+    stems_data = []
+    for s in stem_files:
+        ys, _ = librosa.load(str(s), sr=8000, mono=True)
+        name = s.name.replace(".wav", "")
+        stems_data.append({
+            "name": name,
+            "label": name,
+            "desc": stem_descriptions.get(s.name, ""),
+            "url": f"{stems_rel}/{s.name}",
+            "color": stem_colors.get(s.name, "#5b8def"),
+            "peaks": _compute_peaks(ys, n=1400),
+            "duration": float(len(ys) / 8000),
+        })
+    ws_data = {
+        "main": {
+            "url": f"../../{src.name}",
+            "peaks": main_peaks,
+            "duration": duration,
+        },
+        "sections": sections,
+        "stems": stems_data,
+    }
+    ws_data_json = json.dumps(ws_data, separators=(",", ":"))
+
+    # interactive stem players (wavesurfer mounts into these divs)
     stem_blocks = "".join(
-        f'    <div class="stem"><div class="stem-label">{s.stem}<span class="stem-desc">{stem_descriptions.get(s.name, "")}</span></div>'
-        f'<audio controls preload="none" src="{stems_rel}/{s.name}"></audio></div>\n'
-        for s in stem_files
+        f'    <div class="stem" data-name="{s["name"]}">'
+        f'<button class="ws-play" data-target="stem-{s["name"]}" aria-label="play {s["name"]}"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>'
+        f'<div class="stem-meta"><div class="stem-label">{s["label"]}</div><div class="stem-desc">{s["desc"]}</div></div>'
+        f'<div class="stem-ws" id="ws-stem-{s["name"]}"></div>'
+        f'<div class="stem-time" id="time-stem-{s["name"]}">0:00</div>'
+        f'</div>\n'
+        for s in stems_data
     )
 
     prog_html = "<br>".join(prog_lines) if prog_lines else "(no chords detected)"
@@ -668,28 +723,73 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
   .plot img {{ display: block; width: 100%; margin: 0; }}
 
   /* STEMS LIST ----------------------------------------------- */
-  .stems-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem 1.4rem; }}
+  .stems-list {{ border-top: 1px solid var(--rule-soft); }}
   .stem {{
-    display: grid; grid-template-columns: 9rem 1fr;
+    display: grid;
+    grid-template-columns: 2.4rem 9rem 1fr 4rem;
     align-items: center; gap: 1rem;
-    padding: 0.7rem 0;
+    padding: 0.9rem 0;
     border-bottom: 1px solid var(--rule-soft);
   }}
+  .stem-meta {{ min-width: 0; }}
   .stem-label {{
     font-family: 'Fraunces', Georgia, serif;
     font-style: italic; font-weight: 420;
-    font-size: 1.1rem;
+    font-size: 1.15rem;
     color: var(--ink);
     text-transform: lowercase;
+    line-height: 1.1;
   }}
   .stem-desc {{
     display: block;
     font-family: 'JetBrains Mono', monospace;
     font-style: normal; font-weight: 400;
-    font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.15em;
-    color: var(--ink-faint); margin-top: 0.15rem;
+    font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.15em;
+    color: var(--ink-faint); margin-top: 0.25rem;
   }}
-  .stem audio {{ width: 100%; height: 36px; }}
+  .stem-ws {{ min-height: 48px; cursor: pointer; }}
+  .stem-time {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem; color: var(--ink-soft);
+    text-align: right;
+    letter-spacing: 0.04em;
+  }}
+
+  /* WAVESURFER PLAY BUTTON ----------------------------------- */
+  .ws-play {{
+    width: 2.2rem; height: 2.2rem;
+    border-radius: 50%;
+    background: var(--ink); color: var(--paper);
+    border: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s, transform 0.1s;
+    padding: 0; flex-shrink: 0;
+  }}
+  .ws-play:hover {{ background: var(--accent); transform: scale(1.06); }}
+  .ws-play:active {{ transform: scale(0.96); }}
+  .ws-play svg {{ fill: var(--paper); pointer-events: none; margin-left: 1px; }}
+  .ws-play.playing svg {{ margin-left: 0; }}
+
+  /* MAIN WAVEFORM -------------------------------------------- */
+  .ws-main-wrap {{
+    display: flex; gap: 1.2rem; align-items: center;
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    padding: 1.4rem 1.6rem;
+    margin: 1.5rem 0 2rem;
+  }}
+  .ws-main-wrap .ws-play {{ width: 3rem; height: 3rem; }}
+  .ws-main-inner {{ flex: 1; min-width: 0; }}
+  #ws-main {{ min-height: 110px; cursor: pointer; }}
+  .ws-meta {{
+    margin-top: 0.5rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--ink-soft);
+    letter-spacing: 0.05em;
+    display: flex; gap: 0.6rem;
+  }}
+  .ws-divider {{ color: var(--ink-faint); }}
 
   /* TWO COLUMN CARDS ----------------------------------------- */
   .two-col {{ display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }}
@@ -877,11 +977,17 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 <section class="block">
   <header class="block-head">
     <span class="num">01</span>
-    <h2 class="display">Song Shape<em> — waveform, sections, beats</em></h2>
+    <h2 class="display">Song Shape<em> — interactive waveform &amp; sections</em></h2>
   </header>
-  <p class="dek-sub">A bird's-eye view of the recording: amplitude envelope over time with auto-detected structural sections shaded behind and beat markers as faint verticals.</p>
-  <div class="plot"><img src="plots/waveform.png"></div>
-  <p class="dek-sub">After Demucs separation, here are each instrument's contribution to that shape:</p>
+  <p class="dek-sub">A bird's-eye view of the recording. Click anywhere on the waveform to jump there. Colored bands behind are the auto-detected structural sections.</p>
+  <div class="ws-main-wrap">
+    <button class="ws-play ws-play-main" data-target="main" aria-label="play"><svg viewBox="0 0 16 16" width="16" height="16"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
+    <div class="ws-main-inner">
+      <div id="ws-main"></div>
+      <div class="ws-meta"><span id="time-main">0:00</span><span class="ws-divider">/</span><span id="dur-main">—</span></div>
+    </div>
+  </div>
+  <p class="dek-sub">Per-stem envelopes stacked for comparison:</p>
   <div class="plot"><img src="plots/stems_waveforms.png"></div>
 </section>
 
@@ -890,8 +996,8 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     <span class="num">02</span>
     <h2 class="display">Isolated Stems<em> — six channels</em></h2>
   </header>
-  <p class="dek-sub">Demucs's six-source model decomposes the mix into vocals, drums, bass, guitar, piano, and a catch-all "other" for strings, fx, and anything that doesn't fit. Each is a real audio file you can play, mute, or pull into a DAW.</p>
-  <div class="stems-grid">
+  <p class="dek-sub">Demucs's six-source model decomposes the mix into vocals, drums, bass, guitar, piano, and a catch-all "other". Tap a play button or click anywhere on a waveform to scrub. Stems can play together; starting the main mix above pauses all stems, and vice versa.</p>
+  <div class="stems-list">
 {stem_blocks}
   </div>
 </section>
@@ -978,6 +1084,99 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 
 </div>
 
+<script id="ws-data" type="application/json">{ws_data_json}</script>
+<script type="module">
+import WaveSurfer from 'https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.esm.js';
+import RegionsPlugin from 'https://unpkg.com/wavesurfer.js@7/dist/plugins/regions.esm.js';
+
+const data = JSON.parse(document.getElementById('ws-data').textContent);
+const fmt = t => Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0');
+
+function makePlayer(opts) {{
+  const ws = WaveSurfer.create(opts.cfg);
+  const btn = document.querySelector('button[data-target="' + opts.target + '"]');
+  const timeEl = document.getElementById('time-' + opts.target);
+  const durEl = document.getElementById('dur-' + opts.target);
+  function setPlaying(p) {{
+    if (!btn) return;
+    btn.classList.toggle('playing', p);
+    btn.querySelector('.play-icon').style.display = p ? 'none' : '';
+    btn.querySelector('.pause-icon').style.display = p ? '' : 'none';
+  }}
+  ws.on('play', () => setPlaying(true));
+  ws.on('pause', () => setPlaying(false));
+  ws.on('finish', () => setPlaying(false));
+  ws.on('timeupdate', t => {{ if (timeEl) timeEl.textContent = fmt(t); }});
+  ws.on('ready', () => {{
+    if (durEl) durEl.textContent = fmt(ws.getDuration());
+    if (timeEl && !timeEl.textContent.includes(':')) timeEl.textContent = '0:00';
+  }});
+  if (btn) btn.addEventListener('click', () => {{
+    if (ws.isPlaying()) ws.pause();
+    else {{ opts.onPlay && opts.onPlay(); ws.play(); }}
+  }});
+  return ws;
+}}
+
+// MAIN WAVEFORM
+const mainRegions = RegionsPlugin.create();
+const mainWs = makePlayer({{
+  target: 'main',
+  cfg: {{
+    container: '#ws-main',
+    url: data.main.url,
+    peaks: [data.main.peaks],
+    duration: data.main.duration,
+    waveColor: '#a09c92',
+    progressColor: '#16140f',
+    cursorColor: '#7a1b14',
+    cursorWidth: 2,
+    height: 110,
+    barWidth: 2,
+    barGap: 1,
+    barRadius: 1,
+    normalize: true,
+    plugins: [mainRegions],
+  }},
+  onPlay: () => stemPlayers.forEach(p => p.pause()),
+}});
+const SECT_COLORS = ['rgba(253,226,226,0.35)','rgba(226,240,253,0.35)','rgba(226,253,233,0.35)','rgba(253,245,226,0.35)','rgba(240,226,253,0.35)','rgba(226,253,245,0.35)','rgba(253,237,226,0.35)','rgba(237,253,226,0.35)'];
+mainWs.on('decode', () => {{
+  data.sections.forEach((s, i) => {{
+    mainRegions.addRegion({{
+      start: s.start, end: s.end,
+      color: SECT_COLORS[i % SECT_COLORS.length],
+      content: s.label,
+      drag: false, resize: false,
+    }});
+  }});
+}});
+
+// STEM WAVEFORMS
+const stemPlayers = [];
+data.stems.forEach(s => {{
+  const ws = makePlayer({{
+    target: 'stem-' + s.name,
+    cfg: {{
+      container: '#ws-stem-' + s.name,
+      url: s.url,
+      peaks: [s.peaks],
+      duration: s.duration,
+      waveColor: s.color + '60',
+      progressColor: s.color,
+      cursorColor: '#16140f',
+      cursorWidth: 1,
+      height: 48,
+      barWidth: 1.5,
+      barGap: 0,
+      barRadius: 0.5,
+      normalize: true,
+    }},
+    onPlay: () => {{ mainWs.pause(); }},
+  }});
+  stemPlayers.push(ws);
+}});
+</script>
 <script>
 (function() {{
   const svg = document.getElementById('piano');
