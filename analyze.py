@@ -592,7 +592,11 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                 "dur": round(float(s.get("dur_sec", 0)), 3),
                 "grid": s.get("grid"),
                 "bars": s.get("bars"),
-                "score": round(float(s.get("score", 0)), 3) if s.get("score") is not None else None,
+                # loops carry a composite "score"; oneshots carry "strength" (onset transient loudness).
+                # surface either as `score` so sort-by-score ranks oneshots within their mode too.
+                "score": round(float(s["score"]), 3) if s.get("score") is not None
+                    else round(float(s["strength"]), 3) if s.get("strength") is not None
+                    else None,
                 "hl": {
                     "category": hl_info["highlight_category"],
                     "label": hl_info["highlight_label"],
