@@ -331,7 +331,7 @@ def _apply_mss(ax):
     ax.set_xlabel("time (m:ss)")
 
 
-def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, chords: list[dict], beats: list[float], lyrics: list[dict] | None = None):
+def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, chords: list[dict], beats: list[float], lyrics: list[dict] | None = None, cover: Path | None = None):
     """Render plots and write a self-contained HTML report."""
     duration = summary["duration_sec"]
     plots = out / "plots"
@@ -586,6 +586,18 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 
   /* MASTHEAD ------------------------------------------------- */
   .mast {{ border-top: 1px solid var(--ink); padding-top: 1.2rem; margin-bottom: 3.5rem; }}
+  .mast-grid {{
+    display: grid; grid-template-columns: minmax(180px, 220px) 1fr; gap: 1.8rem; align-items: start;
+  }}
+  .mast-art {{
+    width: 100%; aspect-ratio: 1 / 1; display: block;
+    border: 1px solid var(--ink); object-fit: cover;
+    box-shadow: 4px 4px 0 var(--ink); background: var(--paper);
+  }}
+  @media (max-width: 640px) {{
+    .mast-grid {{ grid-template-columns: 1fr; }}
+    .mast-art {{ max-width: 220px; }}
+  }}
   .mast-meta {{
     display: flex; justify-content: space-between; align-items: baseline;
     font-family: 'JetBrains Mono', monospace;
@@ -609,6 +621,16 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     font-weight: 320;
     color: var(--accent);
     font-variation-settings: "opsz" 144, "SOFT" 100;
+  }}
+  h1.title .title-id {{
+    font-style: italic;
+    font-weight: 320;
+    color: var(--accent);
+    font-size: 0.32em;
+    letter-spacing: 0;
+    vertical-align: 0.45em;
+    margin-left: 0.3em;
+    font-variation-settings: "opsz" 24, "SOFT" 100;
   }}
   .dek {{
     font-family: 'Fraunces', Georgia, serif;
@@ -1158,12 +1180,17 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
 <div class="wrap">
 
 <header class="mast">
-  <div class="mast-meta">
-    <span><strong>Analisi</strong> · Music Analysis Report</span>
-    <span>{_fmt_mss(duration)} · {bpm:.0f} bpm · {_sharp(key)}</span>
+  <div class="mast-grid">
+    {f'<img class="mast-art" src="{cover.name}" alt="cover art for {src.stem}">' if cover else ''}
+    <div class="mast-text">
+      <div class="mast-meta">
+        <span><strong>Analisi</strong> · Music Analysis Report</span>
+        <span>{_fmt_mss(duration)} · {bpm:.0f} bpm · {_sharp(key)}</span>
+      </div>
+      <h1 class="title">{src.stem.replace(' [', ' <span class="title-id">[').replace(']', ']</span>')}</h1>
+      <p class="dek">A close-reading of one song — stems separated, key estimated, beats counted, chords inferred, notes transcribed.</p>
+    </div>
   </div>
-  <h1 class="title">{src.stem.replace(' [', ' <em>[').replace(']', ']</em>')}</h1>
-  <p class="dek">A close-reading of one song — stems separated, key estimated, beats counted, chords inferred, notes transcribed.</p>
 </header>
 
 <div class="stats">
@@ -1815,15 +1842,127 @@ def download_youtube(url: str, target_dir: Path) -> Path:
     # use yt-dlp via its CLI for consistent behavior with --print after-download
     template = str(target_dir / "%(title)s [%(id)s].%(ext)s")
     print(f"  yt-dlp ← {url}")
-    # extract just audio; webm or m4a depending on source
+    # extract just audio; webm or m4a depending on source. also grab the thumbnail.
     result = subprocess.run(
-        ["uv", "run", "yt-dlp", "-f", "bestaudio", "-o", template, "--print", "after_move:filepath", "--no-simulate", url],
+        [
+            "uv", "run", "yt-dlp", "-f", "bestaudio",
+            "--write-thumbnail", "--convert-thumbnails", "jpg",
+            "-o", template, "--print", "after_move:filepath", "--no-simulate", url,
+        ],
         check=True,
         capture_output=True,
         text=True,
     )
     path_line = [l for l in result.stdout.strip().splitlines() if l.strip()][-1]
     return Path(path_line).resolve()
+
+
+def _youtube_id(name: str) -> str | None:
+    """Pull a YouTube ID out of a filename like 'Title [abcDEF12345].mp3'."""
+    m = re.search(r"\[([A-Za-z0-9_-]{11})\]", name)
+    return m.group(1) if m else None
+
+
+def _fetch_youtube_thumb(video_id: str, dest: Path) -> bool:
+    """Try maxres → hq YouTube thumbnail. Returns True on success."""
+    import urllib.error
+    import urllib.request
+
+    for variant in ("maxresdefault", "hqdefault"):
+        url = f"https://i.ytimg.com/vi/{video_id}/{variant}.jpg"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                data = r.read()
+            if len(data) > 1000:  # hqdefault always exists; 404s come back as ~1KB grey placeholder
+                dest.write_bytes(data)
+                return True
+        except (urllib.error.URLError, TimeoutError, OSError):
+            continue
+    return False
+
+
+def _key_to_color(key: str) -> tuple[str, str]:
+    """Map a key like 'G# major' / 'F minor' to two hex colors for the generative cover gradient."""
+    root = key.split()[0]
+    idx = PITCH_CLASSES.index(root) if root in PITCH_CLASSES else 0
+    hue = (idx * 30) % 360                     # 12 keys → 12 hues around the wheel
+    is_minor = "minor" in key
+    sat1, sat2 = (45, 65) if is_minor else (60, 80)
+    light1, light2 = (38, 22) if is_minor else (55, 30)
+    return f"hsl({hue}, {sat1}%, {light1}%)", f"hsl({(hue + 35) % 360}, {sat2}%, {light2}%)"
+
+
+def _generative_cover_svg(seed: str, key: str, bpm: float) -> str:
+    """Deterministic generative cover art derived from the song's title, key, and bpm."""
+    import hashlib
+
+    h = hashlib.sha256(seed.encode()).digest()
+    rand = [b / 255.0 for b in h]  # 32 deterministic floats in [0, 1]
+    c1, c2 = _key_to_color(key)
+    n_rings = max(4, min(12, int(round(bpm / 12))))   # 80bpm→7 rings, 140bpm→12, etc.
+    cx, cy = 300 + (rand[0] - 0.5) * 60, 300 + (rand[1] - 0.5) * 60
+
+    rings = []
+    for i in range(n_rings):
+        r = 40 + i * (220 / n_rings) + rand[2 + i] * 12
+        opacity = 0.18 + rand[14 + i % 16] * 0.32
+        stroke_w = 1 + rand[20 + i % 12] * 3.5
+        offset = (rand[8 + i % 10] - 0.5) * 30
+        rings.append(
+            f'<circle cx="{cx + offset:.1f}" cy="{cy - offset:.1f}" r="{r:.1f}" '
+            f'fill="none" stroke="white" stroke-opacity="{opacity:.2f}" stroke-width="{stroke_w:.1f}"/>'
+        )
+
+    # a few accent dots in the corners
+    dots = []
+    for i in range(6):
+        x = 30 + rand[i] * 540
+        y = 30 + rand[31 - i] * 540
+        r = 2 + rand[(i * 3) % 32] * 6
+        dots.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="white" fill-opacity="0.55"/>')
+
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="{c1}"/>
+      <stop offset="100%" stop-color="{c2}"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#bg)"/>
+  {''.join(rings)}
+  {''.join(dots)}
+</svg>"""
+
+
+def _ensure_cover(src: Path, out_dir: Path, key: str, bpm: float) -> Path | None:
+    """Get a cover image for the song. Tries, in order:
+      1. an existing image co-located with the source (jpg/png/webp from yt-dlp)
+      2. fetching directly from i.ytimg.com using the YouTube ID in the filename
+      3. a deterministic generative SVG fallback
+    Returns the path to cover.{jpg,svg} in out_dir, or None if everything failed."""
+    import shutil
+
+    target_jpg = out_dir / "cover.jpg"
+    if target_jpg.exists():
+        return target_jpg
+    target_svg = out_dir / "cover.svg"
+
+    # 1. co-located image (yt-dlp writes <title> [<id>].jpg next to the audio)
+    for ext in (".jpg", ".jpeg", ".png", ".webp"):
+        candidate = src.with_suffix(ext)
+        if candidate.exists():
+            shutil.copy2(candidate, target_jpg)
+            return target_jpg
+
+    # 2. youtube thumbnail by ID
+    vid = _youtube_id(src.name)
+    if vid and _fetch_youtube_thumb(vid, target_jpg):
+        return target_jpg
+
+    # 3. generative fallback — always succeeds
+    target_svg.write_text(_generative_cover_svg(src.stem, key, bpm))
+    return target_svg
 
 
 def main(input_path: str, chop_mode: str = "all"):
@@ -1864,6 +2003,11 @@ def main(input_path: str, chop_mode: str = "all"):
     print(f"  key: {key_info['key']} (conf {key_info['confidence']:.2f})")
     print(f"  bpm: {tempo_info['bpm']:.1f}, beats: {len(tempo_info['beats'])}")
     (out / "beats.txt").write_text("\n".join(f"{t:.4f}" for t in tempo_info["beats"]))
+
+    # cover art: youtube thumbnail or deterministic generative fallback
+    cover = _ensure_cover(src, out, key_info["key"], tempo_info["bpm"])
+    if cover:
+        print(f"  cover: {cover.name}")
 
     # 4. chord progression
     print("\n[4/5] chord progression…")
@@ -1924,7 +2068,7 @@ def main(input_path: str, chop_mode: str = "all"):
             print(f"  [warn] chop_stems failed: {e}")
 
     print("\n[+] rendering HTML report…")
-    render_report(out, src, y, sr, summary, chords, tempo_info["beats"], lyrics)
+    render_report(out, src, y, sr, summary, chords, tempo_info["beats"], lyrics, cover)
 
     print("\n=== summary ===")
     key = summary["key"]["key"]
