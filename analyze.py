@@ -666,6 +666,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   <header class="block-head">
     <span class="num">06</span>
     <h2 class="display">Lyrics<em> — transcribed</em></h2>
+    <a class="sec-anchor" href="#sec-lyrics" aria-label="link to this section">#</a>
     {lyrics_info}
   </header>
   <div class="lyrics-box">{lyric_rows}</div>
@@ -742,12 +743,38 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   }}
   .topbar {{
     max-width: 1300px; margin: 0 auto;
-    padding: 0.55rem 2.5rem 0.5rem;
+    padding: 0.4rem 2.5rem 0.5rem;
   }}
   .topbar-row {{
     display: grid;
     grid-template-columns: 2.4rem minmax(140px, 1fr) minmax(220px, 2fr) 5rem;
     gap: 0.9rem; align-items: center;
+    max-height: 0; overflow: hidden;
+    opacity: 0;
+    transition: max-height 0.25s ease, opacity 0.2s ease, margin-top 0.25s ease;
+    margin-top: 0;
+  }}
+  .topbar-wrap.with-mini .topbar-row {{
+    max-height: 3.2rem;
+    opacity: 1;
+    margin-top: 0.5rem;
+  }}
+  .topbar-brand {{
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 420; font-style: italic;
+    font-size: 1.05rem; line-height: 1;
+    color: var(--ink); text-decoration: none;
+    letter-spacing: -0.01em;
+    padding: 0.25rem 0.55rem 0.25rem 0;
+    margin-right: 0.6rem;
+    border-right: 1px solid var(--rule);
+    flex-shrink: 0;
+    display: inline-flex; align-items: center; gap: 0.35rem;
+  }}
+  .topbar-brand:hover {{ color: var(--accent); }}
+  .topbar-brand-dot {{
+    width: 0.55rem; height: 0.55rem; border-radius: 50%;
+    background: var(--accent); display: inline-block;
   }}
   .topbar-play {{
     width: 2.2rem; height: 2.2rem; border-radius: 50%;
@@ -782,7 +809,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   }}
   .topbar-tabs {{
     display: flex; gap: 0; overflow-x: auto;
-    margin-top: 0.45rem; padding-bottom: 0.15rem;
+    align-items: center;
+    padding-bottom: 0.15rem;
     scrollbar-width: thin;
   }}
   .tab {{
@@ -801,7 +829,9 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   .tab.active .tab-num {{ color: var(--accent); }}
 
   /* offset for sticky topbar when jumping to anchors */
-  section.block {{ scroll-margin-top: 8.5rem; }}
+  section.block {{ scroll-margin-top: 7rem; }}
+  .topbar-wrap.with-mini ~ * section.block,
+  .topbar-wrap.with-mini ~ .wrap section.block {{ scroll-margin-top: 10.5rem; }}
 
   /* MASTHEAD ------------------------------------------------- */
   .mast {{ border-top: 1px solid var(--ink); padding-top: 1.2rem; margin-bottom: 3.5rem; }}
@@ -841,6 +871,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     color: var(--accent);
     font-variation-settings: "opsz" 144, "SOFT" 100;
   }}
+  h1.title .title-link {{ color: inherit; text-decoration: none; }}
+  h1.title .title-link:hover {{ color: var(--accent); }}
   h1.title .title-id {{
     font-family: 'JetBrains Mono', monospace;
     font-style: normal;
@@ -1046,6 +1078,15 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     border: none; padding: 0;
   }}
   h2.display em {{ font-style: italic; color: var(--ink-soft); font-weight: 340; }}
+  .sec-anchor {{
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--ink-faint); text-decoration: none;
+    font-size: 1rem; opacity: 0;
+    transition: opacity 0.15s, color 0.15s;
+    align-self: center;
+  }}
+  .block-head:hover .sec-anchor {{ opacity: 1; }}
+  .sec-anchor:hover {{ color: var(--accent); }}
   .dek-sub {{
     font-family: 'Fraunces', Georgia, serif;
     font-style: italic; font-weight: 360;
@@ -1063,6 +1104,13 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     margin: 1.4rem 0 2rem;
   }}
   .plot img {{ display: block; width: 100%; margin: 0; }}
+  .charts-sub {{ margin: 2rem 0 0; scroll-margin-top: 9.5rem; }}
+  .charts-sub-h {{
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 400; font-size: 1.15rem; margin: 0 0 0.4rem;
+    color: var(--ink); display: flex; align-items: baseline; gap: 0.5rem;
+  }}
+  .charts-sub-h em {{ font-style: italic; color: var(--ink-soft); font-weight: 340; font-size: 0.85em; }}
 
   /* STEMS LIST ----------------------------------------------- */
   .stems-list {{ border-top: 1px solid var(--rule-soft); }}
@@ -1618,30 +1666,45 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     .stat:nth-child(even) {{ border-right: none; }}
     .two-col, .stems-grid {{ grid-template-columns: 1fr; }}
     .stem {{ grid-template-columns: 1fr; gap: 0.4rem; }}
-    .block-head {{ flex-direction: column; gap: 0.2rem; }}
+    .block-head {{ flex-wrap: wrap; gap: 0.5rem 1rem; }}
+    .topbar {{ padding: 0.35rem 1rem 0.4rem; }}
+    .topbar-brand {{ font-size: 0.95rem; padding-right: 0.4rem; margin-right: 0.4rem; }}
+    .topbar-row {{
+      grid-template-columns: 2.2rem 1fr 4rem;
+      gap: 0.55rem;
+    }}
+    .topbar-wrap.with-mini .topbar-row {{ max-height: 3rem; }}
+    .topbar-ws {{ display: none; }}
+    .tab {{ padding: 0.35rem 0.6rem 0.3rem; font-size: 0.62rem; letter-spacing: 0.1em; }}
+    .topbar-title {{ font-size: 0.88rem; }}
+    .topbar-title .topbar-sub {{ font-size: 0.55rem; }}
+    section.block {{ scroll-margin-top: 7rem; margin-top: 3rem; }}
+    .sec-anchor {{ opacity: 0.5; }}  /* visible on mobile (no hover) */
+    h1.title {{ font-size: clamp(2rem, 9vw, 3.2rem); }}
+    .quick-stats {{ gap: 0.4rem; }}
+    .plot {{ padding: 0.4rem 0.5rem 0.2rem; }}
   }}
 </style>
 </head><body>
 <div class="topbar-wrap">
   <div class="topbar">
+    <nav class="topbar-tabs">
+      <a class="topbar-brand" href="../../" title="back to all songs"><span class="topbar-brand-dot"></span>Analisi</a>
+      <a class="tab" href="#sec-song" data-target="sec-song"><span class="tab-num">01</span>song</a>
+      <a class="tab" href="#sec-stems" data-target="sec-stems"><span class="tab-num">02</span>stems</a>
+      <a class="tab" href="#samples-section" data-target="samples-section"><span class="tab-num">03</span>samples</a>
+      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">04</span>chords</a>
+      <a class="tab" href="#sec-voicings" data-target="sec-voicings"><span class="tab-num">05</span>piano</a>
+      {'<a class="tab" href="#sec-lyrics" data-target="sec-lyrics"><span class="tab-num">06</span>lyrics</a>' if lyrics else ''}
+      <a class="tab" href="#sec-charts" data-target="sec-charts"><span class="tab-num">{'07' if lyrics else '06'}</span>charts</a>
+      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">{'08' if lyrics else '07'}</span>data</a>
+    </nav>
     <div class="topbar-row">
       <button class="topbar-play" id="topbar-play" aria-label="play"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
       <div class="topbar-title">{src.stem.split(' [')[0]}<span class="topbar-sub">{_sharp(key)} · {bpm:.0f} bpm · {_fmt_mss(duration)}</span></div>
       <div class="topbar-ws"><div id="ws-mini"></div></div>
       <div class="topbar-time"><span id="time-mini">0:00</span></div>
     </div>
-    <nav class="topbar-tabs">
-      <a class="tab" href="#sec-shape" data-target="sec-shape"><span class="tab-num">01</span>shape</a>
-      <a class="tab" href="#sec-stems" data-target="sec-stems"><span class="tab-num">02</span>stems</a>
-      <a class="tab" href="#samples-section" data-target="samples-section"><span class="tab-num">03</span>samples</a>
-      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">04</span>chords</a>
-      <a class="tab" href="#sec-voicings" data-target="sec-voicings"><span class="tab-num">05</span>piano</a>
-      {'<a class="tab" href="#sec-lyrics" data-target="sec-lyrics"><span class="tab-num">06</span>lyrics</a>' if lyrics else ''}
-      <a class="tab" href="#sec-chromagram" data-target="sec-chromagram"><span class="tab-num">07</span>chroma</a>
-      <a class="tab" href="#sec-loudness" data-target="sec-loudness"><span class="tab-num">08</span>loudness</a>
-      <a class="tab" href="#sec-tempogram" data-target="sec-tempogram"><span class="tab-num">09</span>tempo</a>
-      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">10</span>data</a>
-    </nav>
   </div>
 </div>
 
@@ -1655,7 +1718,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         <span><strong>Analisi</strong> · Music Analysis Report</span>
         <span>{_fmt_mss(duration)} · {bpm:.0f} bpm · {_sharp(key)}</span>
       </div>
-      <h1 class="title">{title_html}</h1>
+      <h1 class="title"><a href="#sec-song" class="title-link">{title_html}</a></h1>
     </div>
   </div>
 </header>
@@ -1676,14 +1739,15 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   <button class="qs-chip" data-target="samples-section" data-sb-mode="loop"><span class="qs-n">{n_loops_count}</span><span class="qs-l">loops</span></button>
   <button class="qs-chip" data-target="samples-section" data-sb-mode="oneshot"><span class="qs-n">{n_oneshots_count}</span><span class="qs-l">oneshots</span></button>
   <button class="qs-chip" data-target="samples-section" data-sb-saved-only="true" data-sb-fullscreen="true"><span class="qs-n" id="qs-saved-count">0</span><span class="qs-l">★ saved</span></button>
-  <a class="qs-chip" href="#sec-shape"><span class="qs-n">{len(sections)}</span><span class="qs-l">sections</span></a>
+  <a class="qs-chip" href="#sec-song"><span class="qs-n">{len(sections)}</span><span class="qs-l">sections</span></a>
   <a class="qs-chip" href="#sec-chords"><span class="qs-n">{len(merged)}</span><span class="qs-l">chords</span></a>
 </div>
 
-<section class="block" id="sec-shape">
+<section class="block" id="sec-song">
   <header class="block-head">
     <span class="num">01</span>
-    <h2 class="display">Song Shape<em> — interactive waveform &amp; sections</em></h2>
+    <h2 class="display">Song<em> — interactive waveform &amp; sections</em></h2>
+    <a class="sec-anchor" href="#sec-song" aria-label="link to this section">#</a>
     {_info(info_shape)}
   </header>
   <div class="sect-btns-row" aria-label="song sections">{sections_html}</div>
@@ -1705,6 +1769,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   <header class="block-head">
     <span class="num">02</span>
     <h2 class="display">Isolated Stems<em> — six channels</em></h2>
+    <a class="sec-anchor" href="#sec-stems" aria-label="link to this section">#</a>
     {_info(info_stems)}
   </header>
   <div class="stems-list">
@@ -1716,6 +1781,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   <header class="block-head">
     <span class="num">03</span>
     <h2 class="display">Samples<em> — chopped &amp; ready</em></h2>
+    <a class="sec-anchor" href="#samples-section" aria-label="link to this section">#</a>
     {_info(info_samples)}
     <div class="sb-header-actions">
       <button class="sb-fullscreen-open" title="open full browser (F)">view full browser <span aria-hidden="true">↗</span></button>
@@ -1796,6 +1862,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   <header class="block-head">
     <span class="num">04</span>
     <h2 class="display">Chord Progression<em> — over time</em></h2>
+    <a class="sec-anchor" href="#sec-chords" aria-label="link to this section">#</a>
     {_info(info_chords)}
   </header>
   <div class="plot"><img src="plots/chords.png"></div>
@@ -1805,6 +1872,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   <header class="block-head">
     <span class="num">05</span>
     <h2 class="display">Voicings<em> — tap to play</em></h2>
+    <a class="sec-anchor" href="#sec-voicings" aria-label="link to this section">#</a>
     {_info(info_voicings)}
   </header>
   <div class="piano-wrap">
@@ -1817,37 +1885,31 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 {lyrics_section}
 
 
-<section class="block" id="sec-chromagram">
+<section class="block" id="sec-charts">
   <header class="block-head">
-    <span class="num">07</span>
-    <h2 class="display">Chromagram<em> — pitch class energy</em></h2>
-    {_info(info_chroma)}
+    <span class="num">{'07' if lyrics else '06'}</span>
+    <h2 class="display">Charts<em> — chroma, loudness, tempo</em></h2>
+    <a class="sec-anchor" href="#sec-charts" aria-label="link to this section">#</a>
   </header>
-  <div class="plot"><img src="plots/chromagram.png"></div>
-</section>
-
-<section class="block" id="sec-loudness">
-  <header class="block-head">
-    <span class="num">08</span>
-    <h2 class="display">Loudness <em>&amp;</em> Brightness</h2>
-    {_info(info_energy)}
-  </header>
-  <div class="plot"><img src="plots/energy.png"></div>
-</section>
-
-<section class="block" id="sec-tempogram">
-  <header class="block-head">
-    <span class="num">09</span>
-    <h2 class="display">Tempogram<em> — rhythmic structure</em></h2>
-    {_info(info_tempo)}
-  </header>
-  <div class="plot"><img src="plots/tempogram.png"></div>
+  <div class="charts-sub" id="sec-chromagram">
+    <h3 class="charts-sub-h">Chromagram <em>— pitch class energy</em> {_info(info_chroma)}</h3>
+    <div class="plot"><img src="plots/chromagram.png"></div>
+  </div>
+  <div class="charts-sub" id="sec-loudness">
+    <h3 class="charts-sub-h">Loudness &amp; Brightness {_info(info_energy)}</h3>
+    <div class="plot"><img src="plots/energy.png"></div>
+  </div>
+  <div class="charts-sub" id="sec-tempogram">
+    <h3 class="charts-sub-h">Tempogram <em>— rhythmic structure</em> {_info(info_tempo)}</h3>
+    <div class="plot"><img src="plots/tempogram.png"></div>
+  </div>
 </section>
 
 <section class="block" id="sec-data">
   <header class="block-head">
-    <span class="num">10</span>
+    <span class="num">{'08' if lyrics else '07'}</span>
     <h2 class="display">Data <em>&amp;</em> MIDI</h2>
+    <a class="sec-anchor" href="#sec-data" aria-label="link to this section">#</a>
     {_info(info_midi)}
   </header>
   <div class="two-col">
@@ -2203,6 +2265,20 @@ topPlay.addEventListener('click', () => {{
   if (mainWs.isPlaying()) mainWs.pause();
   else {{ stemPlayers.forEach(p => p.pause()); mainWs.play(); }}
 }});
+
+// Sticky mini-waveform: reveal only once the main rainbow waveform has scrolled off-screen
+const topbarWrap = document.querySelector('.topbar-wrap');
+const wsMainEl = document.getElementById('ws-main');
+if (topbarWrap && wsMainEl && 'IntersectionObserver' in window) {{
+  const io = new IntersectionObserver(entries => {{
+    for (const e of entries) {{
+      // when main waveform's bottom passes above the topbar, show the mini bar
+      const out = e.boundingClientRect.bottom < 80;
+      topbarWrap.classList.toggle('with-mini', out);
+    }}
+  }}, {{ threshold: 0, rootMargin: '-80px 0px 0px 0px' }});
+  io.observe(wsMainEl);
+}}
 
 // QUICK-STATS CHIPS — anchor-like jumps with optional sample-browser side effects
 document.querySelectorAll('.qs-chip').forEach(chip => {{
