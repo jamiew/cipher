@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import argparse
@@ -357,75 +358,135 @@ def _apply_mss(ax):
     ax.set_xlabel("time (m:ss)")
 
 
-def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, chords: list[dict], beats: list[float], lyrics: list[dict] | None = None, cover: Path | None = None):
-    """Render plots and write a self-contained HTML report."""
+def _ws_cache_path(out: Path) -> Path:
+    return out / "ws_cache.json"
+
+
+def _max_mtime(paths: list[Path]) -> float:
+    return max((p.stat().st_mtime for p in paths if p.exists()), default=0.0)
+
+
+def _load_ws_cache_if_fresh(out: Path, src: Path, stem_files: list[Path]) -> dict | None:
+    """Return cached audio-derived ws data (sections, main_peaks, stems_data) if
+    the cache is newer than every source file it depends on. None otherwise."""
+    p = _ws_cache_path(out)
+    if not p.exists():
+        return None
+    cache_mt = p.stat().st_mtime
+    deps_mt = _max_mtime([src, *stem_files])
+    if deps_mt > cache_mt:
+        return None
+    try:
+        return json.loads(p.read_text())
+    except Exception:
+        return None
+
+
+def _save_ws_cache(out: Path, data: dict) -> None:
+    _ws_cache_path(out).write_text(json.dumps(data, separators=(",", ":")))
+
+
+def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: dict, chords: list[dict], beats: list[float], lyrics: list[dict] | None = None, cover: Path | None = None):
+    """Render plots and write a self-contained HTML report.
+
+    `y` is optional: when None we lazily load the audio only if a plot or cache
+    miss actually requires it. This keeps HMR rebuilds fast — template-only edits
+    skip librosa.load entirely when ws_cache.json and the plot pngs are fresh."""
+    t_render_start = time.perf_counter()
     duration = summary["duration_sec"]
     plots = out / "plots"
     plots.mkdir(exist_ok=True)
-    sections = _detect_song_sections(y, sr, n_sections=8)
     beat_dur = 60.0 / summary["bpm"] if summary["bpm"] > 0 else 0.5
+
+    # lazy audio loader — first caller pays the librosa.load cost, the rest reuse
+    _y_box = [y]
+    def need_y() -> np.ndarray:
+        if _y_box[0] is None:
+            t0 = time.perf_counter()
+            ya, _ = librosa.load(str(src), sr=SR, mono=True)
+            _y_box[0] = ya
+            print(f"  [timing] librosa.load: {time.perf_counter()-t0:.2f}s")
+        return _y_box[0]
+
+    src_mt = src.stat().st_mtime if src.exists() else 0.0
+    def plot_fresh(name: str) -> bool:
+        p = plots / name
+        return p.exists() and p.stat().st_mtime >= src_mt
 
     # (waveform.png and stems_waveforms.png are now rendered interactively by wavesurfer.js in-browser)
 
-    # 2. chord strip
+    # 2. chord strip — cheap-ish (just bars), but skip if up to date
     merged = _merge_short_chords(chords, min_dur=0.4)
-    fig, ax = plt.subplots(figsize=(16, 2.2), dpi=110)
-    for c in merged:
-        w = c["end"] - c["start"]
-        ax.barh(0, w, left=c["start"], height=1.0, color=_chord_color(c["chord"]), edgecolor="white", linewidth=0.3)
-        if w > 1.5:
-            ax.text(c["start"] + w / 2, 0, c["chord"], ha="center", va="center", fontsize=9, color="black")
-    ax.set_xlim(0, duration)
-    ax.set_ylim(-0.5, 0.5)
-    ax.set_yticks([])
-    _apply_mss(ax)
-    ax.set_title(f"chord progression — {len(merged)} segments (merged from {len(chords)})")
-    fig.tight_layout()
-    fig.savefig(plots / "chords.png", bbox_inches="tight", transparent=True)
-    plt.close(fig)
+    if not plot_fresh("chords.png"):
+        t0 = time.perf_counter()
+        fig, ax = plt.subplots(figsize=(16, 2.2), dpi=110)
+        for c in merged:
+            w = c["end"] - c["start"]
+            ax.barh(0, w, left=c["start"], height=1.0, color=_chord_color(c["chord"]), edgecolor="white", linewidth=0.3)
+            if w > 1.5:
+                ax.text(c["start"] + w / 2, 0, c["chord"], ha="center", va="center", fontsize=9, color="black")
+        ax.set_xlim(0, duration)
+        ax.set_ylim(-0.5, 0.5)
+        ax.set_yticks([])
+        _apply_mss(ax)
+        ax.set_title(f"chord progression — {len(merged)} segments (merged from {len(chords)})")
+        fig.tight_layout()
+        fig.savefig(plots / "chords.png", bbox_inches="tight", transparent=True)
+        plt.close(fig)
+        print(f"  [timing] plot chords: {time.perf_counter()-t0:.2f}s")
 
-    # 3. chromagram
-    fig, ax = plt.subplots(figsize=(16, 3), dpi=110)
-    chroma = librosa.feature.chroma_cqt(y=y, sr=sr, hop_length=2048)
-    img = librosa.display.specshow(chroma, y_axis="chroma", x_axis="time", sr=sr, hop_length=2048, ax=ax, cmap="magma")
-    fig.colorbar(img, ax=ax)
-    _apply_mss(ax)
-    ax.set_title("chromagram (pitch class energy over time)")
-    fig.tight_layout()
-    fig.savefig(plots / "chromagram.png", bbox_inches="tight", transparent=True)
-    plt.close(fig)
+    # 3. chromagram — needs y, expensive (chroma_cqt)
+    if not plot_fresh("chromagram.png"):
+        t0 = time.perf_counter()
+        fig, ax = plt.subplots(figsize=(16, 3), dpi=110)
+        chroma = librosa.feature.chroma_cqt(y=need_y(), sr=sr, hop_length=2048)
+        img = librosa.display.specshow(chroma, y_axis="chroma", x_axis="time", sr=sr, hop_length=2048, ax=ax, cmap="magma")
+        fig.colorbar(img, ax=ax)
+        _apply_mss(ax)
+        ax.set_title("chromagram (pitch class energy over time)")
+        fig.tight_layout()
+        fig.savefig(plots / "chromagram.png", bbox_inches="tight", transparent=True)
+        plt.close(fig)
+        print(f"  [timing] plot chromagram: {time.perf_counter()-t0:.2f}s")
 
     # 4. energy (RMS) + spectral centroid (brightness) over time
-    hop = 2048
-    rms = librosa.feature.rms(y=y, hop_length=hop)[0]
-    rms_db = librosa.amplitude_to_db(rms, ref=np.max)
-    centroid = librosa.feature.spectral_centroid(y=y, sr=sr, hop_length=hop)[0]
-    t_frames = librosa.frames_to_time(np.arange(len(rms)), sr=sr, hop_length=hop)
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(16, 4), dpi=110, sharex=True)
-    ax1.plot(t_frames, rms_db, color="#e35d6a", linewidth=1.1)
-    ax1.fill_between(t_frames, rms_db, rms_db.min(), color="#e35d6a", alpha=0.15)
-    ax1.set_ylabel("loudness (dB)")
-    ax1.set_title("loudness & brightness over time")
-    ax1.grid(True, alpha=0.2)
-    ax2.plot(t_frames, centroid, color="#6a8de3", linewidth=1.1)
-    ax2.fill_between(t_frames, centroid, 0, color="#6a8de3", alpha=0.15)
-    ax2.set_ylabel("brightness (Hz)")
-    ax2.set_xlim(0, duration)
-    ax2.grid(True, alpha=0.2)
-    _apply_mss(ax2)
-    fig.tight_layout()
-    fig.savefig(plots / "energy.png", bbox_inches="tight", transparent=True)
-    plt.close(fig)
+    if not plot_fresh("energy.png"):
+        t0 = time.perf_counter()
+        hop = 2048
+        ya = need_y()
+        rms = librosa.feature.rms(y=ya, hop_length=hop)[0]
+        rms_db = librosa.amplitude_to_db(rms, ref=np.max)
+        centroid = librosa.feature.spectral_centroid(y=ya, sr=sr, hop_length=hop)[0]
+        t_frames = librosa.frames_to_time(np.arange(len(rms)), sr=sr, hop_length=hop)
+        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(16, 4), dpi=110, sharex=True)
+        ax1.plot(t_frames, rms_db, color="#e35d6a", linewidth=1.1)
+        ax1.fill_between(t_frames, rms_db, rms_db.min(), color="#e35d6a", alpha=0.15)
+        ax1.set_ylabel("loudness (dB)")
+        ax1.set_title("loudness & brightness over time")
+        ax1.grid(True, alpha=0.2)
+        ax2.plot(t_frames, centroid, color="#6a8de3", linewidth=1.1)
+        ax2.fill_between(t_frames, centroid, 0, color="#6a8de3", alpha=0.15)
+        ax2.set_ylabel("brightness (Hz)")
+        ax2.set_xlim(0, duration)
+        ax2.grid(True, alpha=0.2)
+        _apply_mss(ax2)
+        fig.tight_layout()
+        fig.savefig(plots / "energy.png", bbox_inches="tight", transparent=True)
+        plt.close(fig)
+        print(f"  [timing] plot energy: {time.perf_counter()-t0:.2f}s")
 
     # 5. tempogram (rhythmic structure)
-    fig, ax = plt.subplots(figsize=(16, 3), dpi=110)
-    tempogram = librosa.feature.tempogram(y=y, sr=sr, hop_length=512)
-    librosa.display.specshow(tempogram, sr=sr, hop_length=512, x_axis="time", y_axis="tempo", ax=ax, cmap="magma")
-    _apply_mss(ax)
-    ax.set_title("tempogram (rhythmic energy by BPM over time)")
-    fig.tight_layout()
-    fig.savefig(plots / "tempogram.png", bbox_inches="tight", transparent=True)
-    plt.close(fig)
+    if not plot_fresh("tempogram.png"):
+        t0 = time.perf_counter()
+        fig, ax = plt.subplots(figsize=(16, 3), dpi=110)
+        tempogram = librosa.feature.tempogram(y=need_y(), sr=sr, hop_length=512)
+        librosa.display.specshow(tempogram, sr=sr, hop_length=512, x_axis="time", y_axis="tempo", ax=ax, cmap="magma")
+        _apply_mss(ax)
+        ax.set_title("tempogram (rhythmic energy by BPM over time)")
+        fig.tight_layout()
+        fig.savefig(plots / "tempogram.png", bbox_inches="tight", transparent=True)
+        plt.close(fig)
+        print(f"  [timing] plot tempogram: {time.perf_counter()-t0:.2f}s")
 
     # chord progression summary (text) — group into rows of ~16 beats for readability
     prog = _chord_progression_summary(merged, beat_dur)
@@ -471,21 +532,43 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
         "piano.wav": "piano / keys",
         "other.wav": "everything else",
     }
-    # compute peaks for main + each stem; embed as JSON for wavesurfer instant render
-    print("  computing waveform peaks…")
-    main_peaks = _compute_peaks(y, n=2400)
+    # audio-derived data (sections + main/stem peaks). this is the expensive bit
+    # to recompute on every HMR rebuild, so cache it keyed on src/stem mtimes.
+    cached = _load_ws_cache_if_fresh(out, src, stem_files)
+    if cached is not None:
+        sections = cached["sections"]
+        main_peaks = cached["main_peaks"]
+        stems_peaks = cached["stems"]  # {name: {peaks, duration}}
+        print(f"  [timing] ws_cache hit ({_ws_cache_path(out).name})")
+    else:
+        t0 = time.perf_counter()
+        sections = _detect_song_sections(need_y(), sr, n_sections=8)
+        print(f"  [timing] _detect_song_sections: {time.perf_counter()-t0:.2f}s")
+        t0 = time.perf_counter()
+        main_peaks = _compute_peaks(need_y(), n=2400)
+        stems_peaks = {}
+        for s in stem_files:
+            ys, _ = librosa.load(str(s), sr=8000, mono=True)
+            name = s.name.replace(".wav", "")
+            stems_peaks[name] = {
+                "peaks": _compute_peaks(ys, n=1400),
+                "duration": float(len(ys) / 8000),
+            }
+        print(f"  [timing] peaks (main + {len(stem_files)} stems): {time.perf_counter()-t0:.2f}s")
+        _save_ws_cache(out, {"sections": sections, "main_peaks": main_peaks, "stems": stems_peaks})
+
     stems_data = []
     for s in stem_files:
-        ys, _ = librosa.load(str(s), sr=8000, mono=True)
         name = s.name.replace(".wav", "")
+        sp = stems_peaks.get(name, {"peaks": [], "duration": 0.0})
         stems_data.append({
             "name": name,
             "label": name,
             "desc": stem_descriptions.get(s.name, ""),
             "url": f"{stems_rel}/{s.name}",
             "color": stem_colors.get(s.name, "#5b8def"),
-            "peaks": _compute_peaks(ys, n=1400),
-            "duration": float(len(ys) / 8000),
+            "peaks": sp["peaks"],
+            "duration": sp["duration"],
         })
     # load sample manifest(s) from the chop tool (if it has run)
     samples_dir = out / "samples"
@@ -2600,6 +2683,7 @@ if (samples.length > 0) {{
 
 </body></html>"""
     (out / "report.html").write_text(html)
+    print(f"  [timing] render_report total: {time.perf_counter()-t_render_start:.2f}s")
 
 
 def render_report_from_cache(out: Path) -> str | None:
@@ -2617,7 +2701,6 @@ def render_report_from_cache(out: Path) -> str | None:
             src = candidate
         else:
             return None
-    y, sr = librosa.load(str(src), sr=SR, mono=True)
     chords_path = out / "chords.json"
     chords = json.loads(chords_path.read_text()) if chords_path.exists() else []
     beats_path = out / "beats.txt"
@@ -2628,7 +2711,9 @@ def render_report_from_cache(out: Path) -> str | None:
         lyrics_data = json.loads(lyrics_path.read_text())
         lyrics = lyrics_data if isinstance(lyrics_data, list) else lyrics_data.get("segments")
     cover = next((out / c for c in ("cover.jpg", "cover.svg") if (out / c).exists()), None)
-    render_report(out, src, y, sr, summary, chords, beats, lyrics, cover)
+    # pass y=None so render_report only loads audio if it actually needs it
+    # (i.e. ws_cache.json is stale or a plot png is older than the source)
+    render_report(out, src, None, SR, summary, chords, beats, lyrics, cover)
     return (out / "report.html").read_text()
 
 
