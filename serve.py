@@ -19,6 +19,51 @@ ROOT = Path(__file__).parent.resolve()
 JOBS_DIR = ROOT / ".jobs"
 JOBS_DIR.mkdir(exist_ok=True)
 JOBS: dict[str, dict] = {}
+JOBS_INDEX = JOBS_DIR / "jobs.json"
+JOBS_LOCK = threading.Lock()
+
+
+def _persist_jobs() -> None:
+    """Write JOBS to .jobs/jobs.json so they survive a server restart.
+    Called whenever a job changes state. Best-effort — failures shouldn't break the request."""
+    try:
+        with JOBS_LOCK:
+            JOBS_INDEX.write_text(json.dumps(list(JOBS.values()), indent=2, default=str))
+    except Exception as e:
+        print(f"  [jobs] persist failed: {e}", file=sys.stderr)
+
+
+def _load_jobs() -> None:
+    """Restore JOBS from disk on server start. Any 'running' jobs from a previous
+    run are marked as 'orphaned' since their subprocess is gone with the old server."""
+    if not JOBS_INDEX.exists():
+        return
+    try:
+        for j in json.loads(JOBS_INDEX.read_text()):
+            if j.get("status") == "running":
+                j["status"] = "orphaned"
+                j["ended"] = j.get("ended") or time.time()
+            JOBS[j["id"]] = j
+        print(f"  [jobs] restored {len(JOBS)} job(s) from {JOBS_INDEX.relative_to(ROOT)}")
+    except Exception as e:
+        print(f"  [jobs] failed to restore: {e}", file=sys.stderr)
+
+
+def _tail(path: Path, n: int = 12) -> str:
+    """Return the last n lines of a log file. Empty string if the file is missing."""
+    if not path.exists():
+        return ""
+    try:
+        # cap read at 64KB so a runaway log doesn't blow our memory
+        with path.open("rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - 65536))
+            data = f.read().decode("utf-8", errors="replace")
+        lines = data.splitlines()
+        return "\n".join(lines[-n:])
+    except Exception:
+        return ""
 
 # poor-man HMR: injected into report.html responses. polls analyze.py's mtime
 # and reloads when it changes so template edits show up without a manual refresh.
@@ -93,6 +138,52 @@ def _fmt_mss(t: float) -> str:
     return f"{int(t // 60)}:{int(t % 60):02d}"
 
 
+def render_job_log(job: dict) -> str:
+    """Self-contained HTML log viewer for a single job. Auto-refreshes the log via
+    /api/jobs/<jid>/log every 2s while the job is still running."""
+    elapsed = int((job.get("ended") or time.time()) - job["started"])
+    status = job["status"]
+    badge_color = {
+        "running": "var(--gold)", "done": "#3a7a47",
+        "error": "var(--accent)", "orphaned": "var(--ink-faint)",
+    }.get(status, "var(--ink-faint)")
+    rc = job.get("rc")
+    rc_html = f' · rc={rc}' if rc is not None else ''
+    pid_html = f' · pid={job["pid"]}' if job.get("pid") else ''
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>job {job['id']} · {job['url']}</title>
+<style>
+  body {{ background:#16140f; color:#e9e6dd; margin:0; font-family:'JetBrains Mono',ui-monospace,monospace; font-size:13px; line-height:1.5; }}
+  header {{ padding:1rem 1.5rem; border-bottom:1px solid #2a261d; background:#1d1a14; }}
+  header h1 {{ margin:0 0 0.3rem; font-size:0.95rem; font-weight:500; }}
+  header .meta {{ font-size:0.78rem; color:#a09c92; }}
+  header .badge {{ display:inline-block; padding:1px 8px; border-radius:3px; background:{badge_color}; color:#16140f; font-weight:600; text-transform:uppercase; letter-spacing:0.1em; font-size:0.7rem; }}
+  header a {{ color:#c89529; }}
+  pre {{ margin:0; padding:1.2rem 1.5rem; white-space:pre-wrap; word-wrap:break-word; }}
+</style></head><body>
+<header>
+  <h1><span class="badge">{status}</span> &nbsp; {job['url']}</h1>
+  <div class="meta">job <code>{job['id']}</code>{pid_html} · {elapsed}s{rc_html} · log: <code>{Path(job['log']).relative_to(ROOT) if Path(job['log']).is_relative_to(ROOT) else job['log']}</code> · <a href="/">← home</a></div>
+</header>
+<pre id="log">loading…</pre>
+<script>
+const jid = {json.dumps(job['id'])};
+const running = {json.dumps(status == 'running')};
+const el = document.getElementById('log');
+async function refresh() {{
+  try {{
+    const r = await fetch('/api/jobs/' + jid + '/log?n=2000', {{ cache: 'no-store' }});
+    const t = await r.text();
+    el.textContent = t || '(log empty)';
+    window.scrollTo(0, document.body.scrollHeight);
+  }} catch (e) {{ /* ignore */ }}
+}}
+refresh();
+if (running) setInterval(refresh, 2000);
+</script>
+</body></html>"""
+
+
 def render_homepage(port: int = 8765) -> str:
     songs = list_songs()
     active_jobs = [j for j in JOBS.values() if j["status"] == "running"]
@@ -137,18 +228,38 @@ def render_homepage(port: int = 8765) -> str:
     jobs_html = ""
     if active_jobs or done_recent:
         rows = []
+        # icon + class per status
+        status_icon = {"running": "⌛", "done": "✓", "error": "✗", "orphaned": "⚠"}
+        status_cls = {"running": "running", "done": "ok", "error": "err", "orphaned": "orphan"}
+
+        def render_row(j: dict) -> str:
+            elapsed = int((j.get("ended") or time.time()) - j["started"])
+            icon = status_icon.get(j["status"], "·")
+            cls = status_cls.get(j["status"], "")
+            rc = j.get("rc")
+            rc_html = f" · rc={rc}" if rc is not None else ""
+            # show last few log lines for non-success jobs (and for running jobs) so the user
+            # can see what's actually happening without opening a separate page
+            tail_html = ""
+            if j["status"] in ("running", "error", "orphaned"):
+                tail = _tail(Path(j["log"]), 4)
+                if tail:
+                    # html-escape the bare-minimum chars so we don't break the table
+                    safe = (tail.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+                    tail_html = f'<div class="job-tail"><pre>{safe}</pre></div>'
+            return (
+                f'<tr class="job {cls}">'
+                f'<td>{icon}</td>'
+                f'<td><code>{j["url"]}</code>{tail_html}</td>'
+                f'<td>{j["status"]} ({elapsed}s){rc_html}</td>'
+                f'<td><a href="/jobs/{j["id"]}" class="job-log-link">log</a></td>'
+                f'</tr>'
+            )
+
         for j in active_jobs:
-            elapsed = int(time.time() - j["started"])
-            rows.append(
-                f'<tr class="job running"><td>⌛</td><td><code>{j["url"]}</code></td><td>running ({elapsed}s)</td></tr>'
-            )
+            rows.append(render_row(j))
         for j in done_recent:
-            icon = "✓" if j["status"] == "done" else "✗"
-            cls = "ok" if j["status"] == "done" else "err"
-            dur = int(j.get("ended", time.time()) - j["started"])
-            rows.append(
-                f'<tr class="job {cls}"><td>{icon}</td><td><code>{j["url"]}</code></td><td>{j["status"]} ({dur}s)</td></tr>'
-            )
+            rows.append(render_row(j))
         jobs_html = (
             '<section class="jobs"><h2 class="display">Jobs</h2>'
             '<table>' + "".join(rows) + "</table></section>"
@@ -203,7 +314,12 @@ def render_homepage(port: int = 8765) -> str:
   .jobs .running td:first-child{{color:var(--gold)}}
   .jobs .ok td:first-child{{color:#3a7a47}}
   .jobs .err td:first-child{{color:var(--accent)}}
+  .jobs .orphan td:first-child{{color:var(--ink-faint)}}
   .jobs code{{background:var(--paper-2);padding:1px 6px;border-radius:3px}}
+  .jobs .job-tail{{margin-top:0.4rem}}
+  .jobs .job-tail pre{{margin:0;padding:0.5rem 0.7rem;background:var(--paper-3);border-left:2px solid var(--rule);font-size:0.7rem;color:var(--ink-soft);white-space:pre-wrap;word-wrap:break-word;max-height:6rem;overflow:auto;border-radius:2px}}
+  .jobs .job-log-link{{color:var(--accent);text-decoration:none;border-bottom:1px dotted var(--accent)}}
+  .jobs .job-log-link:hover{{color:var(--ink)}}
 
   /* SONG GRID */
   .lib-head{{display:flex;align-items:baseline;justify-content:space-between;margin:3rem 0 1.2rem;border-top:1px solid var(--rule);padding-top:1rem}}
@@ -542,6 +658,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # quieter than default
         sys.stderr.write(f"  {self.address_string()} - {fmt % args}\n")
 
+    def handle_one_request(self):
+        # client disconnects mid-response (browser navigated away, HMR reload, devtools panel closed)
+        # surface as broken-pipe / connection-reset; harmless but spams the traceback log otherwise
+        try:
+            super().handle_one_request()
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
     def do_GET(self):
         if self.path == "/" or self.path.startswith("/?"):
             html = render_homepage(port=self.server.server_port)
@@ -558,6 +682,47 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps(list(JOBS.values())).encode())
+            return
+        # plain-text log tail for a single job — used by the /jobs/<jid> viewer
+        # and curl-able directly. ?n=N caps the line count (default 200).
+        m = re.match(r"^/api/jobs/([0-9a-f]{6,16})/log", self.path)
+        if m:
+            jid = m.group(1)
+            job = JOBS.get(jid)
+            if not job:
+                self.send_error(404, "no such job")
+                return
+            n = 200
+            if "?" in self.path:
+                qs = parse_qs(self.path.split("?", 1)[1])
+                try:
+                    n = max(1, min(5000, int(qs.get("n", ["200"])[0])))
+                except ValueError:
+                    pass
+            body = _tail(Path(job["log"]), n).encode("utf-8", errors="replace")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        # tiny HTML log viewer that auto-refreshes while the job is still running
+        m = re.match(r"^/jobs/([0-9a-f]{6,16})$", self.path)
+        if m:
+            jid = m.group(1)
+            job = JOBS.get(jid)
+            if not job:
+                self.send_error(404, "no such job")
+                return
+            html = render_job_log(job)
+            data = html.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
             return
         if self.path.startswith("/api/mtime"):
             # poor-man HMR: report mtimes of files the report depends on so the
@@ -642,25 +807,46 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         log_path = JOBS_DIR / f"{jid}.log"
         # store a short label for the jobs table — file basename for local re-analyses
         label = src if is_url else Path(src).name
-        job = {"id": jid, "url": label, "status": "running", "log": str(log_path), "started": time.time()}
+        job = {
+            "id": jid, "url": label, "src": src, "is_url": is_url,
+            "status": "running", "log": str(log_path),
+            "started": time.time(), "pid": None, "rc": None,
+        }
         JOBS[jid] = job
+        _persist_jobs()
+        print(f"  [job {jid}] start  · {label}  · log → {log_path.relative_to(ROOT)}")
 
         def run():
             try:
                 with log_path.open("wb") as lf:
+                    # echo command + start time at the top of the log so it's self-describing
+                    header = (
+                        f"# job {jid}\n# started {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+                        f"# cmd: ./analyze.sh {src} --chop-mode highlights\n\n"
+                    )
+                    lf.write(header.encode())
+                    lf.flush()
                     # `highlights` runs grid+oneshots+loops+curation so the report has
                     # scored loops and a curated "highlights" tab — without it the samples
                     # browser shows unscored oneshots only and looks empty per stem
-                    rc = subprocess.call(
+                    proc = subprocess.Popen(
                         ["./analyze.sh", src, "--chop-mode", "highlights"],
                         cwd=str(ROOT),
                         stdout=lf, stderr=subprocess.STDOUT,
                     )
+                    job["pid"] = proc.pid
+                    _persist_jobs()
+                    rc = proc.wait()
+                job["rc"] = rc
                 job["status"] = "done" if rc == 0 else "error"
             except Exception as e:
                 job["status"] = "error"
                 job["error"] = str(e)
+                print(f"  [job {jid}] crashed · {e}", file=sys.stderr)
             job["ended"] = time.time()
+            elapsed = int(job["ended"] - job["started"])
+            print(f"  [job {jid}] {job['status']:7s} · {label}  · {elapsed}s  · rc={job.get('rc')}")
+            _persist_jobs()
 
         threading.Thread(target=run, daemon=True).start()
         self.send_response(303)
@@ -675,9 +861,10 @@ class ThreadedServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 def main():
     port = int(os.environ.get("PORT", "8765"))
+    _load_jobs()
     server = ThreadedServer(("127.0.0.1", port), Handler)
     print(f"→ Analisi server on http://localhost:{port}")
-    print(f"→ {len(list_songs())} songs in library  ·  ctrl+c to stop")
+    print(f"→ {len(list_songs())} songs in library  ·  {len(JOBS)} job(s) on file  ·  ctrl+c to stop")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
