@@ -36,7 +36,7 @@ _HMR_SCRIPT = """<script>
         location.reload();
       }
     } catch (e) {}
-  }, 1000);
+  }, 2500);
 })();
 </script>"""
 
@@ -500,6 +500,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/" or self.path.startswith("/?"):
             html = render_homepage(port=self.server.server_port)
+            # inject HMR poll on the homepage too — used to be only on report.html
+            html = html.replace("</body>", _HMR_SCRIPT + "</body>", 1)
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
