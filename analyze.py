@@ -2471,7 +2471,8 @@ function selectSample(file) {{
   npSave.classList.toggle('saved', SB.saved.has(file));
   npDl.href = s.url;
   npDl.download = s.file.split('/').pop();
-  // build wavesurfer fresh per sample (small audio, fast)
+  // choke-group: stop previous sample before swapping in the new one
+  if (npAudio) {{ try {{ npAudio.pause(); npAudio.src = ''; }} catch (e) {{}} }}
   if (npWs) npWs.destroy();
   npAudio = new Audio();
   npAudio.preload = 'none';
