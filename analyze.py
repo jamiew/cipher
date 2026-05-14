@@ -539,6 +539,7 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
         "stem_colors": {k.replace(".wav", ""): v for k, v in stem_colors.items()},
         "section_palette": section_palette,
         "samples": sample_data,
+        "n_highlights": n_highlights_count,
         "slug": slugify(src.name),
     }
     ws_data_json = json.dumps(ws_data, separators=(",", ":"))
@@ -2205,7 +2206,8 @@ function effectiveModes(s) {{
 // state
 const COMPACT_LIMIT = 24;  // top-N samples shown in the report preview before "view full browser"
 const SB = {{
-  mode: 'highlight',         // preview defaults to curated picks
+  // prefer curated highlights when they exist; otherwise show everything (still sorted by score)
+  mode: (data.n_highlights || 0) > 0 ? 'highlight' : 'all',
   stem: 'all',
   sort: 'score',             // surface the best ones first in the preview
   savedOnly: false,
