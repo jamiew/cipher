@@ -2630,6 +2630,7 @@ if (samples.length > 0) {{
       k.setAttribute('height', H);
       k.setAttribute('class', 'key-white');
       k.dataset.note = n;
+      k.dataset.oct = o;
       svg.appendChild(k);
       const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       t.setAttribute('x', xCursor + W/2);
@@ -2655,16 +2656,35 @@ if (samples.length > 0) {{
       k.setAttribute('height', BH);
       k.setAttribute('class', 'key-black');
       k.dataset.note = n;
+      k.dataset.oct = o;
       svg.appendChild(k);
     }}
   }}
   svg.setAttribute('width', octaves * 7 * W);
   svg.setAttribute('viewBox', `0 0 ${{octaves * 7 * W}} ${{H}}`);
 
+  // simple voicing: light each chord tone exactly once, ascending from the root.
+  // chord notes arrive in root-position order (root, 3rd, 5th, ...); bump octave
+  // whenever the next note's pitch class would otherwise sit below the previous.
+  const PC = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  function simpleVoicing(notes) {{
+    const out = [];
+    let lastSemi = -1, oct = 0;
+    for (const n of notes) {{
+      let semi = PC.indexOf(n) + oct * 12;
+      if (semi <= lastSemi) {{ oct++; semi += 12; }}
+      if (oct >= octaves) break;
+      out.push({{note: n, oct}});
+      lastSemi = semi;
+    }}
+    return out;
+  }}
+
   function highlight(notes, chord_text) {{
     svg.querySelectorAll('rect').forEach(r => r.classList.remove('lit'));
-    notes.forEach(n => {{
-      svg.querySelectorAll('rect[data-note="' + n + '"]').forEach(r => r.classList.add('lit'));
+    simpleVoicing(notes).forEach(({{note, oct}}) => {{
+      const r = svg.querySelector('rect[data-note="' + note + '"][data-oct="' + oct + '"]');
+      if (r) r.classList.add('lit');
     }});
     if (chName) chName.textContent = chord_text.replace(/#/g, '♯');
     if (chNotes) chNotes.textContent = '· notes: ' + notes.map(n => n.replace('#', '♯')).join(', ');

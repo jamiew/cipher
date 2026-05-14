@@ -167,6 +167,8 @@ Per-bar feature extraction dominates → roughly linear in `(stems × bars)`, i.
 - **No bar-length cross-mode dedup**: a 4-bar grid chop and 4-bar loop pick at the same start time produce identical audio (different filenames). Currently the loop one is preserved in highlights so this is mostly fine, but the `samples/<stem>/grid/4bar/` and `samples/<stem>/loops/` directories will contain duplicates by content.
 - **Vocal phrases heuristic is dumb**: `dur × strength` filter catches long melismas but doesn't reward melodic motion. A better version would use librosa's pyin output (already computed for bass) to count pitch changes within each vocal oneshot.
 - **Silent stems just skip** (piano on Bob Dylan: 0 chops). The RMS gate is working — no false positives — but we could surface this in the highlights pass with a "no audible content" note.
+- **Voicings panel is "simple voicing" only** — one note per pitch class, root-position close voicing, no inversions or doublings. A future toggle could offer "full voicing" (e.g. shell voicings, drop-2, or a guess at the recording's actual voicing inferred from the piano stem's note onsets).
+
 - **Highlights drum_loops_by_section** uses naive time-equal bins (6 of them). Real song structure detection (intro/verse/chorus) exists in `_detect_song_sections` in `analyze.py` but isn't wired through; doing that would give "best drum loop in the chorus" semantics rather than "best in time-third-3."
 
 ## Verification
