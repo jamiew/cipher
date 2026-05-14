@@ -7,8 +7,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import argparse
+
 import imageio_ffmpeg
 import librosa
+
+from chop import chop_stems
 import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
@@ -335,53 +339,7 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     sections = _detect_song_sections(y, sr, n_sections=8)
     beat_dur = 60.0 / summary["bpm"] if summary["bpm"] > 0 else 0.5
 
-    # 1. waveform (big), with beats + section bands
-    # peak-normalize for visual consistency between loud + quiet songs
-    y_vis = y / max(np.max(np.abs(y)), 1e-6)
-    fig, ax = plt.subplots(figsize=(18, 4.5), dpi=110)
-    times = np.linspace(0, duration, num=len(y_vis))
-    step = max(1, len(y_vis) // 6000)
-    ax.fill_between(times[::step], y_vis[::step], -y_vis[::step], color="#5b8def", linewidth=0)
-    for i, s in enumerate(sections):
-        ax.axvspan(s["start"], s["end"], color=section_colors[i % len(section_colors)], alpha=0.35, zorder=0)
-        ax.text((s["start"] + s["end"]) / 2, 0.92, s["label"], ha="center", va="top", fontsize=11, fontweight="bold", color="#555")
-    for b in beats:
-        ax.axvline(b, color="#222", alpha=0.06, linewidth=0.4)
-    ax.set_xlim(0, duration)
-    ax.set_ylim(-1, 1)
-    ax.set_yticks([])
-    _apply_mss(ax)
-    ax.set_title("waveform · sections (A,B,C…) · beats")
-    fig.tight_layout()
-    fig.savefig(plots / "waveform.png", bbox_inches="tight", transparent=True)
-    plt.close(fig)
-
-    # 1b. per-stem mini waveforms (small, stacked)
-    stems_dir = Path(summary["stems_dir"])
-    stem_order = ["vocals.wav", "drums.wav", "bass.wav", "guitar.wav", "piano.wav", "other.wav"]
-    available = [s for s in stem_order if (stems_dir / s).exists()]
-    if available:
-        fig, axes = plt.subplots(len(available), 1, figsize=(18, 1.0 * len(available)), dpi=110, sharex=True)
-        if len(available) == 1:
-            axes = [axes]
-        for ax_s, name in zip(axes, available):
-            ys, srs = librosa.load(str(stems_dir / name), sr=11025, mono=True)
-            ys = ys / max(np.max(np.abs(ys)), 1e-6)
-            ts = np.linspace(0, len(ys) / srs, num=len(ys))
-            step = max(1, len(ys) // 4000)
-            ax_s.fill_between(ts[::step], ys[::step], -ys[::step], color=stem_colors.get(name, "#5b8def"), linewidth=0)
-            ax_s.set_xlim(0, duration)
-            ax_s.set_ylim(-1, 1)
-            ax_s.set_yticks([])
-            ax_s.set_ylabel(name.replace(".wav", ""), rotation=0, ha="right", va="center", fontsize=10, color="#444")
-            ax_s.grid(False)
-            for sp in ax_s.spines.values():
-                sp.set_visible(False)
-        _apply_mss(axes[-1])
-        axes[0].set_title("per-stem waveforms")
-        fig.tight_layout()
-        fig.savefig(plots / "stems_waveforms.png", bbox_inches="tight", transparent=True)
-        plt.close(fig)
+    # (waveform.png and stems_waveforms.png are now rendered interactively by wavesurfer.js in-browser)
 
     # 2. chord strip
     merged = _merge_short_chords(chords, min_dur=0.4)
@@ -474,6 +432,11 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
     midi_links = "".join(f'<li><a href="midi/{m.name}">{m.name}</a></li>' for m in midi_files)
     stem_files = sorted(Path(summary["stems_dir"]).glob("*.wav"))
     stems_rel = os.path.relpath(summary["stems_dir"], start=out)
+    stem_link_lis = "".join(
+        f'        <li><a href="{stems_rel}/{s.name}">{s.stem}.wav</a> — {s.stem}</li>\n'
+        for s in stem_files
+    )
+    lyric_link_li = '        <li><a href="lyrics.json">lyrics.json</a> — transcript</li>\n' if (out / "lyrics.json").exists() else ""
     stem_descriptions = {
         "vocals.wav": "isolated vocals",
         "drums.wav": "drum kit only",
@@ -959,11 +922,6 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
   <p class="dek">A close-reading of one song — stems separated, key estimated, beats counted, chords inferred, notes transcribed.</p>
 </header>
 
-<div class="player-wrap">
-  <div class="player-label">▸ source audio</div>
-  <audio controls src="../../{src.name}"></audio>
-</div>
-
 <div class="stats">
   <div class="stat"><div class="label">key</div><div class="val">{_sharp(key)}</div><div class="sub">confidence {conf:.2f}</div></div>
   <div class="stat"><div class="label">tempo</div><div class="val">{bpm:.0f}<span style="font-size:0.6em; color:var(--ink-faint); margin-left:0.2em;">bpm</span></div><div class="sub">{summary['n_beats']} beats{half_tempo_note}</div></div>
@@ -987,8 +945,6 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
       <div class="ws-meta"><span id="time-main">0:00</span><span class="ws-divider">/</span><span id="dur-main">—</span></div>
     </div>
   </div>
-  <p class="dek-sub">Per-stem envelopes stacked for comparison:</p>
-  <div class="plot"><img src="plots/stems_waveforms.png"></div>
 </section>
 
 <section class="block">
@@ -1009,14 +965,22 @@ def render_report(out: Path, src: Path, y: np.ndarray, sr: int, summary: dict, c
   </header>
   <div class="two-col">
     <div class="card">
-      <h3>Raw analysis files</h3>
+      <h3>Source &amp; stems</h3>
       <ul>
-        <li><a href="analysis.json">analysis.json</a> — summary</li>
-        <li><a href="chords.json">chords.json</a> — full chord segment list</li>
-        <li><a href="beats.txt">beats.txt</a> — beat times</li>
-      </ul>
+        <li><a href="../../{src.name}">{src.name}</a> — original</li>
+{stem_link_lis}      </ul>
     </div>
     <div class="card">
+      <h3>Analysis files</h3>
+      <ul>
+        <li><a href="analysis.json">analysis.json</a> — summary</li>
+        <li><a href="chords.json">chords.json</a> — chord segments</li>
+        <li><a href="beats.txt">beats.txt</a> — beat times</li>
+{lyric_link_li}      </ul>
+    </div>
+  </div>
+  <div class="two-col" style="margin-top:1.4rem;">
+    <div class="card" style="grid-column: 1 / -1;">
       <h3>MIDI transcriptions</h3>
       <ul>{midi_links}</ul>
       <p class="dek-sub">bass.mid is monophonic pitch from the isolated bass stem (librosa pyin). basic_pitch.mid is Spotify's polyphonic transcription of the full mix.</p>
@@ -1092,8 +1056,15 @@ import RegionsPlugin from 'https://unpkg.com/wavesurfer.js@7/dist/plugins/region
 const data = JSON.parse(document.getElementById('ws-data').textContent);
 const fmt = t => Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0');
 
+// Lazy-load pattern: peaks + duration render the waveform instantly;
+// audio is wrapped in <audio preload="none"> so it only fetches when play is hit.
 function makePlayer(opts) {{
-  const ws = WaveSurfer.create(opts.cfg);
+  // pre-build our own <audio> so we control prefetch behavior
+  const audio = new Audio();
+  audio.preload = 'none';
+  audio.src = opts.url;
+  const cfg = Object.assign({{}}, opts.cfg, {{ media: audio }});
+  const ws = WaveSurfer.create(cfg);
   const btn = document.querySelector('button[data-target="' + opts.target + '"]');
   const timeEl = document.getElementById('time-' + opts.target);
   const durEl = document.getElementById('dur-' + opts.target);
@@ -1103,14 +1074,11 @@ function makePlayer(opts) {{
     btn.querySelector('.play-icon').style.display = p ? 'none' : '';
     btn.querySelector('.pause-icon').style.display = p ? '' : 'none';
   }}
+  if (durEl) durEl.textContent = fmt(opts.cfg.duration);
   ws.on('play', () => setPlaying(true));
   ws.on('pause', () => setPlaying(false));
   ws.on('finish', () => setPlaying(false));
   ws.on('timeupdate', t => {{ if (timeEl) timeEl.textContent = fmt(t); }});
-  ws.on('ready', () => {{
-    if (durEl) durEl.textContent = fmt(ws.getDuration());
-    if (timeEl && !timeEl.textContent.includes(':')) timeEl.textContent = '0:00';
-  }});
   if (btn) btn.addEventListener('click', () => {{
     if (ws.isPlaying()) ws.pause();
     else {{ opts.onPlay && opts.onPlay(); ws.play(); }}
@@ -1122,9 +1090,9 @@ function makePlayer(opts) {{
 const mainRegions = RegionsPlugin.create();
 const mainWs = makePlayer({{
   target: 'main',
+  url: data.main.url,
   cfg: {{
     container: '#ws-main',
-    url: data.main.url,
     peaks: [data.main.peaks],
     duration: data.main.duration,
     waveColor: '#a09c92',
@@ -1141,14 +1109,13 @@ const mainWs = makePlayer({{
   onPlay: () => stemPlayers.forEach(p => p.pause()),
 }});
 const SECT_COLORS = ['rgba(253,226,226,0.35)','rgba(226,240,253,0.35)','rgba(226,253,233,0.35)','rgba(253,245,226,0.35)','rgba(240,226,253,0.35)','rgba(226,253,245,0.35)','rgba(253,237,226,0.35)','rgba(237,253,226,0.35)'];
-mainWs.on('decode', () => {{
-  data.sections.forEach((s, i) => {{
-    mainRegions.addRegion({{
-      start: s.start, end: s.end,
-      color: SECT_COLORS[i % SECT_COLORS.length],
-      content: s.label,
-      drag: false, resize: false,
-    }});
+// regions need the waveform to exist first; addRegion right after create works for peaks-only init
+data.sections.forEach((s, i) => {{
+  mainRegions.addRegion({{
+    start: s.start, end: s.end,
+    color: SECT_COLORS[i % SECT_COLORS.length],
+    content: s.label,
+    drag: false, resize: false,
   }});
 }});
 
@@ -1157,9 +1124,9 @@ const stemPlayers = [];
 data.stems.forEach(s => {{
   const ws = makePlayer({{
     target: 'stem-' + s.name,
+    url: s.url,
     cfg: {{
       container: '#ws-stem-' + s.name,
-      url: s.url,
       peaks: [s.peaks],
       duration: s.duration,
       waveColor: s.color + '60',
@@ -1268,7 +1235,7 @@ def download_youtube(url: str, target_dir: Path) -> Path:
     return Path(path_line).resolve()
 
 
-def main(input_path: str):
+def main(input_path: str, chop_mode: str = "all"):
     # if it's a URL, download first
     if input_path.startswith(("http://", "https://")):
         print(f"→ downloading: {input_path}")
@@ -1354,6 +1321,17 @@ def main(input_path: str):
     }
     (out / "analysis.json").write_text(json.dumps(summary, indent=2))
 
+    # auto-chop samples from stems
+    if chop_mode != "none":
+        print(f"\n[+] chopping samples from stems (mode={chop_mode})…")
+        all_modes = {"grid", "oneshots", "loops", "highlights"}
+        modes = all_modes if chop_mode in ("all", "highlights") else {chop_mode}
+        try:
+            idx = chop_stems(stem_dir, out / "samples", tempo_info["beats"], modes)
+            print(f"  index: {idx}")
+        except Exception as e:
+            print(f"  [warn] chop_stems failed: {e}")
+
     print("\n[+] rendering HTML report…")
     render_report(out, src, y, sr, summary, chords, tempo_info["beats"], lyrics)
 
@@ -1382,6 +1360,8 @@ def main(input_path: str):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: uv run python analyze.py <audio file | youtube URL>")
-    main(sys.argv[1])
+    ap = argparse.ArgumentParser()
+    ap.add_argument("input", help="audio file or youtube URL")
+    ap.add_argument("--chop-mode", default="all", choices=["all", "grid", "oneshots", "loops", "highlights", "none"])
+    args = ap.parse_args()
+    main(args.input, args.chop_mode)
