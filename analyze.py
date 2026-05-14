@@ -1731,6 +1731,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         <option value="dur-desc">duration ↓</option>
         <option value="score">score</option>
         <option value="stem">stem</option>
+        <option value="random">random</option>
       </select></label>
       <button id="sb-saved-only" class="sb-toggle" data-active="false" title="show saved only (B)">★ saved only</button>
     </div>
@@ -2288,11 +2289,15 @@ function effectiveModes(s) {{
 
 // state
 const COMPACT_LIMIT = 24;  // top-N samples shown in the report preview before "view full browser"
+// stable per-session random key so 'random' sort doesn't reshuffle on every render
+samples.forEach(s => {{ s._rand = Math.random(); }});
+const HAS_SCORES = samples.some(s => s.score \!= null && s.score \!== 0);
 const SB = {{
-  // prefer curated highlights when they exist; otherwise show everything (still sorted by score)
+  // prefer curated highlights when they exist; otherwise show everything
   mode: (data.n_highlights || 0) > 0 ? 'highlight' : 'all',
   stem: 'all',
-  sort: 'score',             // surface the best ones first in the preview
+  // score sort is meaningless when nothing's scored — fall back to random so the preview isn't all one stem
+  sort: HAS_SCORES ? 'score' : 'random',
   savedOnly: false,
   view: 'grid',
   zoom: 120,
@@ -2323,6 +2328,7 @@ function applyFilters() {{
     case 'dur-desc': SB.filtered.sort((a, b) => b.dur - a.dur); break;
     case 'score': SB.filtered.sort((a, b) => (b.score || 0) - (a.score || 0)); break;
     case 'stem': SB.filtered.sort((a, b) => a.stem.localeCompare(b.stem) || a.start - b.start); break;
+    case 'random': SB.filtered.sort((a, b) => a._rand - b._rand); break;
   }}
 }}
 
