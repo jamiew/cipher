@@ -1773,7 +1773,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
       <dt><kbd>S</kbd></dt><dd>save sample</dd>
       <dt><kbd>B</kbd></dt><dd>filter saved</dd>
       <dt><kbd>Space</kbd></dt><dd>play / pause</dd>
-      <dt><kbd>← → ↑ ↓</kbd></dt><dd>navigate</dd>
+      <dt><kbd>← →</kbd></dt><dd>prev / next</dd>
+      <dt><kbd>↑ ↓</kbd></dt><dd>row up / down</dd>
       <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>grid / list / gallery</dd>
       <dt><kbd>M</kbd></dt><dd>cycle mode</dd>
       <dt><kbd>T</kbd></dt><dd>cycle stem</dd>
@@ -2332,6 +2333,18 @@ function applyFilters() {{
   }}
 }}
 
+// count tiles in the first row of the current grid by comparing offsetTop;
+// used for ↑/↓ row-jumping in keyboard nav. falls back to 1 (list view).
+function gridColumns() {{
+  if (SB.view === 'list') return 1;
+  const tiles = container.querySelectorAll('.sb-tile');
+  if (tiles.length < 2) return 1;
+  const top0 = tiles[0].offsetTop;
+  let n = 0;
+  for (const t of tiles) {{ if (t.offsetTop === top0) n++; else break; }}
+  return Math.max(1, n);
+}}
+
 function fmtSec(t) {{ return Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0'); }}
 function fmtDur(d) {{
   if (d < 1) return Math.round(d * 1000) + 'ms';
@@ -2591,11 +2604,14 @@ document.addEventListener('keydown', e => {{
     render(); e.preventDefault(); return;
   }}
   if (key === ' ') {{ togglePlayNp(); e.preventDefault(); return; }}
-  // navigation
+  // navigation — in grid view, ↑/↓ jump by a row's worth of tiles; in list/gallery they're ±1
   const idx = SB.filtered.findIndex(s => s.file === SB.selected);
   let next = idx;
-  if (key === 'arrowright' || key === 'arrowdown') next = Math.min(SB.filtered.length - 1, idx + 1);
-  else if (key === 'arrowleft' || key === 'arrowup') next = Math.max(0, idx - 1);
+  const step = (key === 'arrowup' || key === 'arrowdown') ? gridColumns() : 1;
+  if (key === 'arrowright') next = Math.min(SB.filtered.length - 1, idx + 1);
+  else if (key === 'arrowleft') next = Math.max(0, idx - 1);
+  else if (key === 'arrowdown') next = Math.min(SB.filtered.length - 1, idx + step);
+  else if (key === 'arrowup') next = Math.max(0, idx - step);
   else if (key === 'home') next = 0;
   else if (key === 'end') next = SB.filtered.length - 1;
   else return;
