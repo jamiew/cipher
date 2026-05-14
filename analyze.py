@@ -1823,10 +1823,6 @@ function makePlayer(opts) {{
     if (ws.isPlaying()) ws.pause();
     else {{ opts.onPlay && opts.onPlay(); ws.play(); }}
   }});
-  // clicking on the waveform to seek should also start playback if currently paused
-  ws.on('interaction', () => {{
-    if (!ws.isPlaying()) {{ opts.onPlay && opts.onPlay(); ws.play(); }}
-  }});
   return ws;
 }}
 
@@ -2338,9 +2334,6 @@ function selectSample(file) {{
   npWs.on('play', () => setNpPlaying(true));
   npWs.on('pause', () => setNpPlaying(false));
   npWs.on('finish', () => setNpPlaying(false));
-  npWs.on('interaction', () => {{
-    if (!npWs.isPlaying()) {{ mainWs.pause(); stemPlayers.forEach(p => p.pause()); npWs.play(); }}
-  }});
   npCurrent = file;
 }}
 
