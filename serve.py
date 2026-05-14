@@ -20,6 +20,26 @@ JOBS_DIR = ROOT / ".jobs"
 JOBS_DIR.mkdir(exist_ok=True)
 JOBS: dict[str, dict] = {}
 
+# poor-man HMR: injected into report.html responses. polls analyze.py's mtime
+# and reloads when it changes so template edits show up without a manual refresh.
+_HMR_SCRIPT = """<script>
+(function() {
+  let last = null;
+  setInterval(async () => {
+    try {
+      const r = await fetch('/api/mtime', { cache: 'no-store' });
+      if (!r.ok) return;
+      const { mtime } = await r.json();
+      if (last === null) { last = mtime; return; }
+      if (mtime !== last) {
+        console.log('[hmr] analyze.py changed, reloading');
+        location.reload();
+      }
+    } catch (e) {}
+  }, 1000);
+})();
+</script>"""
+
 
 def _load_song(slug_dir: Path) -> dict | None:
     aj = slug_dir / "analysis.json"
@@ -250,7 +270,65 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps(list(JOBS.values())).encode())
             return
+        if self.path.startswith("/api/mtime"):
+            # poor-man HMR: report mtimes of files the report depends on so the
+            # browser can reload when analyze.py changes
+            paths = [ROOT / "analyze.py"]
+            mt = max((p.stat().st_mtime for p in paths if p.exists()), default=0)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps({"mtime": mt}).encode())
+            return
+        # report.html: regenerate if stale, then inject the HMR poll script
+        if self.path.startswith("/analysis/") and self.path.endswith("/report.html"):
+            self._maybe_regenerate_report()
+            if self._serve_report_with_hmr():
+                return
         super().do_GET()
+
+    def _serve_report_with_hmr(self) -> bool:
+        rel = self.path.lstrip("/").split("?", 1)[0]
+        report_path = ROOT / rel
+        if not report_path.exists():
+            return False
+        try:
+            html = report_path.read_text()
+        except Exception:
+            return False
+        html = html.replace("</body>", _HMR_SCRIPT + "</body>", 1)
+        data = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+        return True
+
+    def _maybe_regenerate_report(self):
+        try:
+            rel = self.path.lstrip("/").split("?", 1)[0]
+            report_path = ROOT / rel
+            if not report_path.exists():
+                return
+            src_mt = (ROOT / "analyze.py").stat().st_mtime
+            rep_mt = report_path.stat().st_mtime
+            if src_mt <= rep_mt:
+                return
+            slug = report_path.parent.name
+            # lazy import: avoids loading librosa/torch at server start
+            import importlib, analyze
+            importlib.reload(analyze)
+            if hasattr(analyze, "render_report_from_cache"):
+                html = analyze.render_report_from_cache(report_path.parent)
+                if html:
+                    report_path.write_text(html)
+                    os.utime(report_path, None)
+                    print(f"  [hmr] regenerated {rel}")
+        except Exception as e:
+            print(f"  [hmr] regenerate failed: {e}")
 
     def do_POST(self):
         if self.path != "/analyze":

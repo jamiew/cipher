@@ -2589,6 +2589,36 @@ if (samples.length > 0) {{
     (out / "report.html").write_text(html)
 
 
+def render_report_from_cache(out: Path) -> str | None:
+    """Poor-man HMR: re-render report.html using cached intermediates on disk
+    (analysis.json, chords.json, beats.txt, lyrics.json, original audio file).
+    Returns the new HTML string, or None if the cache isn't populated yet."""
+    summary_path = out / "analysis.json"
+    if not summary_path.exists():
+        return None
+    summary = json.loads(summary_path.read_text())
+    src = Path(summary["input"])
+    if not src.exists():
+        candidate = Path(__file__).parent / src.name
+        if candidate.exists():
+            src = candidate
+        else:
+            return None
+    y, sr = librosa.load(str(src), sr=SR, mono=True)
+    chords_path = out / "chords.json"
+    chords = json.loads(chords_path.read_text()) if chords_path.exists() else []
+    beats_path = out / "beats.txt"
+    beats = [float(x) for x in beats_path.read_text().split()] if beats_path.exists() else []
+    lyrics = None
+    lyrics_path = out / "lyrics.json"
+    if lyrics_path.exists():
+        lyrics_data = json.loads(lyrics_path.read_text())
+        lyrics = lyrics_data if isinstance(lyrics_data, list) else lyrics_data.get("segments")
+    cover = next((out / c for c in ("cover.jpg", "cover.svg") if (out / c).exists()), None)
+    render_report(out, src, y, sr, summary, chords, beats, lyrics, cover)
+    return (out / "report.html").read_text()
+
+
 def download_youtube(url: str, target_dir: Path) -> Path:
     """Download audio from a YouTube (or other yt-dlp-supported) URL into target_dir. Returns the resulting file path."""
     target_dir.mkdir(parents=True, exist_ok=True)
