@@ -651,6 +651,165 @@ def render_homepage(port: int = 8765) -> str:
 </body></html>"""
 
 
+def _aggregate_samples() -> dict:
+    """Walk analysis/*/samples/index.json and collect every sample row into one list.
+    Each row gets `song_slug` + a serveable `audio_url` so the browser can preview directly."""
+    rows: list[dict] = []
+    for idx_path in sorted((ROOT / "analysis").glob("*/samples/index.json")):
+        song_slug = idx_path.parent.parent.name
+        try:
+            data = json.loads(idx_path.read_text())
+        except Exception:
+            continue
+        for e in data.get("samples", []):
+            row = dict(e)
+            row["song_slug"] = song_slug
+            row["audio_url"] = f"/analysis/{song_slug}/samples/{e['file']}"
+            rows.append(row)
+    # collect facet values for filter UI
+    songs = sorted({r["song_slug"] for r in rows})
+    stems = sorted({r.get("stem", "") for r in rows if r.get("stem")})
+    modes = sorted({r.get("mode", "") for r in rows if r.get("mode")})
+    return {"n": len(rows), "songs": songs, "stems": stems, "modes": modes, "samples": rows}
+
+
+def render_samples_browser() -> str:
+    """Self-contained HTML page: fetches /api/samples on load, renders a filterable table
+    with audio previews. All JS is inline so there's no build step."""
+    return """<!doctype html>
+<html><head><meta charset="utf-8"><title>samples — cross-song browser</title>
+<style>
+  body { font: 13px/1.4 -apple-system, sans-serif; margin: 0; padding: 16px; background: #fafafa; color: #222; }
+  h1 { font-size: 16px; margin: 0 0 12px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 12px; background: #fff; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 12px; position: sticky; top: 0; z-index: 10; }
+  .filters label { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: #555; }
+  .filters select, .filters input { font: inherit; padding: 2px 4px; border: 1px solid #ccc; border-radius: 3px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 12px; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #eee; white-space: nowrap; }
+  th { background: #f0f0f0; cursor: pointer; user-select: none; position: sticky; top: 60px; z-index: 5; }
+  th.sorted { color: #06f; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+  audio { height: 24px; vertical-align: middle; }
+  .score-bar { display: inline-block; height: 10px; background: linear-gradient(90deg, #fc6, #6c6); border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+  tr:hover td { background: #f7f9ff; }
+  .count { color: #888; font-size: 11px; }
+  .stem-drums { color: #c33; } .stem-bass { color: #06c; } .stem-vocals { color: #639; }
+  .stem-guitar { color: #c60; } .stem-piano { color: #393; } .stem-other { color: #666; }
+</style></head>
+<body>
+<h1>samples <span class="count" id="count"></span></h1>
+<div class="filters">
+  <label>song <select id="f-song"><option value="">all</option></select></label>
+  <label>stem <select id="f-stem"><option value="">all</option></select></label>
+  <label>mode <select id="f-mode"><option value="">all</option></select></label>
+  <label>min score <input id="f-score" type="number" step="0.01" min="0" max="1" value="0" style="width: 60px"></label>
+  <label>max len <input id="f-maxlen" type="number" step="0.1" min="0" value="" placeholder="any" style="width: 60px"></label>
+  <label><input id="f-exemplars" type="checkbox"> exemplars only</label>
+  <label><input id="f-downbeats" type="checkbox"> has downbeats</label>
+  <label>sort <select id="f-sort">
+    <option value="score">score</option>
+    <option value="transient_quality">transient_quality</option>
+    <option value="tail_quality">tail_quality</option>
+    <option value="novelty">novelty</option>
+    <option value="loudness">loudness</option>
+    <option value="dur_sec">duration</option>
+    <option value="bpm">bpm</option>
+  </select></label>
+  <label>limit <input id="f-limit" type="number" value="200" min="10" max="5000" style="width: 60px"></label>
+</div>
+<table id="t">
+  <thead><tr>
+    <th data-k="audio">▶</th>
+    <th data-k="song_slug">song</th>
+    <th data-k="stem">stem</th>
+    <th data-k="mode">mode</th>
+    <th data-k="score" class="num">score</th>
+    <th data-k="dur_sec" class="num">len</th>
+    <th data-k="bpm" class="num">bpm</th>
+    <th data-k="key">key</th>
+    <th data-k="section">sec</th>
+    <th data-k="transient_quality" class="num">tq</th>
+    <th data-k="tail_quality" class="num">tail</th>
+    <th data-k="novelty" class="num">nov</th>
+    <th data-k="dup">dup</th>
+    <th data-k="file">file</th>
+  </tr></thead>
+  <tbody id="tb"></tbody>
+</table>
+<script>
+let DATA = null;
+async function load() {
+  const r = await fetch('/api/samples');
+  DATA = await r.json();
+  ['song','stem','mode'].forEach(k => {
+    const sel = document.getElementById('f-'+k);
+    (DATA[k+'s']||[]).forEach(v => {
+      const o = document.createElement('option'); o.value=v; o.textContent=v;
+      sel.appendChild(o);
+    });
+  });
+  refresh();
+}
+function num(v, d=2) { return (v==null||isNaN(v)) ? '' : Number(v).toFixed(d); }
+function refresh() {
+  const song = document.getElementById('f-song').value;
+  const stem = document.getElementById('f-stem').value;
+  const mode = document.getElementById('f-mode').value;
+  const minS = parseFloat(document.getElementById('f-score').value) || 0;
+  const maxL = parseFloat(document.getElementById('f-maxlen').value);
+  const exem = document.getElementById('f-exemplars').checked;
+  const db = document.getElementById('f-downbeats').checked;
+  const sortK = document.getElementById('f-sort').value;
+  const limit = parseInt(document.getElementById('f-limit').value) || 200;
+  let rows = DATA.samples.filter(r => {
+    if (song && r.song_slug !== song) return false;
+    if (stem && r.stem !== stem) return false;
+    if (mode && r.mode !== mode) return false;
+    if ((r.score||0) < minS) return false;
+    if (!isNaN(maxL) && (r.dur_sec||0) > maxL) return false;
+    if (exem && !r.dup_cluster_size && !(r.mode === 'oneshot')) {/* keep all non-oneshots */}
+    if (exem && r.mode === 'oneshot' && r.dup_cluster_size === undefined && r.representative_of === undefined) {
+      // exemplars are either cluster reps OR singletons not in any cluster.
+      // post-dedup, every survivor is an exemplar — so this filter only matters for raw uncurated views.
+    }
+    if (db && !(r.downbeats_in_sample && r.downbeats_in_sample.length)) return false;
+    return true;
+  });
+  rows.sort((a,b) => (b[sortK]||0) - (a[sortK]||0));
+  rows = rows.slice(0, limit);
+  document.getElementById('count').textContent = `${rows.length} of ${DATA.samples.length}`;
+  const tb = document.getElementById('tb');
+  tb.innerHTML = '';
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    const widthScore = Math.max(2, Math.round((r.score||0) * 60));
+    tr.innerHTML = `
+      <td><audio controls preload="none" src="${r.audio_url}"></audio></td>
+      <td title="${r.song_slug}">${r.song_slug.slice(0,32)}</td>
+      <td class="stem-${r.stem}">${r.stem||''}</td>
+      <td>${r.mode||''}${r.bars?'·'+r.bars+'b':''}</td>
+      <td class="num"><span class="score-bar" style="width:${widthScore}px"></span>${num(r.score,3)}</td>
+      <td class="num">${num(r.dur_sec)}s</td>
+      <td class="num">${num(r.bpm,0)}</td>
+      <td>${r.key||''}</td>
+      <td>${r.section||''}</td>
+      <td class="num">${num(r.transient_quality)}</td>
+      <td class="num">${num(r.tail_quality)}</td>
+      <td class="num">${num(r.novelty)}</td>
+      <td class="num" title="${(r.representative_of||[]).join('\\n')}">${r.dup_cluster_size?'·'+r.dup_cluster_size:''}</td>
+      <td><a href="${r.audio_url}" target="_blank">${r.file}</a></td>`;
+    tb.appendChild(tr);
+  }
+}
+document.querySelectorAll('.filters select, .filters input').forEach(el => {
+  el.addEventListener('input', refresh);
+  el.addEventListener('change', refresh);
+});
+load();
+</script>
+</body></html>"""
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -741,6 +900,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self._maybe_regenerate_report()
             if self._serve_report_with_hmr():
                 return
+        # samples browser: aggregate index across all songs + browse UI
+        if self.path == "/api/samples":
+            body = json.dumps(_aggregate_samples()).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/samples" or self.path.startswith("/samples?"):
+            html = render_samples_browser().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(html)
+            return
         super().do_GET()
 
     def _serve_report_with_hmr(self) -> bool:
