@@ -517,7 +517,12 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     alts = ", ".join(f"{a['key']} ({a['score']:.2f})" for a in summary["key"]["alternatives"][1:4])
     midi_files = sorted((out / "midi").glob("*.mid"))
     midi_links = "".join(f'<li><a href="midi/{m.name}">{m.name}</a></li>' for m in midi_files)
-    stem_files = sorted(Path(summary["stems_dir"]).glob("*.wav"))
+    # custom stem order: rhythm section first, then leads, then catch-all
+    _stem_order = ["drums", "vocals", "bass", "guitar", "piano", "other"]
+    stem_files = sorted(
+        Path(summary["stems_dir"]).glob("*.wav"),
+        key=lambda p: (_stem_order.index(p.stem) if p.stem in _stem_order else len(_stem_order), p.stem),
+    )
     stems_rel = os.path.relpath(summary["stems_dir"], start=out)
     stem_link_lis = "".join(
         f'        <li><a href="{stems_rel}/{s.name}">{s.stem}.wav</a> — {s.stem}</li>\n'
