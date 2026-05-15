@@ -1361,6 +1361,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     align-items: baseline;
   }}
   .lyric-row:last-child {{ border-bottom: none; }}
+  .lyric-row {{ cursor: pointer; }}
   .lyric-row:hover {{ background: var(--paper-3); }}
   .lyric-row.active {{
     background: var(--gold-soft);
@@ -2288,6 +2289,15 @@ if (topbarWrap && 'ResizeObserver' in window) {{
 // Sync piano voicings + lyrics to the main song's playhead (main mix only — not stems/samples)
 const lyricsBox = document.querySelector('.lyrics-box');
 const lyricRows = lyricsBox ? Array.from(lyricsBox.querySelectorAll('.lyric-row[data-start]')) : [];
+lyricRows.forEach(row => {{
+  row.addEventListener('click', () => {{
+    const t = parseFloat(row.dataset.start);
+    if (!Number.isFinite(t)) return;
+    stemPlayers.forEach(p => p.pause());
+    mainWs.setTime(t);
+    if (!mainWs.isPlaying()) mainWs.play();
+  }});
+}});
 let lastLyricRow = null;
 function syncToMainTime(t) {{
   if (typeof window.__activateChordAtTime === 'function') window.__activateChordAtTime(t);
