@@ -1268,12 +1268,18 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   .card p.dek-sub {{ margin-top: 0.7rem; font-size: 0.92rem; }}
 
   /* CHORD PROGRESSION ---------------------------------------- */
+  /* piano widget sticks to top *while inside* the voicings section so the
+     current chord is always visible as the prog-box scrolls past below it.
+     sticky disengages naturally once you scroll past sec-voicings. */
   .piano-wrap {{
     background: var(--paper-2);
     border: 1px solid var(--rule);
     padding: 1.4rem 1.6rem;
     margin: 1.6rem 0;
     text-align: center;
+    position: sticky;
+    top: 8.6rem;
+    z-index: 5;
   }}
   .piano-label {{
     font-family: 'JetBrains Mono', monospace;
@@ -1297,6 +1303,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   .key-black.lit {{ fill: var(--accent); }}
   .key-label {{ font-family: 'JetBrains Mono', monospace; font-size: 10px; }}
 
+  /* prog-box becomes an internally-scrollable box so the page can pin the
+     piano above while chord chips auto-scroll in here as the song plays. */
   .prog-box {{
     background: var(--paper-2);
     border: 1px solid var(--rule);
@@ -1307,6 +1315,9 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     line-height: 2.6;
     color: var(--ink);
     letter-spacing: -0.005em;
+    max-height: 50vh;
+    overflow-y: auto;
+    scroll-behavior: smooth;
   }}
   .prog-box sub {{
     font-family: 'JetBrains Mono', monospace;
@@ -1329,13 +1340,18 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   .chord.active sub {{ color: var(--gold-soft); }}
 
   /* LYRICS --------------------------------------------------- */
+  /* lyrics-box sticks while inside the lyrics section so the active line
+     stays in view as you scroll past. */
   .lyrics-box {{
     background: var(--paper-2);
     border: 1px solid var(--rule);
     padding: 0.6rem 0;
-    max-height: 480px;
+    max-height: 60vh;
     overflow-y: auto;
     column-rule: 1px solid var(--rule-soft);
+    position: sticky;
+    top: 8.6rem;
+    z-index: 5;
   }}
   .lyric-row {{
     display: grid; grid-template-columns: 4rem 1fr;
@@ -2817,7 +2833,9 @@ if (samples.length > 0) {{
     c.addEventListener('click', () => activateChord(c));
   }});
 
-  // expose for main-song timeupdate sync
+  // expose for main-song timeupdate sync. also auto-scrolls the active chord
+  // chip into view inside the prog-box so the user can follow along passively.
+  const progBox = document.getElementById('prog-box');
   window.__activateChordAtTime = function(t) {{
     const chips = document.querySelectorAll('.chord[data-start]');
     let match = null;
@@ -2825,7 +2843,17 @@ if (samples.length > 0) {{
       const a = parseFloat(c.dataset.start), z = parseFloat(c.dataset.end);
       if (t >= a && t < z) {{ match = c; break; }}
     }}
-    if (match && !match.classList.contains('active')) activateChord(match);
+    if (match && !match.classList.contains('active')) {{
+      activateChord(match);
+      if (progBox) {{
+        // only scroll if the chip is outside the visible band (with a small margin)
+        const rTop = match.offsetTop - progBox.offsetTop;
+        const rBot = rTop + match.offsetHeight;
+        if (rTop < progBox.scrollTop + 20 || rBot > progBox.scrollTop + progBox.clientHeight - 20) {{
+          progBox.scrollTo({{ top: rTop - progBox.clientHeight / 2 + match.offsetHeight / 2, behavior: 'smooth' }});
+        }}
+      }}
+    }}
   }};
 }})();
 </script>
