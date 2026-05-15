@@ -695,6 +695,13 @@ def render_samples_browser() -> str:
   .count { color: #888; font-size: 11px; }
   .stem-drums { color: #c33; } .stem-bass { color: #06c; } .stem-vocals { color: #639; }
   .stem-guitar { color: #c60; } .stem-piano { color: #393; } .stem-other { color: #666; }
+  .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px solid #ccc; border-radius: 3px; background: #fff; color: #555; text-decoration: none; cursor: pointer; font-size: 12px; }
+  .icon-btn:hover { background: #eef; color: #06f; border-color: #06f; }
+  .info-pop { position: fixed; z-index: 50; max-width: 460px; max-height: 60vh; overflow: auto; background: #fff; border: 1px solid #ccc; border-radius: 6px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,0.18); font: 11px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+  .info-pop h4 { margin: 0 0 4px; font: 600 12px/1.2 -apple-system, sans-serif; color: #333; }
+  .info-pop .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
+  .info-pop .kv b { font-weight: 500; color: #666; }
+  .info-pop .kv span { color: #222; word-break: break-word; }
 </style></head>
 <body>
 <h1>samples <span class="count" id="count"></span></h1>
@@ -720,6 +727,8 @@ def render_samples_browser() -> str:
 <table id="t">
   <thead><tr>
     <th data-k="audio">▶</th>
+    <th data-k="dl" title="download">⬇</th>
+    <th data-k="info" title="full metadata">ⓘ</th>
     <th data-k="song_slug">song</th>
     <th data-k="stem">stem</th>
     <th data-k="mode">mode</th>
@@ -736,11 +745,13 @@ def render_samples_browser() -> str:
   </tr></thead>
   <tbody id="tb"></tbody>
 </table>
+<div id="info-pop" class="info-pop" style="display:none"></div>
 <script>
 let DATA = null;
 async function load() {
   const r = await fetch('/api/samples');
   DATA = await r.json();
+  DATA.samples.forEach((s, i) => s._i = i);  // stable index for info popover
   ['song','stem','mode'].forEach(k => {
     const sel = document.getElementById('f-'+k);
     (DATA[k+'s']||[]).forEach(v => {
@@ -783,8 +794,13 @@ function refresh() {
   for (const r of rows) {
     const tr = document.createElement('tr');
     const widthScore = Math.max(2, Math.round((r.score||0) * 60));
+    // download filename: <song>_<stem>_<mode>_<basename> — keeps it identifiable on disk
+    const base = (r.file||'').split('/').pop();
+    const dlName = `${r.song_slug}_${r.stem||'x'}_${r.mode||'x'}_${base}`;
     tr.innerHTML = `
       <td><audio controls preload="none" src="${r.audio_url}"></audio></td>
+      <td><a class="icon-btn" href="${r.audio_url}" download="${dlName}" title="download ${dlName}">⬇</a></td>
+      <td><button class="icon-btn" data-i="${r._i}" title="show all metadata">ⓘ</button></td>
       <td title="${r.song_slug}">${r.song_slug.slice(0,32)}</td>
       <td class="stem-${r.stem}">${r.stem||''}</td>
       <td>${r.mode||''}${r.bars?'·'+r.bars+'b':''}</td>
@@ -801,6 +817,42 @@ function refresh() {
     tb.appendChild(tr);
   }
 }
+// info popover: full metadata dump for a single row, anchored to the (i) button
+const pop = document.getElementById('info-pop');
+function fmtVal(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : v.toFixed(4).replace(/0+$/,'').replace(/\\.$/,'');
+  if (Array.isArray(v)) return v.length <= 6 ? v.map(fmtVal).join(', ') : `[${v.length} items]`;
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+function showInfo(idx, anchor) {
+  const r = DATA.samples[idx];
+  // group keys by category for legibility
+  const groups = {
+    'provenance': ['song_slug','stem','mode','bars','grid','file','source_file','source_song','section'],
+    'timing': ['start_sec','dur_sec','start_sample','end_sample','sr','bpm','bar_count_float','key','key_confidence'],
+    'audio stats': ['peak_dbfs','rms_dbfs','attack_db','tail_db','seam_delta_db','dc_offset','strength'],
+    'score': ['score','transient_quality','tail_quality','loudness','length_fit','novelty','loop_repeat_score','loop_distinctiveness','loop_contrast','n_repeats'],
+    'dedup': ['dup_cluster_size','representative_of','loopable_variant'],
+    'cues': ['downbeats_in_sample'],
+  };
+  let html = '';
+  for (const [g, keys] of Object.entries(groups)) {
+    const rows = keys.filter(k => r[k] !== undefined && r[k] !== null && r[k] !== '').map(k => `<b>${k}</b><span>${fmtVal(r[k])}</span>`).join('');
+    if (rows) html += `<h4>${g}</h4><div class="kv">${rows}</div>`;
+  }
+  pop.innerHTML = html + `<h4 style="margin-top:8px">raw json</h4><div style="font-size:10px;color:#555">${JSON.stringify(r, (k,v) => k.startsWith('_')?undefined:v, 2)}</div>`;
+  const rect = anchor.getBoundingClientRect();
+  pop.style.display = 'block';
+  pop.style.left = Math.min(rect.left, window.innerWidth - 480) + 'px';
+  pop.style.top = Math.min(rect.bottom + 4, window.innerHeight - 100) + 'px';
+}
+document.addEventListener('click', e => {
+  const btn = e.target.closest('button[data-i]');
+  if (btn) { showInfo(parseInt(btn.dataset.i), btn); e.stopPropagation(); return; }
+  if (!pop.contains(e.target)) pop.style.display = 'none';
+});
 document.querySelectorAll('.filters select, .filters input').forEach(el => {
   el.addEventListener('input', refresh);
   el.addEventListener('change', refresh);
