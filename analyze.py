@@ -41,6 +41,26 @@ os.environ["PATH"] = os.path.dirname(imageio_ffmpeg.get_ffmpeg_exe()) + os.paths
 
 SR = 22050  # librosa default; fine for analysis
 
+
+def load_audio(path, sr: int = SR, mono: bool = True):
+    """Decode any audio/video file through ffmpeg → raw float32 → numpy.
+    Replaces librosa.load for non-wav sources to dodge the deprecated
+    audioread fallback (gone in librosa 1.0). Returns (y, sr) like librosa."""
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    channels = 1 if mono else 2
+    cmd = [
+        ffmpeg, "-v", "error", "-nostdin", "-y",
+        "-i", str(path),
+        "-f", "f32le", "-acodec", "pcm_f32le",
+        "-ar", str(sr), "-ac", str(channels),
+        "pipe:1",
+    ]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+    y = np.frombuffer(proc.stdout, dtype=np.float32).copy()
+    if not mono and channels == 2:
+        y = y.reshape(-1, 2).T
+    return y, sr
+
 # tiny cream-on-red waveform mark — inlined as a data URI in each report's <head>
 FAVICON_SVG = (
     "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E"
@@ -416,14 +436,14 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     plots.mkdir(exist_ok=True)
     beat_dur = 60.0 / summary["bpm"] if summary["bpm"] > 0 else 0.5
 
-    # lazy audio loader — first caller pays the librosa.load cost, the rest reuse
+    # lazy audio loader — first caller pays the decode cost, the rest reuse
     _y_box = [y]
     def need_y() -> np.ndarray:
         if _y_box[0] is None:
             t0 = time.perf_counter()
-            ya, _ = librosa.load(str(src), sr=SR, mono=True)
+            ya, _ = load_audio(src, sr=SR, mono=True)
             _y_box[0] = ya
-            print(f"  [timing] librosa.load: {time.perf_counter()-t0:.2f}s")
+            print(f"  [timing] load_audio: {time.perf_counter()-t0:.2f}s")
         return _y_box[0]
 
     src_mt = src.stat().st_mtime if src.exists() else 0.0
@@ -3002,7 +3022,7 @@ def main(input_path: str, chop_mode: str = "all"):
 
     # 2. load audio once for librosa analysis
     print("\n[2/5] loading audio for analysis…")
-    y, sr = librosa.load(str(src), sr=SR, mono=True)
+    y, sr = load_audio(src, sr=SR, mono=True)
     duration = float(librosa.get_duration(y=y, sr=sr))
     print(f"  duration: {duration:.1f}s, sr: {sr}")
 
