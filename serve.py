@@ -471,12 +471,11 @@ def render_homepage(port: int = 8765) -> str:
       // per-bird baseline opacity — some birds are bold, some are whispers,
       // multiplied with the per-frame LFO to keep things breathing
       baseAlpha: rand(0.22, 0.95),
-      // birth: bird starts inside the logo bbox at a small random jitter,
+      // birth: every bird starts at the exact same logo-center pixel,
       // then exponentially settles into its natural harmonograph trajectory.
-      // each bird's natural curve already pulls in its own direction, so they
-      // burst outward from the logo organically without us picking angles.
-      jitterFx: rand(-0.45, 0.45),  // jitter in fractions of LOGO.w / .h
-      jitterFy: rand(-0.45, 0.45),
+      // each bird's natural curve pulls in its own direction, so they burst
+      // outward from a single dot without us picking angles.
+      jitterFx: 0, jitterFy: 0,
       birthRate: rand(0.45, 0.95),  // higher = settle into natural curve faster
     }};
   }}
@@ -569,9 +568,8 @@ def render_homepage(port: int = 8765) -> str:
     }}
     flock.t = seconds;
   }}
-  // small prerender so a tight starburst nub is already on the page when it loads;
-  // most of the burst happens in real-time so the user actually sees it expand outward
-  prerender(0.8);
+  // no prerender — every bird starts as a single dot at the logo and the burst
+  // happens entirely in real-time so there are no pre-drawn lines on load
 
   function step(now) {{
     const rawDt = Math.min(0.05, (now - last) / 1000);
@@ -581,9 +579,10 @@ def render_homepage(port: int = 8765) -> str:
     const dt = rawDt * PACE * tempoLfo;
 
     if (flock.phase === 'draw') {{
-      // slow continuous fade so tails are long; rate breathes via a slow LFO
+      // continuous fade so tails clear; rate breathes via a slow LFO. higher
+      // values here = ghost-trails actually disappear instead of asymptoting
       const tt = flock.t;
-      const fadeAlpha = 0.0035 + 0.0030 * (0.5 + 0.5 * Math.sin(tt * 0.07));
+      const fadeAlpha = 0.0060 + 0.0050 * (0.5 + 0.5 * Math.sin(tt * 0.07));
       ctx.fillStyle = 'rgba(251,250,247,' + fadeAlpha.toFixed(4) + ')';
       ctx.fillRect(0, 0, W, H);
 
@@ -617,14 +616,13 @@ def render_homepage(port: int = 8765) -> str:
       flock.t += dt;
       if (flock.t * 1000 > flock.lifeMs) {{ flock.phase = 'fade'; flock.fadeStart = now; }}
     }} else {{
-      const k = Math.min(1, (now - flock.fadeStart) / 3500);
-      ctx.fillStyle = 'rgba(251,250,247,' + (0.025 + k * 0.05).toFixed(3) + ')';
+      const k = Math.min(1, (now - flock.fadeStart) / 2300);
+      ctx.fillStyle = 'rgba(251,250,247,' + (0.040 + k * 0.080).toFixed(3) + ')';
       ctx.fillRect(0, 0, W, H);
       if (k >= 1) {{
         ctx.fillStyle = PAPER;
         ctx.fillRect(0, 0, W, H);
         flock = makeFlock();
-        prerender(0.8);
       }}
     }}
     raf = requestAnimationFrame(step);
