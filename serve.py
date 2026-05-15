@@ -67,8 +67,8 @@ def _tail(path: Path, n: int = 12) -> str:
     except Exception:
         return ""
 
-# poor-man HMR: injected into report.html responses. polls analyze.py's mtime
-# and reloads when it changes so template edits show up without a manual refresh.
+# poor-man HMR: injected into report and homepage responses. polls the max mtime
+# of the python sources so the browser reloads when any of them changes.
 _HMR_SCRIPT = """<script>
 (function() {
   let last = null;
@@ -79,7 +79,7 @@ _HMR_SCRIPT = """<script>
       const { mtime } = await r.json();
       if (last === null) { last = mtime; return; }
       if (mtime !== last) {
-        console.log('[hmr] analyze.py changed, reloading');
+        console.log('[hmr] source changed, reloading');
         location.reload();
       }
     } catch (e) {}
@@ -728,9 +728,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(data)
             return
         if self.path.startswith("/api/mtime"):
-            # poor-man HMR: report mtimes of files the report depends on so the
-            # browser can reload when analyze.py changes
-            paths = [ROOT / "analyze.py"]
+            # poor-man HMR: report mtimes of every file that can affect rendered
+            # output so the browser can reload when any of them changes
+            paths = [ROOT / "analyze.py", ROOT / "serve.py", ROOT / "chop.py"]
             mt = max((p.stat().st_mtime for p in paths if p.exists()), default=0)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
