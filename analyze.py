@@ -858,7 +858,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   .topbar-wrap.with-mini ~ .wrap section.block {{ scroll-margin-top: 10.5rem; }}
 
   /* MASTHEAD ------------------------------------------------- */
-  .mast {{ border-top: 1px solid var(--ink); padding-top: 1.2rem; margin-bottom: 3.5rem; }}
+  .mast {{ border-top: 1px solid var(--ink); padding-top: 1.2rem; margin-bottom: 3.5rem; position: relative; }}
   .mast-grid {{
     display: grid; grid-template-columns: minmax(180px, 220px) 1fr; gap: 1.8rem; align-items: start;
   }}
@@ -867,6 +867,16 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     border: 1px solid var(--ink); object-fit: cover;
     box-shadow: 4px 4px 0 var(--ink); background: var(--paper);
   }}
+  /* re-analyze button: small ↻ at top-right of the masthead. matches the homepage. */
+  .mast-reanalyze {{ position: absolute; top: 1.4rem; right: 0; margin: 0; }}
+  .mast-reanalyze button {{
+    font-family: 'JetBrains Mono', monospace; font-size: 0.95rem;
+    width: 1.9rem; height: 1.9rem; line-height: 1;
+    border: 1px solid var(--rule); background: var(--paper); color: var(--ink-soft);
+    border-radius: 50%; cursor: pointer;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }}
+  .mast-reanalyze button:hover {{ background: var(--paper); color: var(--accent); border-color: var(--accent); }}
   @media (max-width: 640px) {{
     .mast-grid {{ grid-template-columns: 1fr; }}
     .mast-art {{ max-width: 220px; }}
@@ -1715,6 +1725,10 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 <div class="wrap">
 
 <header class="mast">
+  <form class="mast-reanalyze" method="POST" action="/analyze" onsubmit="return confirm('Re-analyze this song? Re-runs demucs + librosa on the existing audio (a few minutes).');">
+    <input type="hidden" name="src" value="{summary['input'].replace('&', '&amp;').replace('"', '&quot;')}">
+    <button type="submit" title="re-analyze (re-runs demucs + chops)">↻</button>
+  </form>
   <div class="mast-grid">
     {f'<img class="mast-art" src="{cover.name}" alt="cover art for {src.stem}">' if cover else ''}
     <div class="mast-text">
