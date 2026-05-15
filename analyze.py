@@ -656,7 +656,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     stem_blocks = "".join(
         f'    <div class="stem" data-name="{s["name"]}">'
         f'<button class="ws-play" data-target="stem-{s["name"]}" aria-label="play {s["name"]}"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>'
-        f'<div class="stem-meta"><div class="stem-label">{s["label"]}</div><div class="stem-desc">{s["desc"]}</div></div>'
+        f'<div class="stem-meta"><div class="stem-label">{s["label"]}</div></div>'
         f'<div class="stem-ws" id="ws-stem-{s["name"]}"></div>'
         f'<div class="stem-time" id="time-stem-{s["name"]}">0:00</div>'
         f'</div>\n'
