@@ -2010,9 +2010,12 @@ const fmt = t => Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0
 // Lazy-load pattern: peaks + duration render the waveform instantly;
 // audio is wrapped in <audio preload="none"> so it only fetches when play is hit.
 function makePlayer(opts) {{
-  // pre-build our own <audio> so we control prefetch behavior
+  // pre-build our own <audio> so we control prefetch behavior.
+  // 'metadata' (not 'none') so duration is known before the first click —
+  // otherwise setting currentTime on an unloaded audio element silently snaps to 0
+  // and clicking the waveform to seek lands on the wrong spot.
   const audio = new Audio();
-  audio.preload = 'none';
+  audio.preload = 'metadata';
   audio.src = opts.url;
   const cfg = Object.assign({{}}, opts.cfg, {{ media: audio }});
   const ws = WaveSurfer.create(cfg);
