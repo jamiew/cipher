@@ -41,6 +41,20 @@ os.environ["PATH"] = os.path.dirname(imageio_ffmpeg.get_ffmpeg_exe()) + os.paths
 
 SR = 22050  # librosa default; fine for analysis
 
+# tiny cream-on-red waveform mark — inlined as a data URI in each report's <head>
+FAVICON_SVG = (
+    "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E"
+    "%3Crect width='64' height='64' rx='12' fill='%237a1b14'/%3E"
+    "%3Cg fill='%23fbfaf7'%3E"
+    "%3Crect x='10' y='28' width='4' height='8' rx='2'/%3E"
+    "%3Crect x='18' y='22' width='4' height='20' rx='2'/%3E"
+    "%3Crect x='26' y='14' width='4' height='36' rx='2'/%3E"
+    "%3Crect x='34' y='20' width='4' height='24' rx='2'/%3E"
+    "%3Crect x='42' y='10' width='4' height='44' rx='2'/%3E"
+    "%3Crect x='50' y='26' width='4' height='12' rx='2'/%3E"
+    "%3C/g%3E%3C/svg%3E"
+)
+
 PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 # Krumhansl–Schmuckler key profiles
@@ -701,6 +715,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 
     html = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>{src.stem} — analysis</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,{FAVICON_SVG}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..900,0..100;1,9..144,300..900,0..100&family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=JetBrains+Mono:wght@300..600&display=swap">

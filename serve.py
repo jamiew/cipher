@@ -15,6 +15,8 @@ import uuid
 from pathlib import Path
 from urllib.parse import parse_qs
 
+from analyze import FAVICON_SVG
+
 ROOT = Path(__file__).parent.resolve()
 JOBS_DIR = ROOT / ".jobs"
 JOBS_DIR.mkdir(exist_ok=True)
@@ -269,6 +271,7 @@ def render_homepage(port: int = 8765) -> str:
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Analisi · music analysis library</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,{FAVICON_SVG}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..900,0..100;1,9..144,300..900,0..100&family=Instrument+Sans:ital,wght@0,400..700&family=JetBrains+Mono:wght@300..600&display=swap">
