@@ -862,11 +862,40 @@ class ThreadedServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
 
 
+def _refresh_stale_reports():
+    """At boot: regenerate every report.html that's older than analyze.py.
+    Mirrors the per-request HMR path but eagerly, so reports aren't served
+    stale just because nobody happened to visit them yet."""
+    try:
+        src_mt = (ROOT / "analyze.py").stat().st_mtime
+    except FileNotFoundError:
+        return
+    stale = [p for p in ROOT.glob("analysis/*/report.html") if p.stat().st_mtime < src_mt]
+    if not stale:
+        return
+    print(f"→ refreshing {len(stale)} stale report(s)…")
+    import importlib, analyze
+    importlib.reload(analyze)
+    if not hasattr(analyze, "render_report_from_cache"):
+        return
+    t0 = time.perf_counter()
+    for p in stale:
+        try:
+            html = analyze.render_report_from_cache(p.parent)
+            if html:
+                p.write_text(html)
+                os.utime(p, None)
+        except Exception as e:
+            print(f"  [refresh] {p.parent.name}: {e}")
+    print(f"  [refresh] done in {time.perf_counter()-t0:.1f}s")
+
+
 def main():
     port = int(os.environ.get("PORT", "8765"))
     _load_jobs()
+    _refresh_stale_reports()
     server = ThreadedServer(("127.0.0.1", port), Handler)
-    print(f"→ Analisi server on http://localhost:{port}")
+    print(f"→ Cipher server on http://localhost:{port}")
     print(f"→ {len(list_songs())} songs in library  ·  {len(JOBS)} job(s) on file  ·  ctrl+c to stop")
     try:
         server.serve_forever()
