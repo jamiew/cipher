@@ -354,6 +354,50 @@ def _chord_progression_summary(merged: list[dict], beat_dur: float) -> list[dict
     return summary
 
 
+def _build_leadsheet(lyrics: list[dict] | None, prog: list[dict]) -> list[dict]:
+    """Merge lyric lines and chord-progression entries into a single time-ordered list of rows.
+
+    Each row is either a 'lyric' row (a transcribed line with whatever chord chips
+    overlap its [start,end) window stacked above it) or an 'instr' row (a run of
+    chord chips that don't fall inside any lyric line — intros, breakdowns, outros).
+    Whisper only gives line-level timestamps so we can't align chord chips to
+    individual words; this is the next-best lead-sheet layout."""
+    rows: list[dict] = []
+    # whisper occasionally hallucinates closing-credits captions ("Sous-titrage…",
+    # "Subtitles by the Amara.org community", etc.) at near-zero duration. drop them.
+    _hallu = re.compile(r"^(sous-titrage|subtitle[sd]?\s+by|amara\.org|sub by|subbed by)", re.I)
+    L = sorted(
+        (l for l in (lyrics or []) if not _hallu.match((l.get("text") or "").strip())),
+        key=lambda x: x["start"],
+    )
+    P = sorted(prog or [], key=lambda x: x["start"])
+    li = ci = 0
+    cur_lyric = None  # ref to the last lyric row we appended (still accepting chord chips)
+    cur_instr = None  # ref to the last instrumental row (coalesces consecutive non-lyric chords)
+    while li < len(L) or ci < len(P):
+        next_l = L[li] if li < len(L) else None
+        next_c = P[ci] if ci < len(P) else None
+        take_lyric = next_l is not None and (next_c is None or next_l["start"] <= next_c["start"])
+        if take_lyric:
+            cur_lyric = {"kind": "lyric", "time": next_l["start"], "end": next_l.get("end", next_l["start"] + 4), "lyric": next_l, "chords": []}
+            rows.append(cur_lyric)
+            cur_instr = None
+            li += 1
+        else:
+            center = next_c["start"] + next_c["duration"] / 2
+            if cur_lyric is not None and cur_lyric["time"] <= center < cur_lyric["end"]:
+                cur_lyric["chords"].append(next_c)
+            else:
+                if cur_instr is None:
+                    cur_instr = {"kind": "instr", "time": next_c["start"], "end": next_c["start"] + next_c["duration"], "chords": []}
+                    rows.append(cur_instr)
+                cur_instr["chords"].append(next_c)
+                cur_instr["end"] = next_c["start"] + next_c["duration"]
+                cur_lyric = None
+            ci += 1
+    return rows
+
+
 def _info(html: str) -> str:
     """Inline (i) icon that toggles a popover with the given explainer HTML.
     Uses <details>/<summary> so it works without JS and is keyboard-accessible."""
@@ -526,24 +570,13 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         plt.close(fig)
         print(f"  [timing] plot tempogram: {time.perf_counter()-t0:.2f}s")
 
-    # chord progression summary (text) — group into rows of ~16 beats for readability
+    # chord progression — merged with lyrics into a lead-sheet view (rendered below)
     prog = _chord_progression_summary(merged, beat_dur)
-    prog_lines = []
-    cur_line = []
-    cur_beats = 0
-    for entry in prog:
+    def _chord_chip(entry: dict) -> str:
         notes_attr = " ".join(entry["notes"])
-        chip = (f'<span class="chord" data-notes="{notes_attr}" data-chord="{entry["chord"]}" '
+        return (f'<span class="chord" data-notes="{notes_attr}" data-chord="{entry["chord"]}" '
                 f'data-start="{entry["start"]:.3f}" data-end="{entry["start"] + entry["duration"]:.3f}">'
                 f'{_sharp(entry["chord"])}<sub>{entry["beats"]}</sub></span>')
-        cur_line.append(chip)
-        cur_beats += entry["beats"]
-        if cur_beats >= 16:
-            prog_lines.append(" → ".join(cur_line))
-            cur_line = []
-            cur_beats = 0
-    if cur_line:
-        prog_lines.append(" → ".join(cur_line))
 
     # tempo display: detect probable half-tempo
     bpm = summary["bpm"]
@@ -687,7 +720,41 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         for s in stems_data
     )
 
-    prog_html = "<br>".join(prog_lines) if prog_lines else "(no chords detected)"
+    leadsheet_rows = _build_leadsheet(lyrics, prog)
+    if leadsheet_rows:
+        _ls_parts: list[str] = []
+        for r in leadsheet_rows:
+            row_classes = "ls-row" + (" ls-instr" if r["kind"] == "instr" else "")
+            time_lbl = _fmt_mss(r["time"])
+            if r["kind"] == "lyric":
+                # space chord chips along the lyric line proportionally to their start times —
+                # whisper only gives line-level timing so this is "chord falls roughly here"
+                # rather than per-word alignment, but it makes the changes line up with the lyric.
+                lyr_start = r["lyric"]["start"]
+                lyr_end = r["lyric"].get("end", lyr_start + 4)
+                span = max(lyr_end - lyr_start, 0.5)
+                chip_parts = []
+                for c in r["chords"]:
+                    frac = max(0.0, min(0.95, (c["start"] - lyr_start) / span))
+                    notes_attr = " ".join(c["notes"])
+                    chip_parts.append(
+                        f'<span class="chord chord-pos" style="left:{frac*100:.1f}%" '
+                        f'data-notes="{notes_attr}" data-chord="{c["chord"]}" '
+                        f'data-start="{c["start"]:.3f}" data-end="{c["start"] + c["duration"]:.3f}">'
+                        f'{_sharp(c["chord"])}<sub>{c["beats"]}</sub></span>'
+                    )
+                chips_html = "".join(chip_parts)
+                body = f'<div class="ls-chords ls-chords-aligned">{chips_html}</div><div class="ls-lyric">{r["lyric"]["text"]}</div>'
+            else:
+                chips = " → ".join(_chord_chip(c) for c in r["chords"]) if r["chords"] else "—"
+                body = f'<div class="ls-chords">{chips}</div>'
+            _ls_parts.append(
+                f'<div class="{row_classes}" data-start="{r["time"]:.3f}" data-end="{r["end"]:.3f}">'
+                f'<div class="ls-time">{time_lbl}</div><div class="ls-body">{body}</div></div>'
+            )
+        prog_html = "".join(_ls_parts)
+    else:
+        prog_html = "(no chords detected)"
     sections_html = "".join(
         f'<button class="sect-btn" data-start="{s["start"]:.3f}" data-end="{s["end"]:.3f}" '
         f'style="--sc:{section_palette[i % len(section_palette)]}" '
@@ -699,27 +766,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         for i, s in enumerate(sections)
     ) or "(none)"
 
-    # rebuild lyrics_section in new style if present
-    if lyrics:
-        lyric_rows = "".join(
-            f'<div class="lyric-row" data-start="{l["start"]:.3f}" data-end="{l.get("end", l["start"] + 4):.3f}">'
-            f'<span class="lyric-t">{_fmt_mss(l["start"])}</span>'
-            f'<span class="lyric-text">{l["text"]}</span></div>'
-            for l in lyrics
-        )
-        lyrics_info = _info("Whisper transcription of the isolated vocals stem. May skip instrumental passages or invent phrases when the model isn't sure.")
-        lyrics_section = f'''
-<section class="block" id="sec-lyrics">
-  <header class="block-head">
-    <span class="num">06</span>
-    <h2 class="display">Lyrics</h2>
-    <a class="sec-anchor" href="#sec-lyrics" aria-label="link to this section">#</a>
-    {lyrics_info}
-  </header>
-  <div class="lyrics-box">{lyric_rows}</div>
-</section>'''
-    else:
-        lyrics_section = ""
+    # lyrics are merged into the chord lead-sheet above, so the standalone Lyrics section is gone
+    lyrics_section = ""
 
     title_html = re.sub(r' \[([A-Za-z0-9_-]{11})\]', r' <span class="title-id">\1</span>', src.stem)
 
@@ -1303,22 +1351,48 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   .key-black.lit {{ fill: var(--accent); }}
   .key-label {{ font-family: 'JetBrains Mono', monospace; font-size: 10px; }}
 
-  /* prog-box becomes an internally-scrollable box so the page can pin the
-     piano above while chord chips auto-scroll in here as the song plays. */
+  /* prog-box is now an inline lead-sheet (no scroll containment — that fought the sticky piano).
+     each row is a timestamp + chord-chip strip + lyric line (when transcription overlaps). */
   .prog-box {{
     background: var(--paper-2);
     border: 1px solid var(--rule);
-    padding: 1.5rem 1.7rem;
+    padding: 1rem 1.2rem;
     margin: 1.6rem 0;
     font-family: 'Fraunces', Georgia, serif;
-    font-size: 1.4rem;
-    line-height: 2.6;
     color: var(--ink);
     letter-spacing: -0.005em;
-    max-height: 50vh;
-    overflow-y: auto;
-    scroll-behavior: smooth;
   }}
+  .ls-row {{
+    display: grid; grid-template-columns: 3.6rem 1fr;
+    gap: 1.1rem; align-items: baseline;
+    padding: 0.55rem 0.4rem;
+    border-bottom: 1px solid var(--rule-soft);
+    cursor: pointer;
+    transition: background 0.12s;
+  }}
+  .ls-row:last-child {{ border-bottom: none; }}
+  .ls-row:hover {{ background: var(--paper-3); }}
+  .ls-row.active {{ background: var(--gold-soft); box-shadow: inset 3px 0 0 var(--accent); }}
+  .ls-time {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem; color: var(--ink-faint);
+    letter-spacing: 0.04em;
+    padding-top: 0.15rem;
+  }}
+  .ls-body {{ min-width: 0; }}
+  .ls-chords {{
+    font-size: 1.05rem; line-height: 1.5;
+    color: var(--ink); margin-bottom: 0.1rem;
+  }}
+  /* lyric rows: chips are absolutely positioned along the line at their actual start-time fraction */
+  .ls-chords-aligned {{ position: relative; height: 1.6em; }}
+  .chord-pos {{ position: absolute; top: 0; transform: translateX(-2px); white-space: nowrap; }}
+  .ls-lyric {{
+    font-size: 1.05rem; line-height: 1.4;
+    font-style: italic; color: var(--ink-soft);
+  }}
+  .ls-row.ls-instr .ls-chords {{ color: var(--ink-soft); }}
+  .ls-row.ls-instr {{ background: transparent; }}
   .prog-box sub {{
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.5em; color: var(--ink-faint);
@@ -1748,11 +1822,9 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
       <a class="tab" href="#sec-song" data-target="sec-song"><span class="tab-num">01</span>song</a>
       <a class="tab" href="#sec-stems" data-target="sec-stems"><span class="tab-num">02</span>stems</a>
       <a class="tab" href="#samples-section" data-target="samples-section"><span class="tab-num">03</span>samples</a>
-      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">04</span>chords</a>
-      <a class="tab" href="#sec-voicings" data-target="sec-voicings"><span class="tab-num">05</span>piano</a>
-      {'<a class="tab" href="#sec-lyrics" data-target="sec-lyrics"><span class="tab-num">06</span>lyrics</a>' if lyrics else ''}
-      <a class="tab" href="#sec-charts" data-target="sec-charts"><span class="tab-num">{'07' if lyrics else '06'}</span>charts</a>
-      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">{'08' if lyrics else '07'}</span>data</a>
+      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">04</span>chords &amp; lyrics</a>
+      <a class="tab" href="#sec-charts" data-target="sec-charts"><span class="tab-num">05</span>charts</a>
+      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">06</span>data</a>
     </nav>
     <div class="topbar-row">
       <button class="topbar-play" id="topbar-play" aria-label="play"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
@@ -1915,18 +1987,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 <section class="block" id="sec-chords">
   <header class="block-head">
     <span class="num">04</span>
-    <h2 class="display">Chords</h2>
+    <h2 class="display">Chords <em>&amp;</em> Lyrics</h2>
     <a class="sec-anchor" href="#sec-chords" aria-label="link to this section">#</a>
-    {_info(info_chords)}
-  </header>
-  <div class="plot"><img src="plots/chords.png"></div>
-</section>
-
-<section class="block" id="sec-voicings">
-  <header class="block-head">
-    <span class="num">05</span>
-    <h2 class="display">Voicings</h2>
-    <a class="sec-anchor" href="#sec-voicings" aria-label="link to this section">#</a>
     {_info(info_voicings)}
   </header>
   <div class="piano-wrap">
@@ -1941,10 +2003,14 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 
 <section class="block" id="sec-charts">
   <header class="block-head">
-    <span class="num">{'07' if lyrics else '06'}</span>
+    <span class="num">05</span>
     <h2 class="display">Charts</h2>
     <a class="sec-anchor" href="#sec-charts" aria-label="link to this section">#</a>
   </header>
+  <div class="charts-sub" id="sec-chordmap">
+    <h3 class="charts-sub-h">Chord map <em>— labels over time</em> {_info(info_chords)}</h3>
+    <div class="plot"><img src="plots/chords.png"></div>
+  </div>
   <div class="charts-sub" id="sec-chromagram">
     <h3 class="charts-sub-h">Chromagram <em>— pitch class energy</em> {_info(info_chroma)}</h3>
     <div class="plot"><img src="plots/chromagram.png"></div>
@@ -1961,7 +2027,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 
 <section class="block" id="sec-data">
   <header class="block-head">
-    <span class="num">{'08' if lyrics else '07'}</span>
+    <span class="num">06</span>
     <h2 class="display">Data <em>&amp;</em> MIDI</h2>
     <a class="sec-anchor" href="#sec-data" aria-label="link to this section">#</a>
     {_info(info_midi)}
@@ -2300,11 +2366,12 @@ if (topbarWrap && 'ResizeObserver' in window) {{
   window.addEventListener('resize', syncStickyTop);
 }}
 
-// Sync piano voicings + lyrics to the main song's playhead (main mix only — not stems/samples)
-const lyricsBox = document.querySelector('.lyrics-box');
-const lyricRows = lyricsBox ? Array.from(lyricsBox.querySelectorAll('.lyric-row[data-start]')) : [];
-lyricRows.forEach(row => {{
-  row.addEventListener('click', () => {{
+// Sync piano voicings + lead-sheet rows to the main song's playhead (main mix only — not stems/samples)
+const lsRows = Array.from(document.querySelectorAll('.ls-row[data-start]'));
+lsRows.forEach(row => {{
+  row.addEventListener('click', (e) => {{
+    // chord chips inside the row already have their own click for piano highlight; don't double-handle
+    if (e.target.closest('.chord')) return;
     const t = parseFloat(row.dataset.start);
     if (!Number.isFinite(t)) return;
     stemPlayers.forEach(p => p.pause());
@@ -2312,30 +2379,20 @@ lyricRows.forEach(row => {{
     if (!mainWs.isPlaying()) mainWs.play();
   }});
 }});
-let lastLyricRow = null;
+let lastLsRow = null;
 function syncToMainTime(t) {{
   if (typeof window.__activateChordAtTime === 'function') window.__activateChordAtTime(t);
-  if (!lyricRows.length) return;
-  // find the row whose [start,end] contains t, or the last row whose start ≤ t
+  if (!lsRows.length) return;
   let match = null;
-  for (const r of lyricRows) {{
+  for (const r of lsRows) {{
     const a = parseFloat(r.dataset.start), z = parseFloat(r.dataset.end);
     if (t >= a && t < z) {{ match = r; break; }}
     if (a <= t) match = r;
   }}
-  if (match !== lastLyricRow) {{
-    if (lastLyricRow) lastLyricRow.classList.remove('active');
-    if (match) {{
-      match.classList.add('active');
-      // keep the active line visible inside the scrollable box
-      const box = lyricsBox;
-      const rTop = match.offsetTop - box.offsetTop;
-      const rBot = rTop + match.offsetHeight;
-      if (rTop < box.scrollTop + 20 || rBot > box.scrollTop + box.clientHeight - 20) {{
-        box.scrollTo({{ top: rTop - box.clientHeight / 2 + match.offsetHeight / 2, behavior: 'smooth' }});
-      }}
-    }}
-    lastLyricRow = match;
+  if (match !== lastLsRow) {{
+    if (lastLsRow) lastLsRow.classList.remove('active');
+    if (match) match.classList.add('active');
+    lastLsRow = match;
   }}
 }}
 mainWs.on('timeupdate', syncToMainTime);
@@ -2863,12 +2920,19 @@ if (samples.length > 0) {{
   }}
 
   document.querySelectorAll('.chord').forEach(c => {{
-    c.addEventListener('click', () => activateChord(c));
+    c.addEventListener('click', (e) => {{
+      e.stopPropagation(); // don't double-fire the parent .ls-row click
+      activateChord(c);
+      const t = parseFloat(c.dataset.start);
+      if (Number.isFinite(t) && typeof mainWs !== 'undefined') {{
+        if (typeof stemPlayers !== 'undefined') stemPlayers.forEach(p => p.pause());
+        mainWs.setTime(t);
+        if (!mainWs.isPlaying()) mainWs.play();
+      }}
+    }});
   }});
 
-  // expose for main-song timeupdate sync. also auto-scrolls the active chord
-  // chip into view inside the prog-box so the user can follow along passively.
-  const progBox = document.getElementById('prog-box');
+  // expose for main-song timeupdate sync (lead-sheet auto-scroll lives on .ls-row, not chord chips)
   window.__activateChordAtTime = function(t) {{
     const chips = document.querySelectorAll('.chord[data-start]');
     let match = null;
@@ -2876,17 +2940,7 @@ if (samples.length > 0) {{
       const a = parseFloat(c.dataset.start), z = parseFloat(c.dataset.end);
       if (t >= a && t < z) {{ match = c; break; }}
     }}
-    if (match && !match.classList.contains('active')) {{
-      activateChord(match);
-      if (progBox) {{
-        // only scroll if the chip is outside the visible band (with a small margin)
-        const rTop = match.offsetTop - progBox.offsetTop;
-        const rBot = rTop + match.offsetHeight;
-        if (rTop < progBox.scrollTop + 20 || rBot > progBox.scrollTop + progBox.clientHeight - 20) {{
-          progBox.scrollTo({{ top: rTop - progBox.clientHeight / 2 + match.offsetHeight / 2, behavior: 'smooth' }});
-        }}
-      }}
-    }}
+    if (match && !match.classList.contains('active')) activateChord(match);
   }};
 }})();
 </script>
