@@ -1,4 +1,4 @@
-"""Local dev server for Analisi: serves all the reports plus a homepage listing
+"""Local dev server for Cipher: serves all the reports plus a homepage listing
 analyzed songs and a form to kick off a new analysis from a youtube URL."""
 
 import http.server
@@ -270,7 +270,7 @@ def render_homepage(port: int = 8765) -> str:
     empty = '<p class="empty">no songs analyzed yet. paste a youtube URL above to start.</p>' if not songs else ""
 
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Analisi · music analysis library</title>
+<html lang="en"><head><meta charset="utf-8"><title>Cipher · music analysis library</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,{FAVICON_SVG}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -358,7 +358,7 @@ def render_homepage(port: int = 8765) -> str:
     <span>Music Analysis Tool</span>
     <span>localhost:{port}</span>
   </div>
-  <h1 class="title">Analisi</h1>
+  <h1 class="title">Cipher</h1>
   <canvas class="mast-art" aria-hidden="true"></canvas>
 </header>
 

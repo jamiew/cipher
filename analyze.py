@@ -1693,7 +1693,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 <div class="topbar-wrap">
   <div class="topbar">
     <nav class="topbar-tabs">
-      <a class="topbar-brand" href="../../" title="back to all songs"><span class="topbar-brand-dot"></span>Analisi</a>
+      <a class="topbar-brand" href="../../" title="back to all songs"><span class="topbar-brand-dot"></span>Cipher</a>
       <a class="tab" href="#sec-song" data-target="sec-song"><span class="tab-num">01</span>song</a>
       <a class="tab" href="#sec-stems" data-target="sec-stems"><span class="tab-num">02</span>stems</a>
       <a class="tab" href="#samples-section" data-target="samples-section"><span class="tab-num">03</span>samples</a>
@@ -1719,7 +1719,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     {f'<img class="mast-art" src="{cover.name}" alt="cover art for {src.stem}">' if cover else ''}
     <div class="mast-text">
       <div class="mast-meta">
-        <span><strong>Analisi</strong> · Music Analysis Report</span>
+        <span><strong>Cipher</strong> · Music Analysis Report</span>
         <span>{_fmt_mss(duration)} · {bpm:.0f} bpm · {_sharp(key)}</span>
       </div>
       <h1 class="title"><a href="#sec-song" class="title-link">{title_html}</a></h1>
@@ -2287,7 +2287,7 @@ document.querySelectorAll('.qs-chip').forEach(chip => {{
 // keep the ★ saved count fresh from localStorage
 function updateSavedCount() {{
   try {{
-    const s = JSON.parse(localStorage.getItem('analisi:saved:' + (data.slug || '')) || '[]');
+    const s = JSON.parse(localStorage.getItem('cipher:saved:' + (data.slug || '')) || '[]');
     const el = document.getElementById('qs-saved-count');
     if (el) el.textContent = String(s.length);
   }} catch (e) {{}}
@@ -2336,7 +2336,7 @@ updateActiveTab();
 const samples = data.samples || [];
 const stemColors = data.stem_colors || {{}};
 const slug = data.slug || 'song';
-const SAVED_KEY = 'analisi:saved:' + slug;
+const SAVED_KEY = 'cipher:saved:' + slug;
 
 // merge highlights as a synthesized "highlight" mode for filtering
 // (each sample is its real mode; if it has hl, also count as highlight)
