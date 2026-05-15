@@ -1185,31 +1185,6 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   .ws-play.playing svg {{ margin-left: 0; }}
 
   /* MAIN WAVEFORM -------------------------------------------- */
-  .ws-edit-hint {{
-    font-family: 'Fraunces', Georgia, serif; font-style: italic;
-    font-size: 0.88rem; color: var(--ink-faint);
-    margin: 0 0 0.6rem;
-  }}
-  .ws-banner {{
-    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-    padding: 0.4rem 0.7rem;
-    margin-bottom: 0.6rem;
-    background: transparent;
-    border: 1px dashed var(--rule);
-    font-family: 'Fraunces', Georgia, serif; font-style: italic;
-    font-size: 0.82rem; color: var(--ink-faint);
-  }}
-  .ws-banner-btn {{
-    font-family: 'JetBrains Mono', monospace;
-    font-style: normal;
-    font-size: 0.66rem; letter-spacing: 0.08em;
-    padding: 0.18rem 0.55rem;
-    background: transparent; color: var(--ink-soft);
-    border: 1px solid var(--rule); cursor: pointer;
-    transition: background 0.12s, color 0.12s, border-color 0.12s;
-  }}
-  .ws-banner-btn:hover {{ border-color: var(--ink); color: var(--ink); }}
-
   .ws-main-wrap {{
     display: flex; gap: 1.2rem; align-items: center;
     background: var(--paper-2);
@@ -1780,11 +1755,6 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     {_info(info_shape)}
   </header>
   <div class="sect-btns-row" aria-label="song sections">{sections_html}</div>
-  <p class="ws-edit-hint">Drag a section edge on the waveform to fix its boundary.</p>
-  <div id="sections-edit-banner" class="ws-banner" hidden>
-    <span>Section edits are saved in this browser only — not written back to the analysis files.</span>
-    <button id="sections-reset-btn" class="ws-banner-btn">reset</button>
-  </div>
   <div class="ws-main-wrap">
     <button class="ws-play ws-play-main" data-target="main" aria-label="play"><svg viewBox="0 0 16 16" width="16" height="16"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
     <div class="ws-main-inner">
@@ -2047,38 +2017,24 @@ function hexToRgba(hex, a) {{
   return `rgba(${{(n>>16)&255}}, ${{(n>>8)&255}}, ${{n&255}}, ${{a}})`;
 }}
 
-// section edits live in localStorage under this key. shape: array of {{start, end}}
-const SECTIONS_KEY = 'analisi:sections:' + (data.slug || '');
-let sectionsDirty = false;
-try {{
-  const stored = JSON.parse(localStorage.getItem(SECTIONS_KEY) || 'null');
-  if (Array.isArray(stored) && stored.length === data.sections.length) {{
-    stored.forEach((e, i) => {{
-      data.sections[i].start = e.start;
-      data.sections[i].end = e.end;
-    }});
-    sectionsDirty = true;
-  }}
-}} catch (e) {{}}
-
 const sectionRegions = data.sections.map((s, i) => {{
   const c = SECT_PALETTE[i % SECT_PALETTE.length];
   return mainRegions.addRegion({{
     start: s.start, end: s.end,
     color: hexToRgba(c, 0.06),
     content: s.label,
-    drag: true, resize: true,    // boundaries draggable; section can be slid
+    drag: false, resize: false,
     id: 'sect-' + i,
   }});
 }});
 
-// thin colored top-border + label styling on each region (re-applied after edits)
+// thin colored top-border + label styling on each region
 function styleRegionEls() {{
   document.querySelectorAll('#ws-main [part="region"]').forEach((el, i) => {{
     const c = SECT_PALETTE[i % SECT_PALETTE.length];
     el.style.borderTop = `2px solid ${{c}}`;
     el.style.borderRadius = '0';
-    el.style.cursor = 'grab';
+    el.style.cursor = 'default';
     const content = el.querySelector('[part="region-content"]');
     if (content) {{
       content.style.cssText += `;font-family:'JetBrains Mono',monospace;font-size:0.62rem;letter-spacing:0.08em;text-transform:uppercase;color:${{c}};padding:2px 6px;background:rgba(251,250,247,0.85);border-left:2px solid ${{c}};margin:0;pointer-events:none;`;
@@ -2158,54 +2114,11 @@ function applySectionGradient() {{
     }}
   }}
 }}
-function invalidateGradient() {{ mainGradientW = 0; miniGradientW = 0; }}
 mainWs.on('ready', () => applySectionGradient());
 // 'redrawcomplete' fires after wavesurfer has painted to a sized canvas — the only
 // reliable moment to grab canvas.width and rebuild a correctly-scaled gradient
 mainWs.on('redrawcomplete', () => applySectionGradient());
 setTimeout(() => applySectionGradient(), 100);
-
-// persist drag edits + rebuild visuals
-function persistSections() {{
-  try {{ localStorage.setItem(SECTIONS_KEY, JSON.stringify(data.sections.map(s => ({{ start: s.start, end: s.end }})))); }} catch (e) {{}}
-  sectionsDirty = true;
-  const banner = document.getElementById('sections-edit-banner');
-  if (banner) banner.hidden = false;
-}}
-mainRegions.on('region-updated', region => {{
-  const i = parseInt((region.id || '').replace('sect-', ''));
-  if (isNaN(i) || !data.sections[i]) return;
-  data.sections[i].start = region.start;
-  data.sections[i].end = region.end;
-  persistSections();
-  invalidateGradient();
-  applySectionGradient();
-  styleRegionEls();
-  // refresh masthead .sect-btn data-attrs (timestamps + active highlighting)
-  document.querySelectorAll('.sect-btn').forEach((btn, idx) => {{
-    if (!data.sections[idx]) return;
-    btn.dataset.start = data.sections[idx].start.toFixed(3);
-    btn.dataset.end = data.sections[idx].end.toFixed(3);
-    const timeEl = btn.querySelector('.sect-time');
-    if (timeEl) {{
-      const t = data.sections[idx].start;
-      timeEl.textContent = `${{Math.floor(t/60)}}:${{String(Math.floor(t%60)).padStart(2,'0')}}`;
-    }}
-  }});
-}});
-if (sectionsDirty) {{
-  // show banner immediately on load if we restored edits
-  queueMicrotask(() => {{
-    const banner = document.getElementById('sections-edit-banner');
-    if (banner) banner.hidden = false;
-  }});
-}}
-
-// reset button: drop localStorage edits + reload to restore python-detected sections
-document.getElementById('sections-reset-btn')?.addEventListener('click', () => {{
-  try {{ localStorage.removeItem(SECTIONS_KEY); }} catch (e) {{}}
-  location.reload();
-}});
 
 // wire .sect-btn buttons in the masthead to seek the main player
 document.querySelectorAll('.sect-btn').forEach((btn, i) => {{
