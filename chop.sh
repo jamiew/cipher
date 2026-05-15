@@ -75,5 +75,5 @@ for t in "${TARGETS[@]}"; do
 
   echo "→ chopping $DIR (mode=$MODE)"
   echo "  stems: $STEMS"
-  uv run python chop.py "$STEMS" "$DIR/beats.txt" "$DIR/samples" --mode "$MODE"
+  uv run python chop.py "$STEMS" "$DIR/beats.txt" "$DIR/samples" --mode "$MODE" --analysis-json "$DIR/analysis.json"
 done

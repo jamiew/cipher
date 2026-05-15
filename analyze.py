@@ -3092,7 +3092,13 @@ def main(input_path: str, chop_mode: str = "all"):
         all_modes = {"grid", "oneshots", "loops", "highlights"}
         modes = all_modes if chop_mode in ("all", "highlights") else {chop_mode}
         try:
-            idx = chop_stems(stem_dir, out / "samples", tempo_info["beats"], modes)
+            # provenance: thread sections through so each sample carries its section label
+            try:
+                sections = _detect_song_sections(y, sr, n_sections=8)
+            except Exception:
+                sections = []
+            chop_analysis = {**summary, "sections": sections}
+            idx = chop_stems(stem_dir, out / "samples", tempo_info["beats"], modes, analysis=chop_analysis)
             print(f"  index: {idx}")
         except Exception as e:
             print(f"  [warn] chop_stems failed: {e}")
