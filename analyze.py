@@ -1829,12 +1829,12 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
       </div>
       <div class="sb-stem-toggles" id="sb-stem-toggles" role="group" aria-label="Stem">
         <button type="button" class="sb-stem-btn" data-stem="all" title="all stems">all</button>
-        <button type="button" class="sb-stem-btn" data-stem="vocals" title="vocals" style="--stem-color: {stem_colors['vocals.wav']}"><span class="sb-stem-dot"></span>vox</button>
-        <button type="button" class="sb-stem-btn" data-stem="drums" title="drums" style="--stem-color: {stem_colors['drums.wav']}"><span class="sb-stem-dot"></span>drm</button>
-        <button type="button" class="sb-stem-btn" data-stem="bass" title="bass" style="--stem-color: {stem_colors['bass.wav']}"><span class="sb-stem-dot"></span>bas</button>
-        <button type="button" class="sb-stem-btn" data-stem="guitar" title="guitar" style="--stem-color: {stem_colors['guitar.wav']}"><span class="sb-stem-dot"></span>gtr</button>
-        <button type="button" class="sb-stem-btn" data-stem="piano" title="piano / keys" style="--stem-color: {stem_colors['piano.wav']}"><span class="sb-stem-dot"></span>kys</button>
-        <button type="button" class="sb-stem-btn" data-stem="other" title="other" style="--stem-color: {stem_colors['other.wav']}"><span class="sb-stem-dot"></span>oth</button>
+        <button type="button" class="sb-stem-btn" data-stem="drums" style="--stem-color: {stem_colors['drums.wav']}"><span class="sb-stem-dot"></span>drums</button>
+        <button type="button" class="sb-stem-btn" data-stem="vocals" style="--stem-color: {stem_colors['vocals.wav']}"><span class="sb-stem-dot"></span>vocals</button>
+        <button type="button" class="sb-stem-btn" data-stem="bass" style="--stem-color: {stem_colors['bass.wav']}"><span class="sb-stem-dot"></span>bass</button>
+        <button type="button" class="sb-stem-btn" data-stem="guitar" style="--stem-color: {stem_colors['guitar.wav']}"><span class="sb-stem-dot"></span>guitar</button>
+        <button type="button" class="sb-stem-btn" data-stem="piano" style="--stem-color: {stem_colors['piano.wav']}"><span class="sb-stem-dot"></span>piano</button>
+        <button type="button" class="sb-stem-btn" data-stem="other" style="--stem-color: {stem_colors['other.wav']}"><span class="sb-stem-dot"></span>other</button>
       </div>
       <select id="sb-sort" title="sort">
         <option value="score">sort: score</option>
@@ -2437,13 +2437,12 @@ function effectiveModes(s) {{
 const COMPACT_LIMIT = 24;  // top-N samples shown in the report preview before "view full browser"
 // stable per-session random key so 'random' sort doesn't reshuffle on every render
 samples.forEach(s => {{ s._rand = Math.random(); }});
-const HAS_SCORES = samples.some(s => s.score != null && s.score !== 0);
 const SB = {{
   // prefer curated highlights when they exist; otherwise show everything
   mode: (data.n_highlights || 0) > 0 ? 'highlight' : 'all',
   stem: 'all',
-  // score sort is meaningless when nothing's scored — fall back to random so the preview isn't all one stem
-  sort: HAS_SCORES ? 'score' : 'random',
+  // longest-first by default — easier to preview than score-ranking when you don't yet trust the score
+  sort: 'dur-desc',
   savedOnly: false,
   view: 'grid',
   zoom: 120,
