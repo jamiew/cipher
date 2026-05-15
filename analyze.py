@@ -1278,7 +1278,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     margin: 1.6rem 0;
     text-align: center;
     position: sticky;
-    top: 8.6rem;
+    top: var(--sticky-top, 3rem);
     z-index: 5;
   }}
   .piano-label {{
@@ -1350,7 +1350,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     overflow-y: auto;
     column-rule: 1px solid var(--rule-soft);
     position: sticky;
-    top: 8.6rem;
+    top: var(--sticky-top, 3rem);
     z-index: 5;
   }}
   .lyric-row {{
@@ -2274,6 +2274,15 @@ if (topbarWrap && wsMainEl && 'IntersectionObserver' in window) {{
     }}
   }}, {{ threshold: 0, rootMargin: '-80px 0px 0px 0px' }});
   io.observe(wsMainEl);
+}}
+// keep sticky offsets flush with the actual topbar height (varies as mini-bar toggles)
+if (topbarWrap && 'ResizeObserver' in window) {{
+  const syncStickyTop = () => {{
+    document.documentElement.style.setProperty('--sticky-top', topbarWrap.offsetHeight + 'px');
+  }};
+  syncStickyTop();
+  new ResizeObserver(syncStickyTop).observe(topbarWrap);
+  window.addEventListener('resize', syncStickyTop);
 }}
 
 // Sync piano voicings + lyrics to the main song's playhead (main mix only — not stems/samples)
