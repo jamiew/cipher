@@ -688,7 +688,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 <section class="block" id="sec-lyrics">
   <header class="block-head">
     <span class="num">06</span>
-    <h2 class="display">Lyrics<em> — transcribed</em></h2>
+    <h2 class="display">Lyrics</h2>
     <a class="sec-anchor" href="#sec-lyrics" aria-label="link to this section">#</a>
     {lyrics_info}
   </header>
@@ -1775,7 +1775,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 <section class="block" id="sec-song">
   <header class="block-head">
     <span class="num">01</span>
-    <h2 class="display">Song<em> — interactive waveform &amp; sections</em></h2>
+    <h2 class="display">Song</h2>
     <a class="sec-anchor" href="#sec-song" aria-label="link to this section">#</a>
     {_info(info_shape)}
   </header>
@@ -1797,7 +1797,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 <section class="block" id="sec-stems">
   <header class="block-head">
     <span class="num">02</span>
-    <h2 class="display">Isolated Stems<em> — six channels</em></h2>
+    <h2 class="display">Stems</h2>
     <a class="sec-anchor" href="#sec-stems" aria-label="link to this section">#</a>
     {_info(info_stems)}
   </header>
@@ -1809,7 +1809,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 <section class="block samples-section compact" id="samples-section">
   <header class="block-head">
     <span class="num">03</span>
-    <h2 class="display">Samples<em> — chopped &amp; ready</em></h2>
+    <h2 class="display">Samples</h2>
     <a class="sec-anchor" href="#samples-section" aria-label="link to this section">#</a>
     {_info(info_samples)}
     <div class="sb-header-actions">
@@ -1890,7 +1890,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 <section class="block" id="sec-chords">
   <header class="block-head">
     <span class="num">04</span>
-    <h2 class="display">Chord Progression<em> — over time</em></h2>
+    <h2 class="display">Chords</h2>
     <a class="sec-anchor" href="#sec-chords" aria-label="link to this section">#</a>
     {_info(info_chords)}
   </header>
@@ -1900,7 +1900,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 <section class="block" id="sec-voicings">
   <header class="block-head">
     <span class="num">05</span>
-    <h2 class="display">Voicings<em> — tap to play</em></h2>
+    <h2 class="display">Voicings</h2>
     <a class="sec-anchor" href="#sec-voicings" aria-label="link to this section">#</a>
     {_info(info_voicings)}
   </header>
@@ -1917,7 +1917,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 <section class="block" id="sec-charts">
   <header class="block-head">
     <span class="num">{'07' if lyrics else '06'}</span>
-    <h2 class="display">Charts<em> — chroma, loudness, tempo</em></h2>
+    <h2 class="display">Charts</h2>
     <a class="sec-anchor" href="#sec-charts" aria-label="link to this section">#</a>
   </header>
   <div class="charts-sub" id="sec-chromagram">
