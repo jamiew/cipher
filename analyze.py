@@ -2263,6 +2263,17 @@ topPlay.addEventListener('click', () => {{
   else {{ stemPlayers.forEach(p => p.pause()); mainWs.play(); }}
 }});
 
+// spacebar toggles main play/pause (muscle memory from DAWs / youtube)
+document.addEventListener('keydown', (e) => {{
+  if (e.code !== 'Space' && e.key !== ' ') return;
+  // don't hijack typing in inputs, textareas, or contenteditable surfaces
+  const t = e.target;
+  if (t && (t.matches('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))) return;
+  e.preventDefault();
+  if (mainWs.isPlaying()) mainWs.pause();
+  else {{ stemPlayers.forEach(p => p.pause()); mainWs.play(); }}
+}});
+
 // Sticky mini-waveform: reveal only once the main rainbow waveform has scrolled off-screen
 const topbarWrap = document.querySelector('.topbar-wrap');
 const wsMainEl = document.getElementById('ws-main');
