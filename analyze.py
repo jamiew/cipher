@@ -495,7 +495,9 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     cur_beats = 0
     for entry in prog:
         notes_attr = " ".join(entry["notes"])
-        chip = f'<span class="chord" data-notes="{notes_attr}" data-chord="{entry["chord"]}">{_sharp(entry["chord"])}<sub>{entry["beats"]}</sub></span>'
+        chip = (f'<span class="chord" data-notes="{notes_attr}" data-chord="{entry["chord"]}" '
+                f'data-start="{entry["start"]:.3f}" data-end="{entry["start"] + entry["duration"]:.3f}">'
+                f'{_sharp(entry["chord"])}<sub>{entry["beats"]}</sub></span>')
         cur_line.append(chip)
         cur_beats += entry["beats"]
         if cur_beats >= 16:
@@ -662,7 +664,9 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     # rebuild lyrics_section in new style if present
     if lyrics:
         lyric_rows = "".join(
-            f'<div class="lyric-row"><span class="lyric-t">{_fmt_mss(l["start"])}</span><span class="lyric-text">{l["text"]}</span></div>'
+            f'<div class="lyric-row" data-start="{l["start"]:.3f}" data-end="{l.get("end", l["start"] + 4):.3f}">'
+            f'<span class="lyric-t">{_fmt_mss(l["start"])}</span>'
+            f'<span class="lyric-text">{l["text"]}</span></div>'
             for l in lyrics
         )
         lyrics_info = _info("Whisper transcription of the isolated vocals stem. May skip instrumental passages or invent phrases when the model isn't sure.")
@@ -1318,6 +1322,11 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   }}
   .lyric-row:last-child {{ border-bottom: none; }}
   .lyric-row:hover {{ background: var(--paper-3); }}
+  .lyric-row.active {{
+    background: var(--gold-soft);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }}
+  .lyric-row.active .lyric-text {{ color: var(--ink); font-weight: 420; }}
   .lyric-t {{
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.72rem;
@@ -2285,6 +2294,38 @@ if (topbarWrap && wsMainEl && 'IntersectionObserver' in window) {{
   io.observe(wsMainEl);
 }}
 
+// Sync piano voicings + lyrics to the main song's playhead (main mix only — not stems/samples)
+const lyricsBox = document.querySelector('.lyrics-box');
+const lyricRows = lyricsBox ? Array.from(lyricsBox.querySelectorAll('.lyric-row[data-start]')) : [];
+let lastLyricRow = null;
+function syncToMainTime(t) {{
+  if (typeof window.__activateChordAtTime === 'function') window.__activateChordAtTime(t);
+  if (!lyricRows.length) return;
+  // find the row whose [start,end] contains t, or the last row whose start ≤ t
+  let match = null;
+  for (const r of lyricRows) {{
+    const a = parseFloat(r.dataset.start), z = parseFloat(r.dataset.end);
+    if (t >= a && t < z) {{ match = r; break; }}
+    if (a <= t) match = r;
+  }}
+  if (match !== lastLyricRow) {{
+    if (lastLyricRow) lastLyricRow.classList.remove('active');
+    if (match) {{
+      match.classList.add('active');
+      // keep the active line visible inside the scrollable box
+      const box = lyricsBox;
+      const rTop = match.offsetTop - box.offsetTop;
+      const rBot = rTop + match.offsetHeight;
+      if (rTop < box.scrollTop + 20 || rBot > box.scrollTop + box.clientHeight - 20) {{
+        box.scrollTo({{ top: rTop - box.clientHeight / 2 + match.offsetHeight / 2, behavior: 'smooth' }});
+      }}
+    }}
+    lastLyricRow = match;
+  }}
+}}
+mainWs.on('timeupdate', syncToMainTime);
+mainWs.on('seeking', t => syncToMainTime(t));
+
 // QUICK-STATS CHIPS — anchor-like jumps with optional sample-browser side effects
 document.querySelectorAll('.qs-chip').forEach(chip => {{
   chip.addEventListener('click', e => {{
@@ -2799,14 +2840,28 @@ if (samples.length > 0) {{
     if (chNotes) chNotes.textContent = '· notes: ' + notes.map(n => n.replace('#', '♯')).join(', ');
   }}
 
+  function activateChord(c) {{
+    document.querySelectorAll('.chord.active').forEach(a => a.classList.remove('active'));
+    if (!c) return;
+    c.classList.add('active');
+    const notes = (c.dataset.notes || '').split(' ').filter(Boolean);
+    highlight(notes, c.dataset.chord || '');
+  }}
+
   document.querySelectorAll('.chord').forEach(c => {{
-    c.addEventListener('click', () => {{
-      document.querySelectorAll('.chord.active').forEach(a => a.classList.remove('active'));
-      c.classList.add('active');
-      const notes = (c.dataset.notes || '').split(' ').filter(Boolean);
-      highlight(notes, c.dataset.chord || '');
-    }});
+    c.addEventListener('click', () => activateChord(c));
   }});
+
+  // expose for main-song timeupdate sync
+  window.__activateChordAtTime = function(t) {{
+    const chips = document.querySelectorAll('.chord[data-start]');
+    let match = null;
+    for (const c of chips) {{
+      const a = parseFloat(c.dataset.start), z = parseFloat(c.dataset.end);
+      if (t >= a && t < z) {{ match = c; break; }}
+    }}
+    if (match && !match.classList.contains('active')) activateChord(match);
+  }};
 }})();
 </script>
 
