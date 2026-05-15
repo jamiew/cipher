@@ -299,12 +299,16 @@ def _chord_color(chord: str) -> tuple[float, float, float]:
 
 
 def _detect_song_sections(y: np.ndarray, sr: int, n_sections: int = 8) -> list[dict]:
-    """Use librosa structural segmentation to find section boundaries."""
+    """Use librosa structural segmentation to find section boundaries.
+    chroma-CQT's long analysis window and agglomerative clustering both bias
+    boundaries late, so we nudge every detected edge back by ~100ms to land
+    closer to the actual perceptual transition. clamps at 0 to avoid negatives."""
+    NUDGE_S = 0.100
     try:
         bounds = librosa.segment.agglomerative(librosa.feature.chroma_cqt(y=y, sr=sr), n_sections)
         bound_times = librosa.frames_to_time(bounds, sr=sr)
         duration = librosa.get_duration(y=y, sr=sr)
-        edges = list(bound_times) + [duration]
+        edges = [max(0.0, float(t) - NUDGE_S) for t in bound_times] + [duration]
         labels = [chr(ord("A") + i) for i in range(len(edges) - 1)]
         return [{"start": float(edges[i]), "end": float(edges[i + 1]), "label": labels[i]} for i in range(len(edges) - 1)]
     except Exception:
