@@ -73,6 +73,7 @@ _HMR_SCRIPT = """<script>
 (function() {
   let last = null;
   setInterval(async () => {
+    if (document.visibilityState !== 'visible') return;
     try {
       const r = await fetch('/api/mtime', { cache: 'no-store' });
       if (!r.ok) return;
