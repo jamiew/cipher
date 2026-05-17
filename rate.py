@@ -43,6 +43,26 @@ FEATURE_KEYS = [
     "seam_delta_db", "transient_quality_db", "tail_drop_db", "onset_align_ms",
 ]
 
+# Fixed vocabulary of reason tags users can attach to votes — small on purpose so the
+# diagnostics aggregation stays readable. Description doubles as the UI tooltip.
+REASON_TAGS = {
+    "too-short":         "cut off before the sample's natural end",
+    "too-long":          "drags past the musical content",
+    "cuts-attack":       "starts after the transient — missing the initial hit",
+    "cuts-tail":         "ends mid-decay — clipped release",
+    "wrong-onset":       "boundary doesn't land on a musical event",
+    "starts-mid-decay":  "starts during another note's release",
+    "noisy":             "audible artifacts, clicks, or bleed",
+    "silent":            "mostly silence, no usable content",
+    "boring":            "musically uninteresting — fine but skippable",
+    "off-key":           "wrong key for the song / harmonic mismatch",
+    "off-tempo":         "doesn't sit on the grid / phase issue",
+    "loop-mismatch":     "seams audibly when looped",
+    "perfect":           "positive flag — this is what we want more of",
+}
+DOWN_TAGS = ["too-short","too-long","cuts-attack","cuts-tail","wrong-onset","starts-mid-decay","noisy","silent","boring","off-key","off-tempo","loop-mismatch"]
+UP_TAGS   = ["perfect","loop-mismatch"]
+
 
 # --- sample index discovery ---------------------------------------------------------------------
 
@@ -202,17 +222,73 @@ def save_rating(a_id: str, b_id: str, winner: str, stem: str | None = None, song
 # --- single-sample voting ------------------------------------------------------------------------
 
 
-def save_vote(sample_id: str, vote: str, stem: str | None = None, song: str | None = None) -> dict:
-    """Single-sample thumbs vote. vote ∈ {'up', 'down'}."""
+def save_vote(sample_id: str, vote: str, stem: str | None = None, song: str | None = None,
+              reason_tags: list[str] | None = None, note: str = "") -> dict:
+    """Single-sample thumbs vote. vote ∈ {'up', 'down'}.
+    Optional reason_tags (filtered against REASON_TAGS) + free-text note feed the
+    diagnostics aggregation. Unknown tags are silently dropped."""
     if vote not in ("up", "down"):
         raise ValueError(f"bad vote: {vote}")
+    tags = [t for t in (reason_tags or []) if t in REASON_TAGS]
     entry = {
         "kind": "single", "sample_id": sample_id, "vote": vote,
+        "ts": time.time(), "stem": stem, "song": song,
+        "reason_tags": tags, "note": note or "",
+    }
+    with _lock:
+        ratings = load_ratings()
+        ratings.append(entry)
+        RATINGS_PATH.write_text(json.dumps(ratings, indent=2))
+    return entry
+
+
+def save_tweak(sample_id: str, start_offset_ms: float, end_offset_ms: float,
+               loop: bool | None = None, stem: str | None = None, song: str | None = None) -> dict:
+    """Record a boundary adjustment for a sample. Offsets are deltas in ms from the chop
+    manifest's original start/end. Multiple tweaks per sample allowed; load_tweaks() returns
+    the latest."""
+    entry = {
+        "kind": "tweak", "sample_id": sample_id,
+        "start_offset_ms": float(start_offset_ms),
+        "end_offset_ms": float(end_offset_ms),
+        "loop": loop,
         "ts": time.time(), "stem": stem, "song": song,
     }
     with _lock:
         _append_entry(entry)
     return entry
+
+
+def load_tweaks() -> dict[str, dict]:
+    """Most recent tweak per sample_id."""
+    out: dict[str, dict] = {}
+    for r in load_ratings():
+        if r.get("kind") == "tweak" and r.get("sample_id"):
+            out[r["sample_id"]] = r
+    return out
+
+
+def tag_counts() -> dict:
+    """Aggregate reason-tag counts across rated samples, broken down by
+    (strategy, stem, category) — the diagnostic table to hand to an LLM (or read yourself)
+    when deciding which chop-strategy knob to turn next."""
+    by_id = _samples_by_id()
+    by_bucket: dict[str, dict[str, int]] = {}
+    totals: dict[str, int] = {}
+    for r in load_ratings():
+        if r.get("kind") != "single":
+            continue
+        tags = r.get("reason_tags") or []
+        if not tags:
+            continue
+        s = by_id.get(r.get("sample_id", ""), {})
+        bucket = f"{s.get('strategy','?')}/{s.get('stem','?')}/{s.get('category','?')}"
+        d = by_bucket.setdefault(bucket, {})
+        for t in tags:
+            d[t] = d.get(t, 0) + 1
+            totals[t] = totals.get(t, 0) + 1
+    by_bucket_sorted = dict(sorted(by_bucket.items(), key=lambda kv: -sum(kv[1].values())))
+    return {"by_bucket": by_bucket_sorted, "totals": totals}
 
 
 def voted_ids() -> set[str]:
@@ -599,131 +675,174 @@ RATING_HTML = r"""<!doctype html>
   --good:#2d7a3e; --bad:#7a1b14;
 }
 *{box-sizing:border-box}
-body{font:14px/1.5 'JetBrains Mono', ui-monospace, monospace;background:var(--paper);color:var(--ink);margin:0;padding:0;min-height:100vh;display:flex;flex-direction:column}
-header{display:flex;justify-content:space-between;align-items:center;padding:10px 18px;border-bottom:1px solid var(--rule);background:var(--paper);position:sticky;top:0;z-index:5}
+body{font:14px/1.5 'JetBrains Mono', ui-monospace, monospace;background:var(--paper);color:var(--ink);margin:0;padding:0;min-height:100vh}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 18px;border-bottom:1px solid var(--rule);background:var(--paper);position:sticky;top:0;z-index:5;gap:10px;flex-wrap:wrap}
 h1{margin:0;font-size:13px;letter-spacing:0.12em;text-transform:uppercase;color:var(--accent);font-weight:600}
-.hdrbtns{display:flex;gap:6px}
+.hdrbtns{display:flex;gap:6px;flex-wrap:wrap}
 .hdrbtns button{background:var(--paper);color:var(--ink-soft);border:1px solid var(--rule);padding:5px 11px;border-radius:3px;cursor:pointer;font-family:inherit;font-size:12px;transition:all 0.1s}
 .hdrbtns button:hover{border-color:var(--accent);color:var(--accent)}
 .hdrbtns button.on{background:var(--accent);color:var(--paper);border-color:var(--accent)}
 .kbd{display:inline-block;padding:1px 5px;background:var(--paper-2);border:1px solid var(--rule);border-radius:3px;color:var(--ink-soft);font-size:10px;margin-left:6px;font-family:inherit}
 .hdrbtns button .kbd{margin-left:8px;background:transparent;border-color:transparent;color:var(--ink-faint)}
 .hdrbtns button.on .kbd{color:var(--paper)}
-main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px;gap:18px}
-.card{width:100%;max-width:780px;background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:22px 26px;box-shadow:0 2px 8px rgba(0,0,0,0.04)}
-.song{font-size:16px;font-weight:600;color:var(--ink);margin:0 0 4px 0;line-height:1.3}
-.sub{font-size:12px;color:var(--ink-soft);margin-bottom:18px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.sub .pill{background:var(--paper-2);border:1px solid var(--rule);padding:2px 8px;border-radius:10px;font-size:11px}
-.sub .pill.cat{background:var(--gold-soft);border-color:var(--gold)}
-.sub .pill.stem{color:var(--accent);font-weight:600}
-.player{display:flex;align-items:center;gap:14px;margin:6px 0 14px 0}
-.playbtn{width:46px;height:46px;border-radius:50%;background:var(--accent);color:var(--paper);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform 0.1s;flex-shrink:0}
+.readout{font-size:11px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+.muted{color:var(--ink-faint)}
+/* 3-column sampler layout: left rail (stem pads) · feed · right rail (action pads) */
+.shell{display:grid;grid-template-columns:140px minmax(0, 1fr) 160px;gap:14px;max-width:1100px;margin:0 auto;padding:18px 14px 60vh 14px;align-items:start}
+.rail{position:sticky;top:64px;display:flex;flex-direction:column;gap:6px;padding:10px;background:var(--paper);border:1px solid var(--rule);border-radius:8px}
+.rail .rail-h{font-size:9px;text-transform:uppercase;letter-spacing:0.1em;color:var(--ink-faint);font-weight:600;padding:4px 4px 6px 4px;border-bottom:1px solid var(--rule-soft);margin-bottom:4px}
+.pad{display:flex;align-items:center;justify-content:flex-start;gap:6px;padding:8px 10px;background:var(--paper);color:var(--ink);border:1px solid var(--rule);border-radius:5px;cursor:pointer;font-family:inherit;font-size:11px;text-align:left;transition:all 0.1s}
+.pad:hover{border-color:var(--accent);color:var(--accent)}
+.pad.on{background:var(--accent);color:var(--paper);border-color:var(--accent)}
+.pad .num{font-size:9px;opacity:0.55;font-variant-numeric:tabular-nums;margin-left:auto}
+.pad.on .num{opacity:0.75}
+.pad.good:hover{border-color:var(--good);color:var(--good);background:rgba(45,122,62,0.06)}
+.pad.bad:hover{border-color:var(--bad);color:var(--bad);background:rgba(122,27,20,0.06)}
+.pad-separator{height:1px;background:var(--rule-soft);margin:4px 2px}
+.feed{display:flex;flex-direction:column;gap:6px}
+/* COMPACT row (default) — sampler row vibe */
+.card{background:var(--paper);border:1px solid var(--rule);border-radius:5px;padding:7px 12px;transition:all 0.15s;position:relative;scroll-margin-top:80px;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:34px}
+.card:hover{border-color:var(--ink-faint)}
+.card .compact-title{flex:1;min-width:0;display:flex;align-items:center;gap:8px;overflow:hidden}
+.card .compact-title .song{font-size:12px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.card .compact-title .pill{font-size:10px}
+.card .expanded{display:none;flex:1;min-width:0}
+/* expanded body is the existing card content; flips on .focus */
+.card.focus{flex-direction:column;align-items:stretch;cursor:default;border-color:var(--accent);box-shadow:0 4px 20px rgba(122,27,20,0.10),inset 4px 0 0 var(--accent);padding:16px 18px 14px 22px;background:#fffefb;min-height:auto}
+.card.focus .compact-title{display:none}
+.card.focus .expanded{display:block}
+.card.rated-up{background:linear-gradient(90deg, rgba(45,122,62,0.08), transparent 60%);border-color:rgba(45,122,62,0.3)}
+.card.rated-down{background:linear-gradient(90deg, rgba(122,27,20,0.06), transparent 60%);opacity:0.65}
+.card.rated-skip{opacity:0.55}
+.card.focus.rated-up{background:#fdfff9}
+.card.focus.rated-down{background:#fffcfb;opacity:1}
+.cardHead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px}
+.cardHead .title{flex:1;min-width:0}
+.cardHead .song{font-weight:600;font-size:14px;color:var(--ink);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cardHead .sub{font-size:11px;color:var(--ink-soft);display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:3px}
+.pill{background:var(--paper-2);border:1px solid var(--rule);padding:1px 7px;border-radius:9px;font-size:10px}
+.pill.cat{background:var(--gold-soft);border-color:var(--gold)}
+.pill.stem{color:var(--accent);font-weight:600}
+.statusChip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.statusChip.up{background:var(--good);color:var(--paper)}
+.statusChip.down{background:var(--bad);color:var(--paper)}
+.statusChip.skip{background:var(--paper-2);color:var(--ink-faint);border:1px solid var(--rule)}
+.player{display:flex;align-items:center;gap:12px;margin:8px 0}
+.playbtn{width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--paper);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:transform 0.1s}
+.card.focus .playbtn{width:44px;height:44px}
 .playbtn:hover{background:var(--accent-2);transform:scale(1.05)}
-.playbtn:active{transform:scale(0.96)}
 .playbtn svg{fill:var(--paper);margin-left:2px}
 .playbtn.playing svg{margin-left:0}
 .wsbox{flex:1;min-width:0}
-#waveform{width:100%;height:64px;background:var(--paper-2);border-radius:4px}
-.time{font-size:11px;color:var(--ink-soft);min-width:78px;text-align:right;font-variant-numeric:tabular-nums}
-.toolbar{display:flex;gap:6px;margin:0 0 14px 0;flex-wrap:wrap}
-.toolbar button{background:var(--paper);color:var(--ink-soft);border:1px solid var(--rule);padding:4px 10px;border-radius:3px;cursor:pointer;font-family:inherit;font-size:11px}
-.toolbar button:hover{border-color:var(--accent);color:var(--accent)}
-.toolbar button.on{background:var(--gold-soft);border-color:var(--gold);color:var(--ink)}
-.metaTable{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;font-size:11px;padding:12px 14px;background:var(--paper-2);border-radius:4px;border:1px solid var(--rule-soft);margin-top:8px}
-.metaTable b{color:var(--ink-soft);font-weight:500}
-.metaTable span{color:var(--ink);font-variant-numeric:tabular-nums}
-.metaTable h5{grid-column:1/-1;margin:6px 0 2px 0;font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:var(--ink-faint);font-weight:600}
-.metaTable h5:first-child{margin-top:0}
-.votes{display:flex;gap:10px;justify-content:center;width:100%;max-width:780px}
-.votebtn{flex:1;padding:14px 16px;border-radius:6px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);cursor:pointer;font-family:inherit;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:4px;transition:all 0.1s}
-.votebtn:hover{transform:translateY(-1px);box-shadow:0 2px 8px rgba(0,0,0,0.08)}
-.votebtn.good:hover{border-color:var(--good);color:var(--good)}
-.votebtn.bad:hover{border-color:var(--bad);color:var(--bad)}
-.votebtn.nav:hover{border-color:var(--gold);color:var(--ink)}
-.votebtn .label{font-weight:600;font-size:13px}
-.votebtn .hint{font-size:10px;color:var(--ink-faint)}
-.status{font-size:11px;color:var(--ink-soft);text-align:center;max-width:780px;width:100%}
-.status .sep{color:var(--ink-faint);margin:0 6px}
+.wsbox > div{width:100%}
+.timeReadout{font-size:11px;color:var(--ink-soft);min-width:70px;text-align:right;font-variant-numeric:tabular-nums}
+.metaInline{font-size:11px;color:var(--ink-soft);display:flex;gap:10px;flex-wrap:wrap;margin-top:2px}
+.metaInline b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+.cardFooter{display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap}
+.cardFooter button{background:var(--paper);color:var(--ink-soft);border:1px solid var(--rule);padding:5px 12px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:12px;transition:all 0.1s}
+.cardFooter button:hover{border-color:var(--accent);color:var(--accent)}
+.cardFooter button.good:hover{border-color:var(--good);color:var(--good);background:rgba(45,122,62,0.05)}
+.cardFooter button.bad:hover{border-color:var(--bad);color:var(--bad);background:rgba(122,27,20,0.05)}
+.cardFooter button.on{background:var(--gold-soft);border-color:var(--gold);color:var(--ink)}
+.cardFooter .tweakReadout{font-size:11px;color:var(--accent);margin-left:auto;font-variant-numeric:tabular-nums}
+.cardFooter .resetTweakBtn{display:none}
+.cardFooter .resetTweakBtn.show{display:inline-block;color:var(--accent);border-color:var(--accent)}
+.tagrow{margin-top:10px;padding:10px 12px;background:var(--paper-2);border-radius:6px;border:1px solid var(--rule-soft);display:none;flex-direction:column;gap:8px}
+.tagrow.show{display:flex}
+.tagrow-head{font-size:11px;color:var(--ink-soft)}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{padding:3px 9px;border-radius:12px;border:1px solid var(--rule);background:var(--paper);color:var(--ink-soft);font-size:11px;cursor:pointer;font-family:inherit;display:inline-flex;gap:4px;align-items:center;transition:all 0.1s}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.chip.on{background:var(--accent);color:var(--paper);border-color:var(--accent)}
+.chip.on.up{background:var(--good);border-color:var(--good)}
+.chip .num{font-size:9px;opacity:0.55}
+.noteInput{padding:4px 8px;border:1px solid var(--rule);border-radius:3px;background:var(--paper);color:var(--ink);font-family:inherit;font-size:12px}
+.noteInput:focus{outline:none;border-color:var(--accent)}
+.feedFooter{text-align:center;color:var(--ink-faint);font-size:11px;padding:20px 0}
 .flash{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:120px;color:var(--accent);opacity:0;transition:opacity 0.2s;pointer-events:none;z-index:50;text-shadow:0 4px 16px rgba(0,0,0,0.15)}
 .flash.good{color:var(--good)}.flash.bad{color:var(--bad)}
 .flash.show{opacity:0.85}
-/* slide-in side panels — independent, only one open at a time, no scrim */
+/* slide-in side panels (filters/settings/standings/diagnostics/help) */
 .panel{position:fixed;top:0;right:0;bottom:0;width:340px;background:var(--paper);border-left:1px solid var(--rule);box-shadow:-4px 0 16px rgba(0,0,0,0.08);transform:translateX(100%);transition:transform 0.18s ease-out;z-index:20;overflow-y:auto;padding:18px 20px;font-size:12px}
 .panel.show{transform:translateX(0)}
+.panel.wide{width:520px}
 .panel h2{margin:0 0 14px 0;font-size:12px;text-transform:uppercase;letter-spacing:0.12em;color:var(--accent);font-weight:600;display:flex;justify-content:space-between;align-items:center}
 .panel h2 .closebtn{background:none;border:none;font-size:18px;color:var(--ink-faint);cursor:pointer;padding:0;line-height:1}
-.panel h2 .closebtn:hover{color:var(--accent)}
-.panel.standings{width:520px}
-.panel .row{display:grid;grid-template-columns:120px 1fr 44px;gap:8px;align-items:center;margin-bottom:8px}
+.panel .row{display:grid;grid-template-columns:130px 1fr 44px;gap:8px;align-items:center;margin-bottom:8px}
 .panel .row label{color:var(--ink-soft)}
-.panel .row input[type=range]{width:100%}
 .panel .row .val{color:var(--accent);text-align:right;font-variant-numeric:tabular-nums;font-size:11px}
+.panel .row input[type=range]{width:100%}
 .panel .row input[type=checkbox]{justify-self:start}
-.panel .row select{background:var(--paper);color:var(--ink);border:1px solid var(--rule);padding:3px 5px;font-family:inherit;font-size:11px;border-radius:3px;width:100%}
+.panel .row select,.panel .filterRow select,.panel .filterRow input{background:var(--paper);color:var(--ink);border:1px solid var(--rule);padding:4px 6px;font-family:inherit;font-size:11px;border-radius:3px;width:100%}
 .panel .filterRow{display:grid;grid-template-columns:80px 1fr;gap:8px;align-items:center;margin-bottom:8px}
-.panel .filterRow label{color:var(--ink-soft)}
-.panel .filterRow select{background:var(--paper);color:var(--ink);border:1px solid var(--rule);padding:5px 6px;font-family:inherit;font-size:11px;border-radius:3px;width:100%}
-.panel .helpkeys{margin-top:18px;font-size:10px;color:var(--ink-faint);line-height:1.7}
 .panel .actbtn{background:var(--paper);color:var(--accent);border:1px solid var(--accent);padding:6px 10px;border-radius:3px;cursor:pointer;font-family:inherit;font-size:11px}
 .panel .actbtn:hover{background:var(--accent);color:var(--paper)}
 .panel table{border-collapse:collapse;width:100%;font-size:11px;margin-top:6px}
 .panel th,.panel td{padding:4px 6px;border-bottom:1px solid var(--rule-soft);text-align:left}
-.panel th{color:var(--ink-faint);font-weight:500;font-size:10px;text-transform:uppercase;letter-spacing:0.08em}
-.muted{color:var(--ink-faint)}
+.panel th{color:var(--ink-faint);font-weight:500;font-size:10px;text-transform:uppercase}
+.helpkeys{margin-top:18px;font-size:10px;color:var(--ink-faint);line-height:1.7}
+/* tweak region cursor in wavesurfer */
+.tweaking [part="region"]{cursor:ew-resize}
 </style></head>
 <body>
 <header>
-  <h1>SAMPLE RATING — single</h1>
+  <h1>SAMPLE RATING — feed</h1>
+  <div class="readout" id="readout"></div>
   <div class="hdrbtns">
     <button id="filtersBtn" title="filter the sample pool (F)">filters <span class="kbd">F</span></button>
     <button id="settingsBtn" title="playback &amp; UX settings (S)">settings <span class="kbd">S</span></button>
-    <button id="standingsBtn" title="vote tallies + reward model standings (Tab)">standings <span class="kbd">Tab</span></button>
-    <button onclick="location.href='/rate/favorites'" title="view + download your favorites">★ favorites</button>
+    <button id="standingsBtn" title="vote tallies + BT standings (Tab)">standings <span class="kbd">Tab</span></button>
+    <button id="diagBtn" title="reason-tag diagnostics (G)">diagnostics <span class="kbd">G</span></button>
     <button id="helpBtn" title="keyboard shortcuts (?)">? <span class="kbd">?</span></button>
   </div>
 </header>
-<main>
-  <div class="card" id="card">
-    <div class="song" id="song">loading…</div>
-    <div class="sub" id="sub"></div>
-    <div class="player">
-      <button class="playbtn" id="playBtn" title="play / pause (Space)">
-        <svg viewBox="0 0 16 16" width="16" height="16"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg>
-      </button>
-      <div class="wsbox"><div id="waveform"></div></div>
-      <div class="time" id="time">0:00 / 0:00</div>
-    </div>
-    <div class="toolbar">
-      <button id="loopBtn" title="toggle loop on this sample (L)">⟳ loop <span class="kbd">L</span></button>
-      <button id="restartBtn" title="restart from beginning (0)">↺ restart <span class="kbd">0</span></button>
-      <button id="speedBtn" title="cycle playback speed (X)">1.00× <span class="kbd">X</span></button>
-      <button id="metaBtn" title="show/hide all metadata (M)">▾ details <span class="kbd">M</span></button>
-    </div>
-    <div class="metaTable" id="metaTable" style="display:none"></div>
-  </div>
-  <div class="votes">
-    <button class="votebtn nav" id="backBtn" title="previous sample (←)">
-      <span class="label">← back</span><span class="hint">previous, no vote</span>
-    </button>
-    <button class="votebtn bad" id="badBtn" title="vote bad (↓)">
-      <span class="label">↓ bad</span><span class="hint">don't keep</span>
-    </button>
-    <button class="votebtn good" id="goodBtn" title="vote good (↑)">
-      <span class="label">↑ good</span><span class="hint">keep this one</span>
-    </button>
-    <button class="votebtn nav" id="skipBtn" title="skip without voting (→)">
-      <span class="label">→ skip</span><span class="hint">next, no vote</span>
-    </button>
-  </div>
-  <div class="status" id="status">
-    <span id="counts">↑0 · ↓0</span><span class="sep">·</span>
-    <span id="filterReadout">no filters</span><span class="sep">·</span>
-    <span id="hint" class="muted"></span>
-  </div>
-</main>
+<div class="shell">
+  <aside class="rail" id="leftRail">
+    <div class="rail-h">stem</div>
+    <button class="pad stem-pad" data-stem="">all <span class="num"></span></button>
+    <button class="pad stem-pad" data-stem="drums">drums <span class="num"></span></button>
+    <button class="pad stem-pad" data-stem="bass">bass <span class="num"></span></button>
+    <button class="pad stem-pad" data-stem="vocals">vocals <span class="num"></span></button>
+    <button class="pad stem-pad" data-stem="guitar">guitar <span class="num"></span></button>
+    <button class="pad stem-pad" data-stem="piano">piano <span class="num"></span></button>
+    <button class="pad stem-pad" data-stem="other">other <span class="num"></span></button>
+    <div class="pad-separator"></div>
+    <div class="rail-h">category</div>
+    <button class="pad cat-pad" data-cat="">all</button>
+    <button class="pad cat-pad" data-cat="drum-oneshot">drum-1shot</button>
+    <button class="pad cat-pad" data-cat="pitched-oneshot">pitched-1shot</button>
+    <button class="pad cat-pad" data-cat="vocal-phrase">vocal-phrase</button>
+    <button class="pad cat-pad" data-cat="1-bar">1-bar</button>
+    <button class="pad cat-pad" data-cat="2-bar">2-bar</button>
+    <button class="pad cat-pad" data-cat="4-bar">4-bar</button>
+    <button class="pad cat-pad" data-cat="8-bar">8-bar</button>
+    <button class="pad cat-pad" data-cat="loop">loop</button>
+  </aside>
+
+  <main class="feed" id="feed"></main>
+
+  <aside class="rail" id="rightRail">
+    <div class="rail-h">vote</div>
+    <button class="pad good" data-action="up" title="vote good (↑)">↑ good <span class="num">W</span></button>
+    <button class="pad bad" data-action="down" title="vote bad (↓)">↓ bad <span class="num">X</span></button>
+    <div class="pad-separator"></div>
+    <div class="rail-h">navigate</div>
+    <button class="pad" data-action="prev" title="prev (←)">← back <span class="num">A</span></button>
+    <button class="pad" data-action="next" title="next (→)">→ skip <span class="num">D</span></button>
+    <div class="pad-separator"></div>
+    <div class="rail-h">player</div>
+    <button class="pad" data-action="play" title="play/pause (Space)">▶/⏸ <span class="num">⎵</span></button>
+    <button class="pad" data-action="loop" title="loop (L)">⟳ loop <span class="num">L</span></button>
+    <button class="pad" data-action="restart" title="restart (0)">↺ start <span class="num">0</span></button>
+    <div class="pad-separator"></div>
+    <div class="rail-h">edit</div>
+    <button class="pad" data-action="tweak" title="tweak handles (E)">✎ tweak <span class="num">E</span></button>
+    <button class="pad" data-action="resetTweak" title="reset tweak (⌫)">⟲ reset</button>
+  </aside>
+</div>
+<div class="feedFooter" id="feedFooter">scroll for more · ↑ good · ↓ bad · ← prev · → next · Space play</div>
 <div class="flash" id="flash"></div>
 
-<!-- panels (slide in from right, one at a time) -->
 <div class="panel" id="filtersPanel">
   <h2>filters <button class="closebtn" data-close>×</button></h2>
   <div class="filterRow"><label>stem</label><select id="fStem"></select></div>
@@ -732,255 +851,524 @@ main{flex:1;display:flex;flex-direction:column;align-items:center;justify-conten
   <div class="filterRow"><label>song</label><select id="fSong"></select></div>
   <div class="filterRow"><label></label><button class="actbtn" id="clearFiltersBtn">clear all (Shift+F)</button></div>
   <div class="filterRow"><label></label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="excludeVotedCb" checked> hide already-voted</label></div>
-  <p class="muted" style="margin-top:14px;font-size:10px">selecting a filter loads a new sample matching it</p>
+  <p class="muted" style="margin-top:14px;font-size:10px">changing a filter reloads the feed from the top</p>
 </div>
-
 <div class="panel" id="settingsPanel">
   <h2>playback / UX <button class="closebtn" data-close>×</button></h2>
   <div id="settingsBody"></div>
 </div>
-
-<div class="panel standings" id="standingsPanel">
+<div class="panel wide" id="standingsPanel">
   <h2>standings <button class="closebtn" data-close>×</button></h2>
   <div id="standingsBody">loading…</div>
 </div>
-
+<div class="panel wide" id="diagPanel">
+  <h2>diagnostics <button class="closebtn" data-close>×</button></h2>
+  <div id="diagBody">loading…</div>
+</div>
 <div class="panel" id="helpPanel">
   <h2>keyboard shortcuts <button class="closebtn" data-close>×</button></h2>
   <table>
     <tr><th>key</th><th>action</th></tr>
-    <tr><td><span class="kbd">↑</span> / <span class="kbd">W</span></td><td>vote <b>good</b></td></tr>
-    <tr><td><span class="kbd">↓</span> / <span class="kbd">S</span></td><td>vote <b>bad</b></td></tr>
-    <tr><td><span class="kbd">→</span> / <span class="kbd">D</span></td><td>skip (no vote)</td></tr>
+    <tr><td><span class="kbd">↑</span> / <span class="kbd">W</span></td><td>vote <b>good</b> (advances)</td></tr>
+    <tr><td><span class="kbd">↓</span> / <span class="kbd">X</span></td><td>vote <b>bad</b> (advances)</td></tr>
+    <tr><td><span class="kbd">→</span> / <span class="kbd">D</span></td><td>next sample (no vote)</td></tr>
     <tr><td><span class="kbd">←</span> / <span class="kbd">A</span></td><td>previous sample</td></tr>
-    <tr><td><span class="kbd">Space</span></td><td>play / pause</td></tr>
-    <tr><td><span class="kbd">L</span></td><td>toggle loop</td></tr>
-    <tr><td><span class="kbd">0</span></td><td>restart from beginning</td></tr>
-    <tr><td><span class="kbd">X</span></td><td>cycle playback speed</td></tr>
-    <tr><td><span class="kbd">M</span></td><td>show/hide details</td></tr>
-    <tr><td><span class="kbd">R</span></td><td>re-roll (new sample, no vote)</td></tr>
-    <tr><td><span class="kbd">F</span></td><td>filters panel</td></tr>
-    <tr><td><span class="kbd">Shift+F</span></td><td>clear filters</td></tr>
-    <tr><td><span class="kbd">S</span></td><td>settings panel</td></tr>
-    <tr><td><span class="kbd">Tab</span></td><td>standings panel</td></tr>
+    <tr><td><span class="kbd">Space</span></td><td>play / pause focused</td></tr>
+    <tr><td><span class="kbd">L</span></td><td>toggle loop on focused</td></tr>
+    <tr><td><span class="kbd">0</span></td><td>restart focused from start</td></tr>
+    <tr><td><span class="kbd">E</span></td><td>toggle tweak handles on focused waveform</td></tr>
+    <tr><td><span class="kbd">[</span> / <span class="kbd">]</span></td><td>nudge tweak start −/+ 20ms (Shift = 100ms)</td></tr>
+    <tr><td><span class="kbd">{</span> / <span class="kbd">}</span></td><td>nudge tweak end −/+ 20ms</td></tr>
+    <tr><td><span class="kbd">⌫</span></td><td>reset tweak</td></tr>
+    <tr><td><span class="kbd">1</span>–<span class="kbd">9</span></td><td>toggle reason chip (when tag-row open)</td></tr>
+    <tr><td><span class="kbd">Enter</span></td><td>submit vote with selected tags</td></tr>
+    <tr><td><span class="kbd">F</span></td><td>filters panel · <span class="kbd">Shift+F</span> clear</td></tr>
+    <tr><td><span class="kbd">S</span></td><td>settings · <span class="kbd">G</span> diagnostics · <span class="kbd">Tab</span> standings</td></tr>
     <tr><td><span class="kbd">T</span></td><td>train reward model</td></tr>
-    <tr><td><span class="kbd">?</span></td><td>this help</td></tr>
-    <tr><td><span class="kbd">Esc</span></td><td>close panel</td></tr>
+    <tr><td><span class="kbd">Esc</span></td><td>cancel tag row / close panel</td></tr>
   </table>
 </div>
 
 <script type="module">
 import WaveSurfer from 'https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.esm.js';
+import RegionsPlugin from 'https://unpkg.com/wavesurfer.js@7/dist/plugins/regions.esm.js';
 
-// --- settings (persisted to localStorage) ------------------------------------
+// --- settings (persisted) ---------------------------------------------------
 const DEFAULTS = {
-  loopMode: 'auto',        // off | on | auto
-  loopThresholdSec: 1.5,
-  autoplay: true,
-  volume: 0.9,
-  playbackRate: 1.0,
-  gapMs: 200,
-  autoAdvance: true,
-  showDetailsByDefault: false,
-  speedCycle: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0],
+  loopMode: 'auto', loopThresholdSec: 1.5,
+  autoplay: true, volume: 0.9, playbackRate: 1.0,
+  gapMs: 200, autoAdvance: true,
+  requireTags: false,        // false: vote immediately; true: pop chip row first
+  pageSize: 12,
   filters: {stem:'', category:'', strategy:'', song:''},
   excludeVoted: true,
 };
-let settings = loadSettings();
-function loadSettings(){
+let settings = (() => {
   try {
     const raw = localStorage.getItem('rateSettings');
-    const parsed = raw ? JSON.parse(raw) : {};
-    const merged = Object.assign({}, DEFAULTS, parsed);
-    merged.filters = Object.assign({}, DEFAULTS.filters, parsed.filters || {});
-    return merged;
+    const p = raw ? JSON.parse(raw) : {};
+    const m = Object.assign({}, DEFAULTS, p);
+    m.filters = Object.assign({}, DEFAULTS.filters, p.filters || {});
+    return m;
   } catch(e){ return Object.assign({}, DEFAULTS); }
-}
+})();
 function saveSettings(){ localStorage.setItem('rateSettings', JSON.stringify(settings)); }
 
-// --- state -------------------------------------------------------------------
-let current = null;       // current sample
-let history = [];         // stack of past samples (for ← back)
-let ws = null;            // wavesurfer instance
+// --- state ------------------------------------------------------------------
+const feedEl = document.getElementById('feed');
+const flash  = document.getElementById('flash');
+const readoutEl = document.getElementById('readout');
+const cards = [];   // {sample, el, ws, regionsPlugin, region, hydrated, voted, tweak, tweakMode, ratingChip}
+let focusIdx = -1;
 let counts = {n_up:0, n_down:0};
-let panelOpen = null;     // id of currently open panel
-let paneLoopOverride = null;
-
-const playBtn = document.getElementById('playBtn');
-const loopBtn = document.getElementById('loopBtn');
-const restartBtn = document.getElementById('restartBtn');
-const speedBtn = document.getElementById('speedBtn');
-const metaBtn = document.getElementById('metaBtn');
-const timeEl = document.getElementById('time');
-const songEl = document.getElementById('song');
-const subEl = document.getElementById('sub');
-const metaTable = document.getElementById('metaTable');
-const flash = document.getElementById('flash');
-const countsEl = document.getElementById('counts');
-const filterReadoutEl = document.getElementById('filterReadout');
-const hintEl = document.getElementById('hint');
+let loading = false;
+let TAGS = {tags:{}, down:[], up:[]};
+let pendingVote = null;   // {cardIdx, direction}
+fetch('/api/rate/tags').then(r=>r.json()).then(t => TAGS = t);
 
 // --- helpers ----------------------------------------------------------------
-function fmt(t){ if (!isFinite(t)) return '0:00'; const m = Math.floor(t/60), s = Math.floor(t%60); return m + ':' + String(s).padStart(2,'0'); }
-function setPlayBtn(playing){
-  playBtn.classList.toggle('playing', playing);
-  playBtn.querySelector('.play-icon').style.display = playing ? 'none' : '';
-  playBtn.querySelector('.pause-icon').style.display = playing ? '' : 'none';
+function fmt(t){ if (!isFinite(t)) return '0:00'; const m=Math.floor(t/60), s=Math.floor(t%60); return m+':'+String(s).padStart(2,'0'); }
+function fmtN(v){ return (v==null||isNaN(v))?'—':(Number.isInteger(v)?String(v):Number(v).toFixed(2)); }
+function flashIcon(s, cls){ flash.textContent = s; flash.className='flash show '+(cls||''); setTimeout(()=>flash.classList.remove('show'), 220); }
+function updateReadout(){
+  const filters = settings.filters;
+  const fparts = [];
+  if (filters.stem) fparts.push(filters.stem);
+  if (filters.category) fparts.push(filters.category);
+  if (filters.strategy) fparts.push(filters.strategy);
+  if (filters.song) fparts.push(filters.song.slice(0,18));
+  readoutEl.textContent = `↑${counts.n_up} · ↓${counts.n_down}` + (fparts.length ? ' · filter: '+fparts.join(' · ') : '');
 }
-function shouldLoop(sample){
-  if (paneLoopOverride !== null) return paneLoopOverride;
+function shouldLoop(sample, override){
+  if (override === true || override === false) return override;
   if (settings.loopMode === 'off') return false;
   if (settings.loopMode === 'on') return true;
   return (sample?.features?.dur_sec ?? 0) >= settings.loopThresholdSec;
 }
-function flashIcon(s, cls){ flash.textContent = s; flash.className = 'flash show ' + (cls||''); setTimeout(()=>flash.classList.remove('show'), 220); }
 
-// --- player -----------------------------------------------------------------
-function destroyWs(){ if (ws) { try { ws.destroy(); } catch(e){} ws = null; } }
-function buildPlayer(sample){
-  destroyWs();
-  ws = WaveSurfer.create({
-    container: '#waveform',
-    url: sample.wav_url,
-    waveColor: '#a09c92',
-    progressColor: '#7a1b14',
-    cursorColor: '#16140f',
-    cursorWidth: 1,
-    height: 64,
-    barWidth: 2,
-    barGap: 1,
-    barRadius: 1,
-    normalize: true,
-    autoplay: settings.autoplay,
+// --- card construction ------------------------------------------------------
+function buildCard(sample, idx){
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.dataset.idx = idx;
+  el.dataset.sid = sample.id;
+  const cat = sample.category ? `<span class="pill cat">${sample.category}</span>` : '';
+  const f = sample.features || {};
+  el.innerHTML = `
+    <div class="compact-title">
+      <span class="pill stem">${sample.stem}</span>
+      <span class="song" title="${sample.song}">${sample.song} · <span class="muted">${sample.mode}${sample.bars?' '+sample.bars+'b':''}</span></span>
+      ${cat}
+      <span class="statusChip" style="display:none"></span>
+    </div>
+    <div class="expanded">
+      <div class="cardHead">
+        <div class="title">
+          <div class="song" title="${sample.song}">${sample.song}</div>
+          <div class="sub">
+            <span class="pill stem">${sample.stem}</span>
+            <span class="pill">${sample.strategy}</span>
+            <span class="pill">${sample.mode}${sample.bars?' '+sample.bars+'bar':''}</span>
+            ${cat}
+          </div>
+        </div>
+        <span class="statusChip" style="display:none"></span>
+      </div>
+      <div class="player">
+        <button class="playbtn" title="play/pause (Space)">
+          <svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg>
+        </button>
+        <div class="wsbox"><div class="waveform"></div></div>
+        <div class="timeReadout">0:00 / —</div>
+      </div>
+      <div class="metaInline">
+        <span>dur <b>${fmtN(f.dur_sec)}s</b></span>
+        <span>rms <b>${fmtN(f.rms_dbfs)}dB</b></span>
+        <span>peak <b>${fmtN(f.peak_dbfs)}dB</b></span>
+        <span>tq <b>${fmtN(f.transient_quality_db)}dB</b></span>
+        <span>align <b>${fmtN(f.onset_align_ms)}ms</b></span>
+      </div>
+      <div class="cardFooter">
+        <span class="tweakReadout"></span>
+        <button class="resetTweakBtn" data-act="resetTweak" title="reset tweak (⌫)">⟲ reset</button>
+      </div>
+      <div class="tagrow">
+        <div class="tagrow-head"></div>
+        <div class="chips"></div>
+        <input class="noteInput" type="text" placeholder="optional note (free text)">
+      </div>
+    </div>
+  `;
+  feedEl.appendChild(el);
+  const card = {
+    sample, el, ws: null, regionsPlugin: null, region: null,
+    hydrated: false, voted: false, tweak: {start_ms:0, end_ms:0},
+    tweakMode: false, paneLoopOverride: null,
+  };
+  cards.push(card);
+  attachCardHandlers(card);
+  observer.observe(el);
+  return card;
+}
+
+function attachCardHandlers(card){
+  const el = card.el;
+  el.addEventListener('click', e => {
+    if (e.target.closest('button,input')) return;
+    setFocus(card, {scrollIntoView: !card.el.classList.contains('focus')});
   });
-  ws.on('ready', () => {
-    ws.setVolume(settings.volume);
-    ws.setPlaybackRate(settings.playbackRate);
-    const l = shouldLoop(sample);
-    ws.setOptions({ /* no-op; wavesurfer media handles loop via underlying audio */ });
-    // wavesurfer v7 uses an underlying <audio>, but it doesn't expose it directly.
-    // we manage loop by listening to 'finish' and seeking+playing again.
-    timeEl.textContent = '0:00 / ' + fmt(ws.getDuration());
-    loopBtn.classList.toggle('on', l);
-    if (settings.autoplay) { setPlayBtn(true); }
+  const pb = el.querySelector('.playbtn');
+  if (pb) pb.addEventListener('click', e => { e.stopPropagation(); ensureHydrated(card); togglePlay(card); setFocus(card); });
+  const reset = el.querySelector('[data-act=resetTweak]');
+  if (reset) reset.addEventListener('click', e => { e.stopPropagation(); resetTweak(card); });
+  const noteInput = el.querySelector('.noteInput');
+  if (noteInput) noteInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); submitPendingVote(); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeTagRow(card); }
   });
-  ws.on('play', () => setPlayBtn(true));
-  ws.on('pause', () => setPlayBtn(false));
-  ws.on('finish', () => {
-    if (shouldLoop(current)) {
-      ws.seekTo(0); ws.play();
-    } else {
-      setPlayBtn(false);
+}
+
+// --- right rail action pads (operate on focused card) -----------------------
+document.querySelectorAll('#rightRail [data-action]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const act = btn.dataset.action;
+    const f = focusCard();
+    if (act === 'up' || act === 'down') { if (f) vote(f, act); return; }
+    if (act === 'prev') { flashIcon('←'); advance(-1); return; }
+    if (act === 'next') { flashIcon('→'); advance(1); return; }
+    if (!f) return;
+    if (act === 'play') { ensureHydrated(f); togglePlay(f); }
+    else if (act === 'loop') togglePaneLoop(f);
+    else if (act === 'restart') restartCard(f);
+    else if (act === 'tweak') toggleTweakMode(f);
+    else if (act === 'resetTweak') resetTweak(f);
+  });
+});
+
+// --- left rail stem + category pads -----------------------------------------
+function refreshRailPadActive(){
+  document.querySelectorAll('.stem-pad').forEach(b => b.classList.toggle('on', (settings.filters.stem || '') === b.dataset.stem));
+  document.querySelectorAll('.cat-pad').forEach(b => b.classList.toggle('on', (settings.filters.category || '') === b.dataset.cat));
+}
+document.querySelectorAll('.stem-pad').forEach(btn => {
+  btn.addEventListener('click', () => {
+    settings.filters.stem = btn.dataset.stem;
+    saveSettings(); refreshRailPadActive(); updateReadout();
+    const sel = document.getElementById('fStem'); if (sel) sel.value = btn.dataset.stem;
+    loadMore(true);
+  });
+});
+document.querySelectorAll('.cat-pad').forEach(btn => {
+  btn.addEventListener('click', () => {
+    settings.filters.category = btn.dataset.cat;
+    saveSettings(); refreshRailPadActive(); updateReadout();
+    const sel = document.getElementById('fCategory'); if (sel) sel.value = btn.dataset.cat;
+    loadMore(true);
+  });
+});
+
+// --- player lifecycle (lazy, only for focused/near-focused cards) -----------
+function ensureHydrated(card){
+  if (card.hydrated) return;
+  card.hydrated = true;
+  const waveEl = card.el.querySelector('.waveform');
+  card.regionsPlugin = RegionsPlugin.create();
+  card.ws = WaveSurfer.create({
+    container: waveEl, url: card.sample.wav_url,
+    waveColor:'#a09c92', progressColor:'#7a1b14', cursorColor:'#16140f', cursorWidth:1,
+    height: 56, barWidth: 2, barGap: 1, barRadius: 1, normalize: true,
+    plugins: [card.regionsPlugin],
+  });
+  card.ws.on('ready', async () => {
+    card.ws.setVolume(settings.volume);
+    card.ws.setPlaybackRate(settings.playbackRate);
+    updateTimeReadout(card, 0);
+    // pull any saved tweak for this sample
+    try {
+      const r = await fetch('/api/rate/tweak?sample_id=' + encodeURIComponent(card.sample.id));
+      const t = await r.json();
+      if (t && typeof t === 'object') card.tweak = {start_ms: t.start_offset_ms||0, end_ms: t.end_offset_ms||0};
+    } catch(e){}
+    updateTweakReadout(card); refreshRegion(card);
+    if (card === focusCard() && settings.autoplay) play(card);
+  });
+  card.ws.on('play', () => setPlayingIcon(card, true));
+  card.ws.on('pause', () => setPlayingIcon(card, false));
+  card.ws.on('finish', () => {
+    if (shouldLoop(card.sample, card.paneLoopOverride)) { seekToTweakStart(card); card.ws.play(); }
+    else setPlayingIcon(card, false);
+  });
+  card.ws.on('timeupdate', t => {
+    updateTimeReadout(card, t);
+    if (tweakActive(card)) {
+      const { end } = regionBounds(card);
+      if (t >= end) { card.ws.pause(); card.ws.seekTo(regionBounds(card).start / card.ws.getDuration()); if (shouldLoop(card.sample, card.paneLoopOverride)) card.ws.play(); }
     }
   });
-  ws.on('timeupdate', t => {
-    timeEl.textContent = fmt(t) + ' / ' + fmt(ws.getDuration());
+}
+function destroyPlayer(card){
+  if (card.ws) { try { card.ws.destroy(); } catch(e){} }
+  card.ws = null; card.regionsPlugin = null; card.region = null; card.hydrated = false;
+}
+function setPlayingIcon(card, p){
+  const btn = card.el.querySelector('.playbtn');
+  btn.classList.toggle('playing', p);
+  btn.querySelector('.play-icon').style.display = p ? 'none' : '';
+  btn.querySelector('.pause-icon').style.display = p ? '' : 'none';
+}
+function updateTimeReadout(card, t){
+  const el = card.el.querySelector('.timeReadout');
+  const dur = card.ws ? card.ws.getDuration() : 0;
+  el.textContent = fmt(t) + ' / ' + fmt(dur);
+}
+function play(card){ if (card.ws) { seekToTweakStart(card); card.ws.play().catch(()=>{}); } }
+function togglePlay(card){
+  if (!card.ws) return;
+  if (card.ws.isPlaying()) card.ws.pause();
+  else play(card);
+}
+function pauseAllExcept(skip){
+  for (const c of cards) if (c !== skip && c.ws && c.ws.isPlaying()) c.ws.pause();
+}
+
+// --- focus management -------------------------------------------------------
+function focusCard(){ return focusIdx >= 0 ? cards[focusIdx] : null; }
+function setFocus(card, opts = {}){
+  if (!card) return;
+  const newIdx = cards.indexOf(card);
+  if (newIdx === focusIdx) {
+    if (opts.scrollIntoView) card.el.scrollIntoView({behavior:'smooth', block:'center'});
+    return;
+  }
+  const prev = focusCard();
+  if (prev) prev.el.classList.remove('focus');
+  focusIdx = newIdx;
+  card.el.classList.add('focus');
+  ensureHydrated(card);
+  // hydrate neighbors so play has low latency when user moves
+  for (const offset of [-1, 1, 2]) {
+    const n = cards[newIdx + offset];
+    if (n) ensureHydrated(n);
+  }
+  // unhydrate far-away cards to save memory
+  cards.forEach((c, i) => {
+    if (Math.abs(i - newIdx) > 5 && c.hydrated) destroyPlayer(c);
+  });
+  pauseAllExcept(card);
+  if (settings.autoplay && card.ws && card.ws.getDuration() > 0) play(card);
+  if (opts.scrollIntoView) card.el.scrollIntoView({behavior:'smooth', block:'center'});
+}
+
+// IntersectionObserver: focus = the card whose center is closest to viewport center.
+// Only updates focus on natural scroll (not when we're programmatically scrolling).
+const observer = new IntersectionObserver((entries) => {
+  // pick the most-visible card
+  let best = null, bestRatio = 0;
+  for (const e of entries) {
+    if (e.intersectionRatio > bestRatio) { best = e; bestRatio = e.intersectionRatio; }
+  }
+  if (best && best.isIntersecting && bestRatio > 0.6) {
+    const idx = parseInt(best.target.dataset.idx, 10);
+    if (idx !== focusIdx && cards[idx]) setFocus(cards[idx]);
+  }
+}, { threshold: [0.3, 0.6, 0.9], rootMargin: '-20% 0px -40% 0px' });
+
+// --- tweak ------------------------------------------------------------------
+function tweakActive(card){ return card.tweak.start_ms !== 0 || card.tweak.end_ms !== 0; }
+function updateTweakReadout(card){
+  const el = card.el.querySelector('.tweakReadout');
+  const btn = card.el.querySelector('[data-act=resetTweak]');
+  if (!tweakActive(card)) { el.textContent = ''; btn.classList.remove('show'); }
+  else {
+    const s = (card.tweak.start_ms >= 0 ? '+' : '') + card.tweak.start_ms.toFixed(0);
+    const e = (card.tweak.end_ms   >= 0 ? '+' : '') + card.tweak.end_ms.toFixed(0);
+    el.textContent = `start ${s}ms · end ${e}ms`;
+    btn.classList.add('show');
+  }
+}
+function regionBounds(card){
+  const dur = card.ws ? card.ws.getDuration() : 0;
+  const start = Math.max(0, card.tweak.start_ms / 1000);
+  const end = Math.min(dur, dur + card.tweak.end_ms / 1000);
+  return { start, end: Math.max(start + 0.01, end) };
+}
+function refreshRegion(card){
+  if (!card.ws || !card.regionsPlugin) return;
+  if (card.region) { try { card.region.remove(); } catch(e){} card.region = null; }
+  if (!(card.tweakMode || tweakActive(card))) return;
+  const { start, end } = regionBounds(card);
+  card.region = card.regionsPlugin.addRegion({
+    start, end, color: 'rgba(122,27,20,0.10)',
+    drag: false, resize: card.tweakMode, id: 'tweak',
+  });
+  card.region.on('update-end', () => {
+    const dur = card.ws.getDuration();
+    card.tweak.start_ms = +(card.region.start * 1000).toFixed(0);
+    card.tweak.end_ms   = +((card.region.end - dur) * 1000).toFixed(0);
+    updateTweakReadout(card); persistTweak(card);
   });
 }
-
-playBtn.addEventListener('click', () => { if (!ws) return; if (ws.isPlaying()) ws.pause(); else ws.play(); });
-loopBtn.addEventListener('click', () => { paneLoopOverride = !(loopBtn.classList.contains('on')); loopBtn.classList.toggle('on', paneLoopOverride); });
-restartBtn.addEventListener('click', () => { if (!ws) return; ws.seekTo(0); ws.play(); });
-speedBtn.addEventListener('click', cycleSpeed);
-metaBtn.addEventListener('click', toggleMeta);
-
-function cycleSpeed(){
-  const cycle = settings.speedCycle;
-  const i = cycle.indexOf(settings.playbackRate);
-  settings.playbackRate = cycle[(i + 1) % cycle.length];
-  speedBtn.textContent = settings.playbackRate.toFixed(2) + '× ';
-  speedBtn.innerHTML = settings.playbackRate.toFixed(2) + '× <span class="kbd">X</span>';
-  saveSettings();
-  if (ws) ws.setPlaybackRate(settings.playbackRate);
+let saveTweakTimer = null;
+function persistTweak(card){
+  clearTimeout(saveTweakTimer);
+  saveTweakTimer = setTimeout(() => {
+    fetch('/api/rate/tweak', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({sample_id: card.sample.id, start_offset_ms: card.tweak.start_ms,
+        end_offset_ms: card.tweak.end_ms, stem: card.sample.stem, song: card.sample.song})});
+  }, 350);
 }
-function toggleMeta(){
-  const open = metaTable.style.display !== 'none';
-  metaTable.style.display = open ? 'none' : 'grid';
-  metaBtn.innerHTML = (open ? '▾' : '▴') + ' details <span class="kbd">M</span>';
+function nudge(card, which, deltaMs){
+  if (!card.ws) return;
+  if (which === 'start') card.tweak.start_ms = +(card.tweak.start_ms + deltaMs).toFixed(0);
+  else                   card.tweak.end_ms   = +(card.tweak.end_ms + deltaMs).toFixed(0);
+  const dur = card.ws.getDuration() * 1000;
+  card.tweak.start_ms = Math.max(0, Math.min(dur - 50, card.tweak.start_ms));
+  card.tweak.end_ms   = Math.max(50 - dur, Math.min(0, card.tweak.end_ms));
+  updateTweakReadout(card); refreshRegion(card); persistTweak(card);
+}
+function resetTweak(card){
+  card.tweak = {start_ms: 0, end_ms: 0};
+  updateTweakReadout(card); refreshRegion(card);
+  fetch('/api/rate/tweak', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({sample_id: card.sample.id, start_offset_ms: 0, end_offset_ms: 0,
+      stem: card.sample.stem, song: card.sample.song})});
+}
+function toggleTweakMode(card){
+  card.tweakMode = !card.tweakMode;
+  card.el.querySelector('[data-act=tweak]').classList.toggle('on', card.tweakMode);
+  document.body.classList.toggle('tweaking', card.tweakMode);
+  refreshRegion(card);
+}
+function seekToTweakStart(card){
+  if (!card.ws) return;
+  const dur = card.ws.getDuration(); if (!dur) return;
+  card.ws.seekTo(regionBounds(card).start / dur);
+}
+function togglePaneLoop(card){
+  const cur = card.paneLoopOverride === null ? shouldLoop(card.sample, null) : card.paneLoopOverride;
+  card.paneLoopOverride = !cur;
+  card.el.querySelector('[data-act=loop]').classList.toggle('on', card.paneLoopOverride);
+}
+function restartCard(card){
+  ensureHydrated(card); if (!card.ws) return;
+  seekToTweakStart(card); card.ws.play();
 }
 
-// --- sample loading ---------------------------------------------------------
-async function loadNext(saveToHistory = true){
-  if (saveToHistory && current) history.push(current);
+// --- voting + tag chips -----------------------------------------------------
+function openTagRow(card, direction){
+  pendingVote = {card, direction};
+  const list = direction === 'up' ? TAGS.up : TAGS.down;
+  const tagrow = card.el.querySelector('.tagrow');
+  tagrow.querySelector('.tagrow-head').innerHTML =
+    `tag this <b style="color:${direction==='up'?'var(--good)':'var(--bad)'}">${direction==='up'?'↑ good':'↓ bad'}</b> · 1-9 toggle · Enter submit · Esc skip`;
+  const chips = tagrow.querySelector('.chips');
+  chips.innerHTML = list.map((t, i) => {
+    const desc = (TAGS.tags||{})[t] || '';
+    return `<button class="chip ${direction}" data-tag="${t}" title="${desc}"><span class="num">${i+1}</span> ${t}</button>`;
+  }).join('');
+  chips.querySelectorAll('.chip').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); btn.classList.toggle('on'); }));
+  tagrow.classList.add('show');
+  setTimeout(() => tagrow.querySelector('.noteInput').focus(), 0);
+}
+function closeTagRow(card){
+  card.el.querySelector('.tagrow').classList.remove('show');
+  pendingVote = null;
+}
+function submitPendingVote(){
+  if (!pendingVote) return;
+  const {card, direction} = pendingVote;
+  const tags = Array.from(card.el.querySelectorAll('.chip.on')).map(b => b.dataset.tag);
+  const note = card.el.querySelector('.noteInput').value.trim();
+  closeTagRow(card);
+  finalizeVote(card, direction, tags, note);
+}
+async function vote(card, direction, opts = {}){
+  if (settings.requireTags && !opts.confirmed) { openTagRow(card, direction); return; }
+  finalizeVote(card, direction, [], '');
+}
+async function finalizeVote(card, direction, reason_tags, note){
+  if (card.voted) {
+    // already voted — overwrite (server just appends a new entry, that's fine)
+  }
+  flashIcon(direction === 'up' ? '↑' : '↓', direction === 'up' ? 'good' : 'bad');
+  await fetch('/api/rate/vote', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({sample_id: card.sample.id, vote: direction, stem: card.sample.stem,
+      song: card.sample.song, reason_tags, note})});
+  card.voted = direction;
+  card.el.classList.remove('rated-up','rated-down','rated-skip');
+  card.el.classList.add(direction === 'up' ? 'rated-up' : 'rated-down');
+  const chip = card.el.querySelector('.statusChip');
+  chip.className = 'statusChip ' + direction;
+  chip.style.display = '';
+  chip.textContent = direction === 'up' ? '↑ good' : '↓ bad';
+  if (direction === 'up') counts.n_up++; else counts.n_down++;
+  updateReadout();
+  if (settings.autoAdvance) setTimeout(() => advance(1), settings.gapMs);
+}
+
+// --- navigation -------------------------------------------------------------
+function advance(delta){
+  let target = focusIdx + delta;
+  if (target < 0) target = 0;
+  if (target >= cards.length - 3 && !loading) loadMore();
+  if (target >= cards.length) return;
+  setFocus(cards[target], {scrollIntoView: true});
+}
+
+// --- feed loading -----------------------------------------------------------
+async function loadMore(replace = false){
+  if (loading) return;
+  loading = true;
   const qs = new URLSearchParams();
   for (const [k,v] of Object.entries(settings.filters)) if (v) qs.set(k, v);
   qs.set('exclude_voted', settings.excludeVoted ? '1' : '0');
-  const r = await fetch('/api/rate/sample?' + qs.toString());
-  const s = await r.json();
-  if (!s) {
-    songEl.textContent = 'no samples match the current filters (or all rated)';
-    subEl.innerHTML = ''; destroyWs(); current = null;
-    return;
+  // backend returns one at a time; loop pageSize times
+  const seen = new Set(cards.map(c => c.sample.id));
+  const additions = [];
+  for (let i = 0; i < settings.pageSize; i++) {
+    const r = await fetch('/api/rate/sample?' + qs.toString() + '&_t=' + Date.now());
+    const s = await r.json();
+    if (!s) break;
+    if (seen.has(s.id)) continue;  // pick_sample is random, dedup
+    seen.add(s.id);
+    additions.push(s);
   }
-  current = s;
-  renderSample(s);
-}
-
-async function loadPrev(){
-  if (history.length === 0) { hintEl.textContent = 'no history'; setTimeout(()=>hintEl.textContent='', 1500); return; }
-  const s = history.pop();
-  current = s;
-  renderSample(s);
-}
-
-function renderSample(s){
-  paneLoopOverride = null;
-  songEl.textContent = s.song;
-  const cat = s.category ? `<span class="pill cat">${s.category}</span>` : '';
-  subEl.innerHTML = `<span class="pill stem">${s.stem}</span><span class="pill">${s.strategy}</span><span class="pill">${s.mode}${s.bars?' '+s.bars+'bar':''}</span>${cat}`;
-  renderMeta(s);
-  speedBtn.innerHTML = settings.playbackRate.toFixed(2) + '× <span class="kbd">X</span>';
-  buildPlayer(s);
-}
-
-function renderMeta(s){
-  const f = s.features || {};
-  const fmtN = v => (v == null || isNaN(v)) ? '—' : (Number.isInteger(v) ? String(v) : Number(v).toFixed(3));
-  const rows = [
-    ['provenance', [['song', s.song], ['stem', s.stem], ['strategy', s.strategy], ['category', s.category], ['mode', s.mode], ['bars', s.bars ?? '—'], ['file', s.rel_path]]],
-    ['timing & dur', [['dur_sec', fmtN(f.dur_sec) + 's']]],
-    ['audio stats', [['rms_dbfs', fmtN(f.rms_dbfs) + ' dB'], ['peak_dbfs', fmtN(f.peak_dbfs) + ' dB'], ['attack_db', fmtN(f.attack_db) + ' dB'], ['tail_db', fmtN(f.tail_db) + ' dB'], ['seam_delta_db', fmtN(f.seam_delta_db) + ' dB']]],
-    ['quality', [['transient_quality_db', fmtN(f.transient_quality_db) + ' dB'], ['tail_drop_db', fmtN(f.tail_drop_db) + ' dB'], ['onset_align_ms', fmtN(f.onset_align_ms) + ' ms']]],
-  ];
-  let html = '';
-  for (const [grp, kvs] of rows) {
-    html += `<h5>${grp}</h5>`;
-    for (const [k, v] of kvs) html += `<b>${k}</b><span>${v}</span>`;
+  if (replace) {
+    cards.forEach(c => destroyPlayer(c));
+    cards.length = 0;
+    feedEl.innerHTML = '';
+    focusIdx = -1;
   }
-  metaTable.innerHTML = html;
-  metaTable.style.display = settings.showDetailsByDefault ? 'grid' : 'none';
-  metaBtn.innerHTML = (settings.showDetailsByDefault ? '▴' : '▾') + ' details <span class="kbd">M</span>';
+  for (const s of additions) buildCard(s, cards.length);
+  if (focusIdx === -1 && cards.length) setFocus(cards[0]);
+  document.getElementById('feedFooter').textContent = additions.length === 0
+    ? 'no more samples match filters (or all voted)'
+    : 'scroll for more · ↑ good · ↓ bad · ← prev · → next · Space play';
+  loading = false;
 }
 
-// --- voting -----------------------------------------------------------------
-async function vote(v){
-  if (!current) return;
-  flashIcon(v === 'up' ? '↑' : '↓', v === 'up' ? 'good' : 'bad');
-  const sid = current.id, stem = current.stem, song = current.song;
-  await fetch('/api/rate/vote', {method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({sample_id: sid, vote: v, stem, song})});
-  if (v === 'up') counts.n_up++; else counts.n_down++;
-  updateCounts();
-  if (settings.autoAdvance) setTimeout(() => loadNext(true), settings.gapMs);
-}
+// auto-load when scrolled near the bottom
+let scrollIdle = null;
+window.addEventListener('scroll', () => {
+  clearTimeout(scrollIdle);
+  scrollIdle = setTimeout(() => {
+    const remaining = document.documentElement.scrollHeight - window.scrollY - window.innerHeight;
+    if (remaining < 600 && !loading) loadMore();
+  }, 80);
+});
 
-function updateCounts(){ countsEl.textContent = `↑${counts.n_up} · ↓${counts.n_down}`; }
-
-document.getElementById('goodBtn').addEventListener('click', () => vote('up'));
-document.getElementById('badBtn').addEventListener('click', () => vote('down'));
-document.getElementById('skipBtn').addEventListener('click', () => { flashIcon('→'); loadNext(true); });
-document.getElementById('backBtn').addEventListener('click', () => { flashIcon('←'); loadPrev(); });
-
-// --- panels (one at a time, no scrim) ---------------------------------------
+// --- panels -----------------------------------------------------------------
+let panelOpen = null;
 function openPanel(id){
   if (panelOpen === id) { closePanel(); return; }
   closePanel();
   document.getElementById(id).classList.add('show');
   panelOpen = id;
   document.querySelectorAll('.hdrbtns button').forEach(b => b.classList.remove('on'));
-  const btnMap = {filtersPanel:'filtersBtn', settingsPanel:'settingsBtn', standingsPanel:'standingsBtn', helpPanel:'helpBtn'};
-  const b = document.getElementById(btnMap[id]); if (b) b.classList.add('on');
+  const map = {filtersPanel:'filtersBtn', settingsPanel:'settingsBtn', standingsPanel:'standingsBtn', diagPanel:'diagBtn', helpPanel:'helpBtn'};
+  const b = document.getElementById(map[id]); if (b) b.classList.add('on');
   if (id === 'standingsPanel') refreshStandings();
+  if (id === 'diagPanel') refreshDiag();
   if (id === 'settingsPanel') renderSettings();
 }
 function closePanel(){
@@ -988,54 +1376,46 @@ function closePanel(){
   panelOpen = null;
   document.querySelectorAll('.hdrbtns button').forEach(b => b.classList.remove('on'));
 }
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closePanel));
 document.getElementById('filtersBtn').addEventListener('click', () => openPanel('filtersPanel'));
 document.getElementById('settingsBtn').addEventListener('click', () => openPanel('settingsPanel'));
 document.getElementById('standingsBtn').addEventListener('click', () => openPanel('standingsPanel'));
+document.getElementById('diagBtn').addEventListener('click', () => openPanel('diagPanel'));
 document.getElementById('helpBtn').addEventListener('click', () => openPanel('helpPanel'));
-document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closePanel));
 
-// --- filters panel ----------------------------------------------------------
-async function loadFilterOptions(){
+// --- filters ----------------------------------------------------------------
+async function loadFilters(){
   const r = await fetch('/api/rate/catalog-meta');
   const d = await r.json();
-  const fill = (id, src, fkey) => {
+  const fill = (id, src, fk) => {
     const sel = document.getElementById(id);
     sel.innerHTML = `<option value="">any</option>` +
       Object.entries(d[src]||{}).map(([k,n]) => `<option value="${k}">${k} (${n})</option>`).join('');
-    sel.value = settings.filters[fkey] || '';
+    sel.value = settings.filters[fk] || '';
     sel.addEventListener('change', () => {
-      settings.filters[fkey] = sel.value;
-      saveSettings();
-      updateFilterReadout();
-      loadNext(false);
+      settings.filters[fk] = sel.value; saveSettings(); updateReadout(); loadMore(true);
     });
   };
-  fill('fStem', 'stems', 'stem');
-  fill('fCategory', 'categories', 'category');
-  fill('fStrategy', 'strategies', 'strategy');
-  fill('fSong', 'songs', 'song');
+  fill('fStem','stems','stem'); fill('fCategory','categories','category');
+  fill('fStrategy','strategies','strategy'); fill('fSong','songs','song');
+  // populate counts on left-rail pads
+  document.querySelectorAll('.stem-pad').forEach(b => {
+    const stem = b.dataset.stem;
+    const n = stem ? (d.stems||{})[stem] : (d.n_total||0);
+    const numEl = b.querySelector('.num'); if (numEl) numEl.textContent = n || '';
+  });
+  refreshRailPadActive();
   document.getElementById('excludeVotedCb').checked = settings.excludeVoted;
   document.getElementById('excludeVotedCb').addEventListener('change', e => {
-    settings.excludeVoted = e.target.checked; saveSettings(); loadNext(false);
+    settings.excludeVoted = e.target.checked; saveSettings(); loadMore(true);
   });
   document.getElementById('clearFiltersBtn').addEventListener('click', clearFilters);
-  updateFilterReadout();
 }
 function clearFilters(){
   settings.filters = Object.assign({}, DEFAULTS.filters);
   saveSettings();
   ['fStem','fCategory','fStrategy','fSong'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-  updateFilterReadout();
-  loadNext(false);
-}
-function updateFilterReadout(){
-  const f = settings.filters;
-  const parts = [];
-  if (f.stem) parts.push(f.stem);
-  if (f.category) parts.push(f.category);
-  if (f.strategy) parts.push(f.strategy);
-  if (f.song) parts.push(f.song.slice(0,18));
-  filterReadoutEl.textContent = parts.length ? 'filter: ' + parts.join(' · ') : 'no filters';
+  updateReadout(); loadMore(true);
 }
 
 // --- settings panel ---------------------------------------------------------
@@ -1044,30 +1424,24 @@ function renderSettings(){
   const rows = [
     {k:'loopMode', label:'loop mode', type:'select', opts:['off','auto','on']},
     {k:'loopThresholdSec', label:'auto-loop ≥ (s)', type:'range', min:0, max:5, step:0.1},
-    {k:'autoplay', label:'autoplay on load', type:'bool'},
+    {k:'autoplay', label:'autoplay on focus', type:'bool'},
     {k:'volume', label:'volume', type:'range', min:0, max:1, step:0.05},
     {k:'playbackRate', label:'playback rate', type:'range', min:0.5, max:2, step:0.05},
     {k:'gapMs', label:'gap after vote (ms)', type:'range', min:0, max:1500, step:50},
-    {k:'autoAdvance', label:'auto-advance', type:'bool'},
-    {k:'showDetailsByDefault', label:'details open by default', type:'bool'},
+    {k:'autoAdvance', label:'auto-advance on vote', type:'bool'},
+    {k:'requireTags', label:'tag chips before vote', type:'bool'},
+    {k:'pageSize', label:'feed page size', type:'range', min:4, max:40, step:1},
   ];
   let html = '';
   for (const r of rows) {
     const v = settings[r.k];
-    let input = '', valStr = '';
-    if (r.type === 'range') {
-      input = `<input type="range" data-k="${r.k}" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}">`;
-      valStr = (typeof v === 'number') ? (Number.isInteger(v) ? v : v.toFixed(2)) : v;
-    } else if (r.type === 'bool') {
-      input = `<input type="checkbox" data-k="${r.k}" ${v ? 'checked' : ''}>`;
-      valStr = v ? 'on' : 'off';
-    } else if (r.type === 'select') {
-      input = `<select data-k="${r.k}">${r.opts.map(o => `<option value="${o}" ${o===v?'selected':''}>${o}</option>`).join('')}</select>`;
-      valStr = v;
-    }
+    let input='', valStr='';
+    if (r.type === 'range') { input = `<input type="range" data-k="${r.k}" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}">`; valStr = (typeof v==='number')?(Number.isInteger(v)?v:v.toFixed(2)):v; }
+    else if (r.type === 'bool') { input = `<input type="checkbox" data-k="${r.k}" ${v?'checked':''}>`; valStr = v?'on':'off'; }
+    else if (r.type === 'select') { input = `<select data-k="${r.k}">${r.opts.map(o => `<option value="${o}" ${o===v?'selected':''}>${o}</option>`).join('')}</select>`; valStr = v; }
     html += `<div class="row"><label>${r.label}</label>${input}<span class="val" id="val_${r.k}">${valStr}</span></div>`;
   }
-  html += `<div class="row"><label></label><button class="actbtn" id="resetBtn">reset to defaults</button><span></span></div>`;
+  html += `<div class="row"><label></label><button class="actbtn" id="resetSetBtn">reset to defaults</button><span></span></div>`;
   html += `<div class="row"><label></label><button class="actbtn" id="trainBtn">train reward model (T)</button><span></span></div>`;
   body.innerHTML = html;
   body.querySelectorAll('[data-k]').forEach(el => {
@@ -1078,34 +1452,27 @@ function renderSettings(){
       else if (el.type === 'range') v = parseFloat(el.value);
       else v = el.value;
       settings[k] = v;
-      const valSpan = document.getElementById('val_' + k);
-      if (valSpan) valSpan.textContent = (typeof v === 'number') ? (Number.isInteger(v) ? v : v.toFixed(2)) : (typeof v === 'boolean' ? (v?'on':'off') : v);
+      const vs = document.getElementById('val_'+k);
+      if (vs) vs.textContent = (typeof v==='number')?(Number.isInteger(v)?v:v.toFixed(2)):(typeof v==='boolean'?(v?'on':'off'):v);
       saveSettings();
-      applyLiveSettings();
+      // live-apply where it matters
+      for (const c of cards) { if (c.ws) { c.ws.setVolume(settings.volume); c.ws.setPlaybackRate(settings.playbackRate); } }
     });
   });
-  document.getElementById('resetBtn').addEventListener('click', () => {
+  document.getElementById('resetSetBtn').addEventListener('click', () => {
     const keepFilters = settings.filters;
-    settings = Object.assign({}, DEFAULTS);
-    settings.filters = keepFilters;
-    saveSettings();
-    renderSettings();
-    applyLiveSettings();
+    settings = Object.assign({}, DEFAULTS); settings.filters = keepFilters;
+    saveSettings(); renderSettings();
   });
   document.getElementById('trainBtn').addEventListener('click', trainModel);
 }
-function applyLiveSettings(){
-  if (ws) { ws.setVolume(settings.volume); ws.setPlaybackRate(settings.playbackRate); }
-  speedBtn.innerHTML = settings.playbackRate.toFixed(2) + '× <span class="kbd">X</span>';
-  if (current) loopBtn.classList.toggle('on', shouldLoop(current));
-}
 
-// --- standings + train ------------------------------------------------------
+// --- standings + diagnostics ------------------------------------------------
 async function refreshStandings(){
   const [vR, sR] = await Promise.all([fetch('/api/rate/vote-counts'), fetch('/api/rate/standings')]);
   const v = await vR.json();
   const d = await sR.json();
-  let html = `<p><b>${v.n_up}</b> up · <b>${v.n_down}</b> down · <span class="muted">${d.n_ratings} BT pair-ratings</span></p>`;
+  let html = `<p><b>${v.n_up}</b> up · <b>${v.n_down}</b> down · <span class="muted">${d.n_ratings||0} BT pair-ratings</span></p>`;
   html += `<h2 style="margin-top:14px">votes by stem</h2><table><tr><th>stem</th><th>up</th><th>down</th></tr>`;
   Object.entries(v.by_stem||{}).forEach(([k,x]) => { html += `<tr><td>${k}</td><td>${x.up||0}</td><td>${x.down||0}</td></tr>`; });
   html += '</table>';
@@ -1116,45 +1483,107 @@ async function refreshStandings(){
   }
   document.getElementById('standingsBody').innerHTML = html;
 }
+async function refreshDiag(){
+  const r = await fetch('/api/rate/diagnostics');
+  const d = await r.json();
+  const totals = d.totals || {};
+  const buckets = d.by_bucket || {};
+  if (!Object.keys(buckets).length) {
+    document.getElementById('diagBody').innerHTML = `<p class="muted">no tag votes yet. enable "tag chips before vote" in settings, then down-vote with tags to populate this.</p>`;
+    return;
+  }
+  const sorted = Object.entries(totals).sort((a,b) => b[1] - a[1]);
+  let html = '<h2 style="margin-top:0">totals across all rated samples</h2><table><tr><th>tag</th><th>count</th></tr>';
+  for (const [t, n] of sorted) html += `<tr><td>${t}</td><td>${n}</td></tr>`;
+  html += '</table><h2 style="margin-top:16px">by strategy / stem / category</h2>';
+  html += '<table><tr><th>bucket</th>' + sorted.map(([t]) => `<th title="${t}">${t.slice(0,8)}</th>`).join('') + '<th>sum</th></tr>';
+  for (const [bucket, counts] of Object.entries(buckets)) {
+    const sum = Object.values(counts).reduce((a,b)=>a+b, 0);
+    html += `<tr><td title="${bucket}">${bucket}</td>` + sorted.map(([t]) => `<td>${counts[t]||''}</td>`).join('') + `<td><b>${sum}</b></td></tr>`;
+  }
+  html += '</table><p class="muted" style="margin-top:14px;font-size:10px">hand this table to your favorite LLM (or read it yourself) — high counts in a bucket point to a chop-strategy knob to turn.</p>';
+  document.getElementById('diagBody').innerHTML = html;
+}
 async function trainModel(){
-  hintEl.textContent = 'training…';
+  const out = document.getElementById('readout');
+  const orig = out.textContent;
+  out.textContent = 'training…';
   const r = await fetch('/api/rate/train', {method:'POST'});
   const d = await r.json();
-  hintEl.textContent = `model: ${d.status} (${d.n_ratings||0} BT ratings)`;
-  setTimeout(()=>{hintEl.textContent='';}, 4000);
+  out.textContent = `model: ${d.status} (${d.n_ratings||0} BT ratings)`;
+  setTimeout(updateReadout, 4000);
 }
 
 // --- keyboard ---------------------------------------------------------------
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
+  // never stomp on browser shortcuts — let Cmd-R / Ctrl-T / Cmd-A / Alt-+ etc. through
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
-  // panel toggles use unshifted lowercase letters; Shift+F clears filters
+  // tag-chip row open: numbers toggle, Enter submits, Esc closes
+  if (pendingVote) {
+    if (k === 'Enter') { e.preventDefault(); submitPendingVote(); return; }
+    if (k === 'Escape') { e.preventDefault(); closeTagRow(pendingVote.card); return; }
+    if (/^[1-9]$/.test(k)) {
+      e.preventDefault();
+      const chips = pendingVote.card.el.querySelectorAll('.chip');
+      const c = chips[parseInt(k,10)-1];
+      if (c) c.classList.toggle('on');
+      return;
+    }
+  }
   if (k === 'Escape') { closePanel(); return; }
   if (k === 'Tab') { e.preventDefault(); openPanel('standingsPanel'); return; }
   if (k === '?') { e.preventDefault(); openPanel('helpPanel'); return; }
+  // Shift+F = clear filters; plain f/F = open panel
   if (k === 'F' && e.shiftKey) { e.preventDefault(); clearFilters(); return; }
   if (k === 'f' || k === 'F') { e.preventDefault(); openPanel('filtersPanel'); return; }
-  // arrows + WASD: votes & navigation
-  if (k === 'ArrowUp' || k === 'w' || k === 'W') { e.preventDefault(); vote('up'); return; }
-  if (k === 'ArrowDown') { e.preventDefault(); vote('down'); return; }
-  if (k === 'ArrowRight' || k === 'd' || k === 'D') { e.preventDefault(); flashIcon('→'); loadNext(true); return; }
-  if (k === 'ArrowLeft' || k === 'a' || k === 'A') { e.preventDefault(); flashIcon('←'); loadPrev(); return; }
-  // 's' is ambiguous: shift+S opens settings panel, plain 's' votes down (matches WASD)
-  if (k === 'S') { e.preventDefault(); openPanel('settingsPanel'); return; }
-  if (k === 's') { e.preventDefault(); vote('down'); return; }
-  // player controls
-  if (k === ' ') { e.preventDefault(); if (ws) { if (ws.isPlaying()) ws.pause(); else ws.play(); } return; }
-  if (k === 'l' || k === 'L') { e.preventDefault(); loopBtn.click(); return; }
-  if (k === '0') { e.preventDefault(); restartBtn.click(); return; }
-  if (k === 'x' || k === 'X') { e.preventDefault(); cycleSpeed(); return; }
-  if (k === 'm' || k === 'M') { e.preventDefault(); toggleMeta(); return; }
-  if (k === 'r' || k === 'R') { e.preventDefault(); loadNext(true); return; }
+  if (k === 's' || k === 'S') {
+    // 's' (no shift) votes down on focused card; 'S' (shift) opens settings panel
+    if (e.shiftKey) { e.preventDefault(); openPanel('settingsPanel'); return; }
+    const f = focusCard(); if (f) { e.preventDefault(); vote(f, 'down'); }
+    return;
+  }
+  if (k === 'g' || k === 'G') { e.preventDefault(); openPanel('diagPanel'); return; }
+  const f = focusCard();
+  // tweak nudges (on focused card)
+  if (f) {
+    if (k === '[') { e.preventDefault(); nudge(f, 'start', e.shiftKey ? -100 : -20); return; }
+    if (k === ']') { e.preventDefault(); nudge(f, 'start', e.shiftKey ?  100 :  20); return; }
+    if (k === '{') { e.preventDefault(); nudge(f, 'end', -20); return; }
+    if (k === '}') { e.preventDefault(); nudge(f, 'end',  20); return; }
+    if (k === 'Backspace') { e.preventDefault(); resetTweak(f); return; }
+    if (k === 'e' || k === 'E') { e.preventDefault(); toggleTweakMode(f); return; }
+    if (k === 'l' || k === 'L') { e.preventDefault(); togglePaneLoop(f); return; }
+    if (k === '0') { e.preventDefault(); restartCard(f); return; }
+    // YouTube-style 1–9 = jump to 10%–90% of the sample. Only useful for samples long
+    // enough to actually navigate — oneshots and sub-second clips skip the binding.
+    if (/^[1-9]$/.test(k)) {
+      const dur = (f.ws && f.ws.getDuration()) || (f.sample.features?.dur_sec || 0);
+      const isOneshot = (f.sample.category || '').includes('oneshot');
+      if (dur >= 1.5 && !isOneshot) {
+        e.preventDefault();
+        ensureHydrated(f);
+        const frac = parseInt(k, 10) / 10;
+        if (f.ws && f.ws.getDuration()) f.ws.seekTo(frac);
+        if (f.ws && !f.ws.isPlaying()) f.ws.play();
+        return;
+      }
+    }
+  }
+  if (k === 'ArrowUp' || k === 'w' || k === 'W') { e.preventDefault(); if (f) vote(f, 'up'); return; }
+  if (k === 'ArrowDown' || k === 'x' || k === 'X') { e.preventDefault(); if (f) vote(f, 'down'); return; }
+  if (k === 'ArrowRight' || k === 'd' || k === 'D') { e.preventDefault(); flashIcon('→'); advance(1); return; }
+  if (k === 'ArrowLeft' || k === 'a' || k === 'A') { e.preventDefault(); flashIcon('←'); advance(-1); return; }
+  if (k === ' ') { e.preventDefault(); if (f) { ensureHydrated(f); togglePlay(f); } return; }
+  if (k === 'r' || k === 'R') { e.preventDefault(); advance(1); return; }
   if (k === 't' || k === 'T') { e.preventDefault(); trainModel(); return; }
 });
 
 // --- boot -------------------------------------------------------------------
-loadFilterOptions().then(() => loadNext(false));
-fetch('/api/rate/vote-counts').then(r=>r.json()).then(d => { counts.n_up = d.n_up; counts.n_down = d.n_down; updateCounts(); });
+updateReadout();
+fetch('/api/rate/vote-counts').then(r=>r.json()).then(d => { counts.n_up=d.n_up; counts.n_down=d.n_down; updateReadout(); });
+loadFilters().then(() => loadMore(false));
 </script>
 </body></html>"""
 
