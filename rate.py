@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import random
 import threading
 import time
@@ -129,10 +130,60 @@ def _samples_by_id() -> dict[str, dict]:
 # --- rating store --------------------------------------------------------------------------------
 
 
+RATINGS_BAK_PATH = RATE_DIR / "ratings.json.bak"
+RATINGS_JOURNAL_PATH = RATE_DIR / "ratings.journal.jsonl"
+
+
 def load_ratings() -> list[dict]:
-    if not RATINGS_PATH.exists():
-        return []
-    return json.loads(RATINGS_PATH.read_text())
+    """Read ratings.json. If primary is missing or corrupt, fall back to .bak, then
+    rebuild from the append-only journal as last resort. Never raises on user data."""
+    for path in (RATINGS_PATH, RATINGS_BAK_PATH):
+        if path.exists():
+            try:
+                return json.loads(path.read_text())
+            except json.JSONDecodeError as e:
+                print(f"  [rate] {path.name} unreadable ({e}); trying next fallback")
+    # rebuild from journal as last resort
+    if RATINGS_JOURNAL_PATH.exists():
+        out: list[dict] = []
+        for line in RATINGS_JOURNAL_PATH.read_text().splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+        if out:
+            print(f"  [rate] recovered {len(out)} entries from journal")
+            return out
+    return []
+
+
+def _append_entry(entry: dict) -> None:
+    """Persist one rating with three layers of safety:
+      1. append to the journal (atomic, single line write)
+      2. atomic-rename a fresh ratings.json (tmp → final via os.replace)
+      3. keep the previous ratings.json as .bak so corruption is recoverable
+    Callers must hold _lock."""
+    RATE_DIR.mkdir(parents=True, exist_ok=True)
+    # 1) journal — append-only, the source of truth if everything else explodes
+    with RATINGS_JOURNAL_PATH.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    # 2) read current, append, atomic-write
+    ratings = load_ratings()
+    ratings.append(entry)
+    tmp = RATINGS_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(ratings, indent=2))
+    # 3) rotate previous → .bak before swap
+    if RATINGS_PATH.exists():
+        try:
+            os.replace(RATINGS_PATH, RATINGS_BAK_PATH)
+        except OSError:
+            pass
+    os.replace(tmp, RATINGS_PATH)
 
 
 def save_rating(a_id: str, b_id: str, winner: str, stem: str | None = None, song: str | None = None) -> dict:
@@ -144,9 +195,7 @@ def save_rating(a_id: str, b_id: str, winner: str, stem: str | None = None, song
         "ts": time.time(), "stem": stem, "song": song,
     }
     with _lock:
-        ratings = load_ratings()
-        ratings.append(entry)
-        RATINGS_PATH.write_text(json.dumps(ratings, indent=2))
+        _append_entry(entry)
     return entry
 
 
@@ -162,9 +211,7 @@ def save_vote(sample_id: str, vote: str, stem: str | None = None, song: str | No
         "ts": time.time(), "stem": stem, "song": song,
     }
     with _lock:
-        ratings = load_ratings()
-        ratings.append(entry)
-        RATINGS_PATH.write_text(json.dumps(ratings, indent=2))
+        _append_entry(entry)
     return entry
 
 

@@ -989,7 +989,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # rating game routes
         if self.path == "/rate":
             rate = _rate_module()
-            html = rate.RATING_HTML.encode("utf-8")
+            html = rate.RATING_HTML.replace("</body>", _HMR_SCRIPT + "</body>", 1).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
