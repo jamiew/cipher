@@ -72,10 +72,17 @@ def test_softmax_normalizes():
     assert out[2] > out[1] > out[0]
 
 
+def _isolate_persistence(tmp_path, monkeypatch):
+    """Redirect all three persistence paths (primary, bak, journal) into tmp_path so
+    tests don't read or write real rating data."""
+    monkeypatch.setattr(rate, "RATINGS_PATH", tmp_path / "r.json")
+    monkeypatch.setattr(rate, "RATINGS_BAK_PATH", tmp_path / "r.json.bak")
+    monkeypatch.setattr(rate, "RATINGS_JOURNAL_PATH", tmp_path / "r.journal.jsonl")
+
+
 def test_save_rating_roundtrip(tmp_path, monkeypatch):
     """save_rating writes to disk and load_ratings reads it back."""
-    monkeypatch.setattr(rate, "RATINGS_PATH", tmp_path / "r.json")
-    monkeypatch.setattr(rate, "_lock", rate._lock)  # no-op, keep
+    _isolate_persistence(tmp_path, monkeypatch)
     rate.save_rating("a1", "b1", "a", stem="drums", song="x")
     rate.save_rating("a2", "b2", "b", stem="vocals", song="y")
     rs = rate.load_ratings()
@@ -85,7 +92,7 @@ def test_save_rating_roundtrip(tmp_path, monkeypatch):
 
 
 def test_bad_winner_rejected(tmp_path, monkeypatch):
-    monkeypatch.setattr(rate, "RATINGS_PATH", tmp_path / "r.json")
+    _isolate_persistence(tmp_path, monkeypatch)
     try:
         rate.save_rating("a", "b", "wat")
     except ValueError:
@@ -94,7 +101,7 @@ def test_bad_winner_rejected(tmp_path, monkeypatch):
 
 
 def test_save_tweak_roundtrip(tmp_path, monkeypatch):
-    monkeypatch.setattr(rate, "RATINGS_PATH", tmp_path / "r.json")
+    _isolate_persistence(tmp_path, monkeypatch)
     rate.save_tweak("song|strat|file.wav", 42.5, -10.0, loop=True, stem="drums", song="x")
     rate.save_tweak("song|strat|file.wav", 100.0, 5.0, loop=False, stem="drums", song="x")  # last wins
     tweaks = rate.load_tweaks()
@@ -106,7 +113,7 @@ def test_save_tweak_roundtrip(tmp_path, monkeypatch):
 
 
 def test_save_vote_drops_unknown_tags(tmp_path, monkeypatch):
-    monkeypatch.setattr(rate, "RATINGS_PATH", tmp_path / "r.json")
+    _isolate_persistence(tmp_path, monkeypatch)
     rate.save_vote("sid", "down", stem="drums", song="x",
                    reason_tags=["cuts-attack", "bogus", "noisy"], note="hi")
     rs = rate.load_ratings()

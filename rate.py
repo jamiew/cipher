@@ -236,9 +236,7 @@ def save_vote(sample_id: str, vote: str, stem: str | None = None, song: str | No
         "reason_tags": tags, "note": note or "",
     }
     with _lock:
-        ratings = load_ratings()
-        ratings.append(entry)
-        RATINGS_PATH.write_text(json.dumps(ratings, indent=2))
+        _append_entry(entry)
     return entry
 
 
