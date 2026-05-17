@@ -981,10 +981,87 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(html)
             return
-        if self.path == "/api/rate/pair":
+        if self.path == "/rate/favorites":
             import rate
-            pair = rate.sample_pair()
+            html = rate.FAVORITES_HTML.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(html)
+            return
+        if self.path == "/api/rate/favorites":
+            import rate
+            favs = rate.favorited_samples()
+            body = json.dumps({"n": len(favs), "samples": favs}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/api/rate/favorites.zip":
+            import rate
+            blob = rate.favorites_zip_bytes()
+            ts = time.strftime("%Y%m%d-%H%M%S")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="cipher-favorites-{ts}.zip"')
+            self.send_header("Content-Length", str(len(blob)))
+            self.end_headers()
+            self.wfile.write(blob)
+            return
+        if self.path.split("?", 1)[0] == "/api/rate/pair":
+            import rate
+            qs = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
+            def f(k):
+                v = qs.get(k, [""])[0]
+                return v or None
+            pair = rate.sample_pair(
+                stem_filter=f("stem"),
+                category_filter=f("category"),
+                strategy_filter=f("strategy"),
+                song_filter=f("song"),
+            )
             body = json.dumps({"a": pair[0], "b": pair[1]} if pair else None).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path.split("?", 1)[0] == "/api/rate/sample":
+            import rate
+            qs = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
+            def f(k):
+                v = qs.get(k, [""])[0]
+                return v or None
+            s = rate.pick_sample(
+                stem_filter=f("stem"),
+                category_filter=f("category"),
+                strategy_filter=f("strategy"),
+                song_filter=f("song"),
+                exclude_voted=(qs.get("exclude_voted", ["1"])[0] != "0"),
+            )
+            body = json.dumps(s).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/api/rate/vote-counts":
+            import rate
+            body = json.dumps(rate.vote_counts()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/api/rate/catalog-meta":
+            import rate
+            body = json.dumps(rate.catalog_meta()).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
@@ -1067,6 +1144,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 )
                 # cheap online BT update on every vote — solver is fast at this scale
                 rate.update_bt()
+                body = json.dumps({"ok": True, "entry": entry}).encode()
+            except Exception as e:
+                body = json.dumps({"ok": False, "error": str(e)}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/api/rate/vote":
+            import rate
+            length = int(self.headers.get("Content-Length", "0"))
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+            try:
+                entry = rate.save_vote(
+                    data["sample_id"], data["vote"],
+                    stem=data.get("stem"), song=data.get("song"),
+                )
                 body = json.dumps({"ok": True, "entry": entry}).encode()
             except Exception as e:
                 body = json.dumps({"ok": False, "error": str(e)}).encode()
