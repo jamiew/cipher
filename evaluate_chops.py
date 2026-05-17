@@ -42,6 +42,64 @@ import soundfile as sf
 from chop import chop_stems
 
 STRATEGIES_DEFAULT = ["phrase", "onset-snap", "musical"]
+ONSET_F1_WINDOW_SEC = 0.05  # ±50ms tolerance — mir_eval MIREX default
+
+
+# cache per source-stem wav so each onset detection runs once per evaluate() call
+_ONSET_CACHE: dict[str, np.ndarray] = {}
+
+
+def _ref_onsets(source_wav: str) -> np.ndarray:
+    """Detect onset times (sec) on a stem wav, cached. Returns empty array on failure."""
+    if source_wav in _ONSET_CACHE:
+        return _ONSET_CACHE[source_wav]
+    try:
+        import librosa
+        y, sr = sf.read(source_wav, always_2d=False)
+        if y.ndim > 1:
+            y = y.mean(axis=1)
+        env = librosa.onset.onset_strength(y=y.astype(np.float32), sr=sr, hop_length=512)
+        frames = librosa.onset.onset_detect(onset_envelope=env, sr=sr, hop_length=512, backtrack=False)
+        onsets = librosa.frames_to_time(frames, sr=sr, hop_length=512)
+    except Exception as e:
+        print(f"  warning: ref-onset detect failed for {source_wav}: {e}", file=sys.stderr)
+        onsets = np.array([])
+    _ONSET_CACHE[source_wav] = onsets
+    return onsets
+
+
+def _onset_metrics(samples: list[dict]) -> dict:
+    """mir_eval onset metrics. Precision = fraction of cuts landing on a real onset
+    (the thing we actually care about — recall is meaningless when we sample sparsely
+    from a dense onset track). Returns {precision, recall, f1, n_est, n_ref}."""
+    try:
+        from mir_eval.onset import f_measure
+    except ImportError:
+        return {"precision": None, "recall": None, "f1": None, "n_est": 0, "n_ref": 0}
+    by_src: dict[str, list[float]] = {}
+    for s in samples:
+        src = s.get("source_file")
+        if not src or s.get("start_sec") is None:
+            continue
+        by_src.setdefault(src, []).append(float(s["start_sec"]))
+    ps, rs, fs = [], [], []
+    n_est = n_ref = 0
+    for src, est_list in by_src.items():
+        ref = _ref_onsets(src)
+        est = np.array(sorted(set(est_list)))
+        if ref.size == 0 or est.size == 0:
+            continue
+        f, p, r = f_measure(ref, est, window=ONSET_F1_WINDOW_SEC)
+        ps.append(p); rs.append(r); fs.append(f)
+        n_est += est.size; n_ref += ref.size
+    if not ps:
+        return {"precision": None, "recall": None, "f1": None, "n_est": n_est, "n_ref": n_ref}
+    return {
+        "precision": round(float(np.mean(ps)), 3),
+        "recall": round(float(np.mean(rs)), 3),
+        "f1": round(float(np.mean(fs)), 3),
+        "n_est": n_est, "n_ref": n_ref,
+    }
 
 
 def _resolve_stems(analysis_dir: Path) -> Path:
@@ -70,6 +128,7 @@ def _compute_metrics(samples: list[dict], analysis_dir: Path) -> dict:
 
     out: dict = {"n_samples": len(samples), "per_stem": {}}
     for stem, group in by_stem.items():
+        onset = _onset_metrics(group)
         durs = [s["dur_sec"] for s in group]
         rms = [s.get("rms_dbfs", -120) for s in group]
         tq = [max(0.0, s.get("attack_db", -120) - s.get("rms_dbfs", -120)) for s in group]
@@ -86,6 +145,11 @@ def _compute_metrics(samples: list[dict], analysis_dir: Path) -> dict:
             "tail_drop_db_mean": round(float(np.mean(tail)), 2) if tail else 0.0,
             "onset_align_ms_mean": round(float(np.mean(align)), 1) if align else None,
             "onset_align_ms_p90": round(_percentile_safe(align, 90), 1) if align else None,
+            "onset_precision": onset["precision"],
+            "onset_recall": onset["recall"],
+            "onset_f1": onset["f1"],
+            "onset_n_est": onset["n_est"],
+            "onset_n_ref": onset["n_ref"],
         }
     return out
 
@@ -130,7 +194,7 @@ def _render_html(out_dir: Path, results: dict, analysis_dir: Path) -> Path:
     for strat, info in results.items():
         m = info["metrics"]
         per_stem_str = "<br>".join(
-            f"<span class='stem'>{s}</span>: n={st['n']} dur={st['dur_sec_mean']}s align={st.get('onset_align_ms_mean')}ms tq={st['transient_quality_db_mean']}dB"
+            f"<span class='stem'>{s}</span>: n={st['n']} dur={st['dur_sec_mean']}s align={st.get('onset_align_ms_mean')}ms onset_P={st.get('onset_precision')} tq={st['transient_quality_db_mean']}dB"
             for s, st in m["per_stem"].items()
         )
         rows.append(f"<tr><td><b>{strat}</b></td><td>{m['n_samples']}</td><td>{per_stem_str}</td></tr>")
