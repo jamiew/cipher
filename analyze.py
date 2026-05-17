@@ -3023,6 +3023,11 @@ def render_report_from_cache(out: Path) -> str | None:
             src = candidate
         else:
             return None
+    # same fallback for stems_dir — survives a repo move where the cached absolute path is stale
+    if not Path(summary["stems_dir"]).is_dir():
+        candidate = Path(__file__).parent / "analysis" / "stems" / "htdemucs_6s" / src.stem
+        if candidate.is_dir():
+            summary["stems_dir"] = str(candidate)
     chords_path = out / "chords.json"
     chords = json.loads(chords_path.read_text()) if chords_path.exists() else []
     beats_path = out / "beats.txt"
