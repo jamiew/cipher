@@ -1205,9 +1205,19 @@ audio{height:28px;vertical-align:middle}
 .filters select, .filters input{background:var(--paper);border:1px solid var(--rule);padding:4px 6px;font-family:inherit;font-size:12px;border-radius:3px}
 .score{font-weight:600;color:var(--good)}
 .score.neg{color:var(--accent)}
-.badges{display:flex;gap:4px;font-size:10px;color:var(--ink-faint)}
-.badges b{color:var(--good);font-weight:600}
-.badges i{color:var(--accent);font-style:normal;font-weight:600}
+.muted{opacity:.65}
+.stemstrip{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.stempill{background:var(--paper);border:1px solid var(--rule);padding:5px 11px;border-radius:14px;font-family:inherit;font-size:11px;cursor:pointer;color:var(--ink-soft);text-transform:lowercase;transition:all 0.1s}
+.stempill b{font-weight:600;color:var(--ink);margin-left:4px;font-variant-numeric:tabular-nums}
+.stempill:hover{border-color:var(--accent);color:var(--accent)}
+.stempill.on{background:var(--accent);color:var(--paper);border-color:var(--accent)}
+.stempill.on b{color:var(--paper)}
+.khint{font-size:10px;color:var(--ink-faint);margin-left:auto}
+tbody tr{cursor:pointer}
+tbody tr.focused td{background:var(--gold-soft);box-shadow:inset 2px 0 0 var(--gold)}
+tbody tr.focused:hover td{background:var(--gold-soft)}
+tbody tr td b{color:var(--good)}
+tbody tr td i{color:var(--accent);font-style:normal;font-weight:600}
 </style></head>
 <body>
 <header>
@@ -1218,39 +1228,66 @@ audio{height:28px;vertical-align:middle}
   </div>
 </header>
 <main>
+  <div class="stemstrip" id="stemstrip"></div>
   <div class="filters">
     <label>stem <select id="f-stem"><option value="">all</option></select></label>
     <label>song <select id="f-song"><option value="">all</option></select></label>
     <label>search <input id="f-q" type="search" placeholder="filename..." style="width:200px"></label>
+    <span class="khint">↑/↓ navigate · space play · ↓+shift download · / focus search</span>
   </div>
   <div id="content"></div>
 </main>
 <script>
 let rows = [];
-let sortKey = 'bt_score';
-let sortDir = -1;
+const STATE_KEY = 'cipher.favorites.v1';
+const state = Object.assign({sortKey:'bt_score', sortDir:-1, fStem:'', fSong:'', fQ:''},
+  JSON.parse(localStorage.getItem(STATE_KEY) || '{}'));
+let focusIdx = 0;       // index into the currently-rendered view
+let currentAudio = null;
 
+function saveState(){ localStorage.setItem(STATE_KEY, JSON.stringify(state)); }
 function fmt(n, d=2){ return (n==null||isNaN(n))?'—':Number(n).toFixed(d); }
 function stemSpan(s){ return `<span class="stem stem-${s}">${s}</span>`; }
-function songLabel(slug){ return slug.replace(/-/g,' ').replace(/\\s+\\w+$/,''); }
+
+function currentView(){
+  return rows
+    .filter(r => (!state.fStem || r.stem===state.fStem)
+              && (!state.fSong || r.song===state.fSong)
+              && (!state.fQ || (r.rel_path||'').toLowerCase().includes(state.fQ.toLowerCase())))
+    .sort((a,b) => {
+      const av = a[state.sortKey]; const bv = b[state.sortKey];
+      if (av==null && bv==null) return 0;
+      if (av==null) return 1;
+      if (bv==null) return -1;
+      if (typeof av === 'string') return state.sortDir * av.localeCompare(bv);
+      return state.sortDir * (av - bv);
+    });
+}
+
+function renderStemStrip(){
+  const tallies = {};
+  for (const r of rows) tallies[r.stem] = (tallies[r.stem]||0) + 1;
+  const ordered = ['drums','bass','vocals','guitar','piano','other'].filter(s => tallies[s]);
+  const strip = document.getElementById('stemstrip');
+  strip.innerHTML = ordered.map(s =>
+    `<button class="stempill stem-${s}${state.fStem===s?' on':''}" data-stem="${s}">${s} <b>${tallies[s]}</b></button>`
+  ).join('') + `<button class="stempill${state.fStem===''?' on':''}" data-stem="">all <b>${rows.length}</b></button>`;
+  strip.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    state.fStem = b.dataset.stem;
+    document.getElementById('f-stem').value = state.fStem;
+    saveState(); render();
+  }));
+}
 
 function render(){
-  const fStem = document.getElementById('f-stem').value;
-  const fSong = document.getElementById('f-song').value;
-  const fQ = document.getElementById('f-q').value.toLowerCase();
-  let view = rows.filter(r => (!fStem || r.stem===fStem) && (!fSong || r.song===fSong)
-    && (!fQ || (r.rel_path||'').toLowerCase().includes(fQ)));
-  view.sort((a,b) => {
-    const av = a[sortKey]; const bv = b[sortKey];
-    if (av==null && bv==null) return 0;
-    if (av==null) return 1;
-    if (bv==null) return -1;
-    if (typeof av === 'string') return sortDir * av.localeCompare(bv);
-    return sortDir * (av - bv);
-  });
-  document.getElementById('count').textContent = ` — ${view.length}${view.length!==rows.length?` / ${rows.length}`:''} samples`;
+  const view = currentView();
+  focusIdx = Math.min(focusIdx, Math.max(0, view.length-1));
+  document.getElementById('count').textContent =
+    ` — ${view.length}${view.length!==rows.length?` / ${rows.length}`:''} samples`;
+  renderStemStrip();
   if (!view.length) {
-    document.getElementById('content').innerHTML = '<div class="empty">No favorites yet. Thumbs-up samples in the rating game and they will show up here.</div>';
+    document.getElementById('content').innerHTML =
+      '<div class="empty">No favorites yet. Thumbs-up samples in the rating game and they will show up here.</div>';
     return;
   }
   const hdr = [
@@ -1259,34 +1296,69 @@ function render(){
   ];
   let html = '<table><thead><tr>';
   for (const [k, label] of hdr) {
-    const cls = (k===sortKey) ? ' class="sorted"' : '';
+    const cls = (k===state.sortKey) ? ' class="sorted"' : '';
+    const arrow = (k===state.sortKey) ? (state.sortDir<0?' ↓':' ↑') : '';
     const onclk = k ? ` onclick="setSort('${k}')"` : '';
-    html += `<th${cls}${onclk}>${label}</th>`;
+    html += `<th${cls}${onclk}>${label}${arrow}</th>`;
   }
   html += '</tr></thead><tbody>';
-  for (const r of view) {
+  view.forEach((r, i) => {
     const score = r.bt_score;
     const scoreCls = score==null?'':(score<0?'score neg':'score');
-    html += `<tr>
+    const dur = r.features ? r.features.dur_sec : null;
+    html += `<tr data-i="${i}" data-url="${r.wav_url}" class="${i===focusIdx?'focused':''}">
       <td class="num"><span class="${scoreCls}">${fmt(score, 3)}</span></td>
       <td>${stemSpan(r.stem||'?')}</td>
-      <td class="num"><b style="color:var(--good)">${r.n_up||0}</b></td>
+      <td class="num"><b>${r.n_up||0}</b></td>
       <td class="num">${r.n_win||0}</td>
-      <td class="num">${r.n_down?`<i style=\"color:var(--accent)\">${r.n_down}</i>`:'0'}</td>
-      <td class="num">${fmt(r.features?.dur_sec, 2)}s</td>
-      <td><div class="song" title="${r.song}">${r.rel_path}</div><div class="song" style="opacity:.7">${r.song}</div></td>
+      <td class="num">${r.n_down?`<i>${r.n_down}</i>`:'<span style="color:var(--ink-faint)">0</span>'}</td>
+      <td class="num">${fmt(dur, 2)}s</td>
+      <td><div class="song" title="${r.song}">${r.rel_path}</div><div class="song muted">${r.song}</div></td>
       <td><audio controls preload="none" src="${r.wav_url}"></audio></td>
-      <td><a class="dl" href="${r.wav_url}" download>↓</a></td>
+      <td><a class="dl" href="${r.wav_url}" download title="download">↓</a></td>
     </tr>`;
-  }
+  });
   html += '</tbody></table>';
   document.getElementById('content').innerHTML = html;
+  // wire row interactions
+  document.querySelectorAll('tbody tr').forEach(tr => {
+    tr.addEventListener('click', e => {
+      if (e.target.closest('audio') || e.target.closest('a.dl')) return;
+      focusIdx = Number(tr.dataset.i);
+      playRow(focusIdx);
+      updateFocus();
+    });
+  });
+  // exclusive playback: pause everyone else when one starts
+  document.querySelectorAll('audio').forEach(a => {
+    a.addEventListener('play', () => {
+      if (currentAudio && currentAudio !== a) currentAudio.pause();
+      currentAudio = a;
+    });
+  });
+}
+
+function updateFocus(){
+  document.querySelectorAll('tbody tr').forEach((tr, i) => tr.classList.toggle('focused', i===focusIdx));
+  const tr = document.querySelector('tbody tr.focused');
+  if (tr) tr.scrollIntoView({block:'nearest', behavior:'smooth'});
+}
+
+function playRow(i){
+  const tr = document.querySelectorAll('tbody tr')[i];
+  if (!tr) return;
+  const a = tr.querySelector('audio');
+  if (!a) return;
+  if (currentAudio && currentAudio !== a) { currentAudio.pause(); }
+  a.currentTime = 0;
+  a.play().catch(()=>{});
+  currentAudio = a;
 }
 
 function setSort(k){
-  if (sortKey === k) sortDir = -sortDir;
-  else { sortKey = k; sortDir = (k==='bt_score'||k==='n_up'||k==='n_win'||k==='dur_sec') ? -1 : 1; }
-  render();
+  if (state.sortKey === k) state.sortDir = -state.sortDir;
+  else { state.sortKey = k; state.sortDir = (['bt_score','n_up','n_win','dur_sec'].includes(k)) ? -1 : 1; }
+  saveState(); render();
 }
 
 function populateFilters(){
@@ -1296,9 +1368,46 @@ function populateFilters(){
   const sSong = document.getElementById('f-song');
   for (const s of stems) sStem.insertAdjacentHTML('beforeend', `<option value="${s}">${s}</option>`);
   for (const s of songs) sSong.insertAdjacentHTML('beforeend', `<option value="${s}">${s}</option>`);
-  ['f-stem','f-song'].forEach(id => document.getElementById(id).addEventListener('change', render));
-  document.getElementById('f-q').addEventListener('input', render);
+  sStem.value = state.fStem; sSong.value = state.fSong;
+  document.getElementById('f-q').value = state.fQ;
+  sStem.addEventListener('change', () => { state.fStem = sStem.value; saveState(); render(); });
+  sSong.addEventListener('change', () => { state.fSong = sSong.value; saveState(); render(); });
+  document.getElementById('f-q').addEventListener('input', e => {
+    state.fQ = e.target.value; saveState(); render();
+  });
 }
+
+document.addEventListener('keydown', e => {
+  const t = e.target;
+  if (t && t.matches && t.matches('input, select, textarea')) {
+    if (e.key === 'Escape') t.blur();
+    return;
+  }
+  if (e.key === '/') { e.preventDefault(); document.getElementById('f-q').focus(); return; }
+  if (e.key === 'j' || e.key === 'ArrowDown') {
+    e.preventDefault();
+    const n = document.querySelectorAll('tbody tr').length;
+    if (n) { focusIdx = Math.min(n-1, focusIdx+1); updateFocus(); }
+    return;
+  }
+  if (e.key === 'k' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    focusIdx = Math.max(0, focusIdx-1); updateFocus();
+    return;
+  }
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (currentAudio && !currentAudio.paused) { currentAudio.pause(); }
+    else { playRow(focusIdx); }
+    return;
+  }
+  if (e.key === 'Enter') { e.preventDefault(); playRow(focusIdx); return; }
+  if ((e.key === 'd' || e.key === 'ArrowDown') && e.shiftKey) {
+    e.preventDefault();
+    const tr = document.querySelectorAll('tbody tr')[focusIdx];
+    if (tr) tr.querySelector('a.dl')?.click();
+  }
+});
 
 fetch('/api/rate/favorites').then(r => r.json()).then(d => {
   rows = d.samples || [];

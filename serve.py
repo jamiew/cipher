@@ -69,6 +69,21 @@ def _tail(path: Path, n: int = 12) -> str:
 
 # poor-man HMR: injected into report and homepage responses. polls the max mtime
 # of the python sources so the browser reloads when any of them changes.
+_rate_mtime = 0.0
+def _rate_module():
+    """Get rate module, hot-reloading if rate.py changed since last call."""
+    import importlib, rate as _r
+    global _rate_mtime
+    try:
+        mt = (ROOT / "rate.py").stat().st_mtime
+    except FileNotFoundError:
+        return _r
+    if mt > _rate_mtime:
+        _rate_mtime = mt
+        importlib.reload(_r)
+    return _r
+
+
 _HMR_SCRIPT = """<script>
 (function() {
   let last = null;
@@ -940,7 +955,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path.startswith("/api/mtime"):
             # poor-man HMR: report mtimes of every file that can affect rendered
             # output so the browser can reload when any of them changes
-            paths = [ROOT / "analyze.py", ROOT / "serve.py", ROOT / "chop.py"]
+            paths = [ROOT / "analyze.py", ROOT / "serve.py", ROOT / "chop.py", ROOT / "rate.py"]
             mt = max((p.stat().st_mtime for p in paths if p.exists()), default=0)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -973,7 +988,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         # rating game routes
         if self.path == "/rate":
-            import rate
+            rate = _rate_module()
             html = rate.RATING_HTML.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -982,8 +997,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(html)
             return
         if self.path == "/rate/favorites":
-            import rate
-            html = rate.FAVORITES_HTML.encode("utf-8")
+            rate = _rate_module()
+            html = rate.FAVORITES_HTML.replace("</body>", _HMR_SCRIPT + "</body>", 1).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -991,7 +1006,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(html)
             return
         if self.path == "/api/rate/favorites":
-            import rate
+            rate = _rate_module()
             favs = rate.favorited_samples()
             body = json.dumps({"n": len(favs), "samples": favs}).encode()
             self.send_response(200)
@@ -1001,7 +1016,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path == "/api/rate/favorites.zip":
-            import rate
+            rate = _rate_module()
             blob = rate.favorites_zip_bytes()
             ts = time.strftime("%Y%m%d-%H%M%S")
             self.send_response(200)
@@ -1012,7 +1027,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(blob)
             return
         if self.path.split("?", 1)[0] == "/api/rate/pair":
-            import rate
+            rate = _rate_module()
             qs = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
             def f(k):
                 v = qs.get(k, [""])[0]
@@ -1031,7 +1046,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path.split("?", 1)[0] == "/api/rate/sample":
-            import rate
+            rate = _rate_module()
             qs = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
             def f(k):
                 v = qs.get(k, [""])[0]
@@ -1051,7 +1066,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path == "/api/rate/vote-counts":
-            import rate
+            rate = _rate_module()
             body = json.dumps(rate.vote_counts()).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -1060,7 +1075,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path == "/api/rate/catalog-meta":
-            import rate
+            rate = _rate_module()
             body = json.dumps(rate.catalog_meta()).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -1069,7 +1084,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path == "/api/rate/standings":
-            import rate
+            rate = _rate_module()
             body = json.dumps(rate.standings()).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -1078,7 +1093,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path == "/api/rate/refresh":
-            import rate
+            rate = _rate_module()
             rate.discover_samples(force=True)
             self.send_response(200)
             self.end_headers()
@@ -1134,7 +1149,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == "/api/rate/submit":
-            import rate
+            rate = _rate_module()
             length = int(self.headers.get("Content-Length", "0"))
             data = json.loads(self.rfile.read(length).decode("utf-8"))
             try:
@@ -1153,7 +1168,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path == "/api/rate/vote":
-            import rate
+            rate = _rate_module()
             length = int(self.headers.get("Content-Length", "0"))
             data = json.loads(self.rfile.read(length).decode("utf-8"))
             try:
@@ -1170,7 +1185,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path == "/api/rate/train":
-            import rate
+            rate = _rate_module()
             summary = rate.train_reward()
             body = json.dumps(summary).encode()
             self.send_response(200)
