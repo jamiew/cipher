@@ -716,6 +716,10 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         f'<div class="stem-meta"><div class="stem-label">{s["label"]}</div></div>'
         f'<div class="stem-ws" id="ws-stem-{s["name"]}"></div>'
         f'<div class="stem-time" id="time-stem-{s["name"]}">0:00</div>'
+        f'<a class="stem-dl" href="{s["url"]}" download title="download {s["name"]}.wav" aria-label="download {s["name"]}.wav">'
+        f'<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1 V10 M4 7 L8 11 L12 7 M2 13 H14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+        f'<span class="stem-dl-label">wav</span>'
+        f'</a>'
         f'</div>\n'
         for s in stems_data
     )
@@ -1222,11 +1226,26 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   .stems-list {{ border-top: 1px solid var(--rule-soft); }}
   .stem {{
     display: grid;
-    grid-template-columns: 2.4rem 9rem 1fr 4rem;
+    grid-template-columns: 2.4rem 9rem 1fr 4rem auto;
     align-items: center; gap: 1rem;
     padding: 0.9rem 0;
     border-bottom: 1px solid var(--rule-soft);
   }}
+  .stem-dl {{
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.35rem 0.7rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.12em;
+    color: var(--ink-soft);
+    background: var(--paper-2, transparent);
+    border: 1px solid var(--rule);
+    border-radius: 999px;
+    text-decoration: none;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    flex-shrink: 0;
+  }}
+  .stem-dl:hover {{ color: var(--paper); background: var(--accent); border-color: var(--accent); }}
+  .stem-dl svg {{ flex-shrink: 0; }}
   .stem-meta {{ min-width: 0; }}
   .stem-label {{
     font-family: 'Fraunces', Georgia, serif;
