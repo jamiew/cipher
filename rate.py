@@ -685,6 +685,52 @@ h1{margin:0;font-size:13px;letter-spacing:0.12em;text-transform:uppercase;color:
 .hdrbtns button.on .kbd{color:var(--paper)}
 .readout{font-size:11px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
 .muted{color:var(--ink-faint)}
+/* mode tabs */
+.modeTabs{display:flex;gap:2px;background:var(--paper-2);border:1px solid var(--rule);border-radius:5px;padding:2px}
+.modeTab{background:transparent;color:var(--ink-soft);border:none;padding:4px 12px;border-radius:3px;cursor:pointer;font-family:inherit;font-size:11px;transition:all 0.1s}
+.modeTab:hover{color:var(--accent)}
+.modeTab.on{background:var(--paper);color:var(--accent);box-shadow:0 1px 2px rgba(0,0,0,0.08)}
+.modeTab .kbd{margin-left:6px;background:transparent;border-color:transparent;color:var(--ink-faint);padding:1px 4px}
+.modeTab.on .kbd{color:var(--accent);opacity:0.5}
+/* embedded mode (iframed inside the per-song report) — hide chrome */
+body.embedded header{display:none}
+body.embedded .shell,body.embedded #lanesView,body.embedded #tableView{padding-top:8px}
+/* view containers */
+.view{display:none}
+.view.on{display:block}
+/* lanes view: one horizontal strip per stem */
+.lane{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:10px 12px}
+.lane-h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.lane-h .lane-stem{font-weight:600;font-size:13px;color:var(--accent);text-transform:lowercase;letter-spacing:0.04em}
+.lane-h .lane-count{font-size:10px;color:var(--ink-faint);font-variant-numeric:tabular-nums}
+.lane-strip{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px 2px;scrollbar-width:thin}
+.lane-strip::-webkit-scrollbar{height:6px}
+.lane-strip::-webkit-scrollbar-thumb{background:var(--rule);border-radius:3px}
+.lane-card{flex:0 0 auto;width:170px;background:var(--paper-2);border:1px solid var(--rule-soft);border-radius:5px;padding:8px;cursor:pointer;display:flex;flex-direction:column;gap:5px;transition:all 0.1s;position:relative}
+.lane-card:hover{border-color:var(--accent);background:#fffefb}
+.lane-card.focus{border-color:var(--accent);background:#fffefb;box-shadow:inset 0 0 0 1px var(--accent)}
+.lane-card.rated-up{background:linear-gradient(180deg, rgba(45,122,62,0.08), var(--paper-2));border-color:rgba(45,122,62,0.3)}
+.lane-card.rated-down{opacity:0.55}
+.lane-card .lc-title{font-size:10px;color:var(--ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+.lane-card .lc-wave{height:32px;background:var(--paper);border:1px solid var(--rule-soft);border-radius:3px}
+.lane-card .lc-meta{font-size:9px;color:var(--ink-faint);display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.lane-card .lc-actions{display:flex;gap:3px;justify-content:space-between;align-items:center;margin-top:2px}
+.lane-card .lc-actions button{background:var(--paper);border:1px solid var(--rule);border-radius:3px;color:var(--ink-soft);font-size:10px;padding:2px 5px;cursor:pointer;font-family:inherit;line-height:1}
+.lane-card .lc-actions button:hover{border-color:var(--accent);color:var(--accent)}
+.lane-card .lc-actions .vote-up:hover{border-color:var(--good);color:var(--good)}
+.lane-card .lc-actions .vote-down:hover{border-color:var(--bad);color:var(--bad)}
+.lane-card .statusChip{position:absolute;top:6px;right:6px;font-size:9px;padding:1px 6px}
+/* table rows */
+#tableView tbody tr{cursor:pointer;border-bottom:1px solid var(--rule-soft)}
+#tableView tbody tr:hover{background:var(--paper-2)}
+#tableView tbody tr.focus{background:var(--gold-soft)}
+#tableView tbody tr.rated-up{background:linear-gradient(90deg, rgba(45,122,62,0.08), transparent 60%)}
+#tableView tbody tr.rated-down{opacity:0.55}
+#tableView td{padding:5px 10px}
+#tableView th[data-sort].sorted{color:var(--accent)}
+#tableView .row-actions button{background:none;border:1px solid var(--rule);border-radius:3px;color:var(--ink-soft);font-size:10px;padding:2px 6px;cursor:pointer;font-family:inherit;margin:0 1px}
+#tableView .row-actions button.up:hover{border-color:var(--good);color:var(--good)}
+#tableView .row-actions button.down:hover{border-color:var(--bad);color:var(--bad)}
 /* 3-column sampler layout: left rail (stem pads) · feed · right rail (action pads) */
 .shell{display:grid;grid-template-columns:140px minmax(0, 1fr) 160px;gap:14px;max-width:1100px;margin:0 auto;padding:18px 14px 60vh 14px;align-items:start}
 .rail{position:sticky;top:64px;display:flex;flex-direction:column;gap:6px;padding:10px;background:var(--paper);border:1px solid var(--rule);border-radius:8px}
@@ -784,7 +830,12 @@ h1{margin:0;font-size:13px;letter-spacing:0.12em;text-transform:uppercase;color:
 </style></head>
 <body>
 <header>
-  <h1>SAMPLE RATING — feed</h1>
+  <h1>SAMPLE RATING</h1>
+  <div class="modeTabs" id="modeTabs">
+    <button class="modeTab on" data-mode="feed" title="vertical feed, focused card expanded (1)">feed <span class="kbd">1</span></button>
+    <button class="modeTab" data-mode="lanes" title="horizontal lanes per stem (2)">lanes <span class="kbd">2</span></button>
+    <button class="modeTab" data-mode="table" title="dense sortable table (3)">table <span class="kbd">3</span></button>
+  </div>
   <div class="readout" id="readout"></div>
   <div class="hdrbtns">
     <button id="filtersBtn" title="filter the sample pool (F)">filters <span class="kbd">F</span></button>
@@ -794,6 +845,7 @@ h1{margin:0;font-size:13px;letter-spacing:0.12em;text-transform:uppercase;color:
     <button id="helpBtn" title="keyboard shortcuts (?)">? <span class="kbd">?</span></button>
   </div>
 </header>
+<div id="feedView" class="view on">
 <div class="shell">
   <aside class="rail" id="leftRail">
     <div class="rail-h">stem</div>
@@ -839,6 +891,31 @@ h1{margin:0;font-size:13px;letter-spacing:0.12em;text-transform:uppercase;color:
   </aside>
 </div>
 <div class="feedFooter" id="feedFooter">scroll for more · ↑ good · ↓ bad · ← prev · → next · Space play</div>
+</div><!-- /#feedView -->
+
+<div id="lanesView" class="view">
+  <div id="lanesBody" style="max-width:1200px;margin:0 auto;padding:18px 14px;display:flex;flex-direction:column;gap:18px"></div>
+</div>
+
+<div id="tableView" class="view">
+  <div style="max-width:1100px;margin:0 auto;padding:18px 14px">
+    <table id="tableBody" style="width:100%;border-collapse:collapse;font-size:11px;background:var(--paper);border:1px solid var(--rule);border-radius:6px;overflow:hidden">
+      <thead><tr style="background:var(--paper-2)">
+        <th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule)">▶</th>
+        <th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);cursor:pointer" data-sort="song">song</th>
+        <th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);cursor:pointer" data-sort="stem">stem</th>
+        <th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);cursor:pointer" data-sort="strategy">strat</th>
+        <th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);cursor:pointer" data-sort="category">cat</th>
+        <th style="text-align:right;padding:8px 10px;border-bottom:1px solid var(--rule);cursor:pointer" data-sort="dur_sec">dur</th>
+        <th style="text-align:right;padding:8px 10px;border-bottom:1px solid var(--rule);cursor:pointer" data-sort="rms_dbfs">rms</th>
+        <th style="text-align:right;padding:8px 10px;border-bottom:1px solid var(--rule);cursor:pointer" data-sort="transient_quality_db">tq</th>
+        <th style="text-align:center;padding:8px 10px;border-bottom:1px solid var(--rule)">vote</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="muted" style="margin-top:12px;font-size:11px;text-align:center">click row to play · click column header to sort · filters apply</p>
+  </div>
+</div>
 <div class="flash" id="flash"></div>
 
 <div class="panel" id="filtersPanel">
@@ -883,6 +960,7 @@ h1{margin:0;font-size:13px;letter-spacing:0.12em;text-transform:uppercase;color:
     <tr><td><span class="kbd">F</span></td><td>filters panel · <span class="kbd">Shift+F</span> clear</td></tr>
     <tr><td><span class="kbd">S</span></td><td>settings · <span class="kbd">G</span> diagnostics · <span class="kbd">Tab</span> standings</td></tr>
     <tr><td><span class="kbd">T</span></td><td>train reward model</td></tr>
+    <tr><td><span class="kbd">M</span></td><td>cycle browse mode (feed → lanes → table)</td></tr>
     <tr><td><span class="kbd">Esc</span></td><td>cancel tag row / close panel</td></tr>
   </table>
 </div>
@@ -1576,12 +1654,271 @@ document.addEventListener('keydown', e => {
   if (k === ' ') { e.preventDefault(); if (f) { ensureHydrated(f); togglePlay(f); } return; }
   if (k === 'r' || k === 'R') { e.preventDefault(); advance(1); return; }
   if (k === 't' || k === 'T') { e.preventDefault(); trainModel(); return; }
+  if (k === 'm' || k === 'M') {
+    e.preventDefault();
+    const order = ['feed','lanes','table'];
+    setMode(order[(order.indexOf(activeMode) + 1) % order.length]);
+    return;
+  }
 });
+
+// --- mode switching (feed | lanes | table) ----------------------------------
+// shared state across modes: settings.filters drives all three views; vote counts shared.
+const STEM_ORDER = ['drums','bass','vocals','guitar','piano','other'];
+let activeMode = 'feed';
+let tableSort = {key:'song', dir:1};
+
+// URL param honoring: ?mode=lanes&song=<slug>&category=...&embedded=1
+const params = new URLSearchParams(location.search);
+if (params.get('embedded') === '1') document.body.classList.add('embedded');
+for (const k of ['stem','category','strategy','song']) {
+  const v = params.get(k);
+  if (v) settings.filters[k] = v;
+}
+const initialMode = params.get('mode');
+if (initialMode && ['feed','lanes','table'].includes(initialMode)) activeMode = initialMode;
+
+function setMode(mode){
+  if (!['feed','lanes','table'].includes(mode)) return;
+  activeMode = mode;
+  document.querySelectorAll('.modeTab').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === mode + 'View'));
+  // pause everything when leaving a mode that has audio
+  for (const c of cards) if (c.ws && c.ws.isPlaying()) c.ws.pause();
+  if (mode === 'lanes') renderLanes();
+  else if (mode === 'table') renderTable();
+  // reflect in URL without reloading
+  const p = new URLSearchParams(location.search);
+  p.set('mode', mode); history.replaceState(null, '', '?' + p.toString());
+}
+document.querySelectorAll('.modeTab').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+// --- LANES view --------------------------------------------------------------
+// One horizontal strip per stem (drums on top, bass, vocals, …). Each strip lazy-fetches
+// up to LANE_LIMIT samples for that stem (respecting other active filters). Click any
+// card to play (lazy wavesurfer); hover-vote buttons send up/down directly.
+const LANE_LIMIT = 24;
+const laneCards = {};  // stem -> [ {sample, el, ws, hydrated} ]
+
+async function renderLanes(){
+  const body = document.getElementById('lanesBody');
+  body.innerHTML = '';
+  // honor stem filter — if a single stem is selected, only show that lane
+  const stems = settings.filters.stem ? [settings.filters.stem] : STEM_ORDER;
+  for (const stem of stems) {
+    const lane = document.createElement('div');
+    lane.className = 'lane';
+    lane.innerHTML = `<div class="lane-h"><span class="lane-stem">${stem}</span><span class="lane-count" id="lane-count-${stem}">…</span></div><div class="lane-strip" id="lane-strip-${stem}"></div>`;
+    body.appendChild(lane);
+    laneCards[stem] = [];
+    populateLane(stem);
+  }
+}
+async function populateLane(stem){
+  const strip = document.getElementById('lane-strip-' + stem);
+  if (!strip) return;
+  strip.innerHTML = '';
+  const qs = new URLSearchParams();
+  for (const [k,v] of Object.entries(settings.filters)) if (v && k !== 'stem') qs.set(k, v);
+  qs.set('stem', stem);
+  qs.set('exclude_voted', settings.excludeVoted ? '1' : '0');
+  const seen = new Set();
+  let added = 0;
+  for (let i = 0; i < LANE_LIMIT * 2 && added < LANE_LIMIT; i++) {
+    const r = await fetch('/api/rate/sample?' + qs.toString() + '&_t=' + Date.now() + i);
+    const s = await r.json();
+    if (!s) break;
+    if (seen.has(s.id)) continue;
+    seen.add(s.id);
+    buildLaneCard(stem, s);
+    added++;
+  }
+  const cc = document.getElementById('lane-count-' + stem);
+  if (cc) cc.textContent = added + (added === LANE_LIMIT ? '+' : '') + ' samples';
+}
+function buildLaneCard(stem, sample){
+  const strip = document.getElementById('lane-strip-' + stem);
+  const f = sample.features || {};
+  const el = document.createElement('div');
+  el.className = 'lane-card';
+  el.innerHTML = `
+    <div class="lc-title" title="${sample.song}">${sample.song}</div>
+    <div class="lc-wave"></div>
+    <div class="lc-meta"><span>${sample.category || sample.mode}</span><span>${(f.dur_sec||0).toFixed(1)}s</span></div>
+    <div class="lc-actions">
+      <button class="vote-down" title="bad">↓</button>
+      <button class="lc-play" title="play">▶</button>
+      <button class="vote-up" title="good">↑</button>
+    </div>
+    <span class="statusChip" style="display:none"></span>
+  `;
+  strip.appendChild(el);
+  const lc = {sample, el, ws: null, regionsPlugin: null, region: null, hydrated: false, voted: null, tweak:{start_ms:0,end_ms:0}, tweakMode:false, paneLoopOverride:null};
+  laneCards[stem].push(lc);
+  el.addEventListener('click', e => { if (e.target.closest('button')) return; hydrateLane(lc); playLane(lc); });
+  el.querySelector('.lc-play').addEventListener('click', e => { e.stopPropagation(); hydrateLane(lc); playLane(lc); });
+  el.querySelector('.vote-up').addEventListener('click', e => { e.stopPropagation(); laneVote(lc, 'up'); });
+  el.querySelector('.vote-down').addEventListener('click', e => { e.stopPropagation(); laneVote(lc, 'down'); });
+}
+function hydrateLane(lc){
+  if (lc.hydrated) return; lc.hydrated = true;
+  const waveEl = lc.el.querySelector('.lc-wave');
+  lc.regionsPlugin = RegionsPlugin.create();
+  lc.ws = WaveSurfer.create({
+    container: waveEl, url: lc.sample.wav_url,
+    waveColor:'#a09c92', progressColor:'#7a1b14', cursorColor:'#16140f', cursorWidth:1,
+    height: 32, barWidth: 1, barGap: 1, barRadius: 1, normalize: true,
+    plugins: [lc.regionsPlugin],
+  });
+  lc.ws.on('ready', () => { lc.ws.setVolume(settings.volume); lc.ws.setPlaybackRate(settings.playbackRate); });
+  lc.ws.on('finish', () => { if (shouldLoop(lc.sample, lc.paneLoopOverride)) { lc.ws.seekTo(0); lc.ws.play(); } });
+}
+function playLane(lc){
+  // pause everything else
+  for (const k of Object.keys(laneCards)) for (const c of laneCards[k]) if (c !== lc && c.ws && c.ws.isPlaying()) c.ws.pause();
+  for (const c of cards) if (c.ws && c.ws.isPlaying()) c.ws.pause();
+  document.querySelectorAll('.lane-card.focus').forEach(e => e.classList.remove('focus'));
+  lc.el.classList.add('focus');
+  if (!lc.ws) return;
+  if (lc.ws.isPlaying()) lc.ws.pause();
+  else lc.ws.play().catch(()=>{});
+}
+async function laneVote(lc, direction){
+  flashIcon(direction === 'up' ? '↑' : '↓', direction === 'up' ? 'good' : 'bad');
+  await fetch('/api/rate/vote', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({sample_id: lc.sample.id, vote: direction, stem: lc.sample.stem, song: lc.sample.song, reason_tags: [], note: ''})});
+  lc.voted = direction;
+  lc.el.classList.add(direction === 'up' ? 'rated-up' : 'rated-down');
+  const chip = lc.el.querySelector('.statusChip');
+  chip.className = 'statusChip ' + direction;
+  chip.style.display = '';
+  chip.textContent = direction === 'up' ? '↑' : '↓';
+  if (direction === 'up') counts.n_up++; else counts.n_down++;
+  updateReadout();
+}
+
+// --- TABLE view --------------------------------------------------------------
+// Dense scannable list — same filter pool as feed, but sortable. Click row to play
+// (currently inline play via Audio API to avoid wavesurfer-per-row overhead).
+let tableRows = [];     // pulled samples
+let tableAudio = null;
+let tableFocus = -1;
+
+async function renderTable(){
+  const tbody = document.querySelector('#tableBody tbody');
+  tbody.innerHTML = '<tr><td colspan="9" style="padding:20px;text-align:center;color:var(--ink-faint)">loading…</td></tr>';
+  // pull a big batch using the same filters
+  const qs = new URLSearchParams();
+  for (const [k,v] of Object.entries(settings.filters)) if (v) qs.set(k, v);
+  qs.set('exclude_voted', settings.excludeVoted ? '1' : '0');
+  const seen = new Set();
+  tableRows = [];
+  for (let i = 0; i < 150; i++) {
+    const r = await fetch('/api/rate/sample?' + qs.toString() + '&_t=' + Date.now() + i);
+    const s = await r.json();
+    if (!s) break;
+    if (seen.has(s.id)) continue;
+    seen.add(s.id);
+    tableRows.push(s);
+  }
+  paintTable();
+}
+function paintTable(){
+  const tbody = document.querySelector('#tableBody tbody');
+  // sort
+  const k = tableSort.key, dir = tableSort.dir;
+  const getter = r => {
+    if (['dur_sec','rms_dbfs','transient_quality_db'].includes(k)) return r.features?.[k] ?? -Infinity;
+    return r[k] ?? '';
+  };
+  tableRows.sort((a,b) => {
+    const va = getter(a), vb = getter(b);
+    if (va < vb) return -dir;
+    if (va > vb) return dir;
+    return 0;
+  });
+  document.querySelectorAll('#tableView th[data-sort]').forEach(th => th.classList.toggle('sorted', th.dataset.sort === k));
+  if (!tableRows.length) {
+    tbody.innerHTML = '<tr><td colspan="9" style="padding:20px;text-align:center;color:var(--ink-faint)">no samples match current filters</td></tr>';
+    return;
+  }
+  tbody.innerHTML = tableRows.map((s, i) => {
+    const f = s.features || {};
+    return `<tr data-i="${i}">
+      <td><button class="row-play" title="play">▶</button></td>
+      <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${s.song}">${s.song}</td>
+      <td><span class="pill stem">${s.stem}</span></td>
+      <td>${s.strategy}</td>
+      <td>${s.category || ''}</td>
+      <td style="text-align:right">${(f.dur_sec||0).toFixed(2)}s</td>
+      <td style="text-align:right">${(f.rms_dbfs||0).toFixed(1)}</td>
+      <td style="text-align:right">${(f.transient_quality_db||0).toFixed(1)}</td>
+      <td style="text-align:center" class="row-actions"><button class="down" data-act="down">↓</button><button class="up" data-act="up">↑</button></td>
+    </tr>`;
+  }).join('');
+  tbody.querySelectorAll('tr').forEach(tr => {
+    const i = parseInt(tr.dataset.i, 10);
+    tr.addEventListener('click', e => { if (e.target.closest('button')) return; playTableRow(i); });
+    tr.querySelector('.row-play').addEventListener('click', e => { e.stopPropagation(); playTableRow(i); });
+    tr.querySelectorAll('.row-actions button').forEach(btn => {
+      btn.addEventListener('click', e => { e.stopPropagation(); tableVote(i, btn.dataset.act); });
+    });
+  });
+}
+function playTableRow(i){
+  const s = tableRows[i]; if (!s) return;
+  if (tableAudio) tableAudio.pause();
+  tableAudio = new Audio(s.wav_url);
+  tableAudio.volume = settings.volume;
+  tableAudio.playbackRate = settings.playbackRate;
+  tableAudio.play().catch(()=>{});
+  document.querySelectorAll('#tableView tr.focus').forEach(t => t.classList.remove('focus'));
+  const tr = document.querySelector('#tableView tr[data-i="' + i + '"]');
+  if (tr) tr.classList.add('focus');
+  tableFocus = i;
+}
+async function tableVote(i, direction){
+  const s = tableRows[i]; if (!s) return;
+  flashIcon(direction === 'up' ? '↑' : '↓', direction === 'up' ? 'good' : 'bad');
+  await fetch('/api/rate/vote', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({sample_id: s.id, vote: direction, stem: s.stem, song: s.song, reason_tags: [], note: ''})});
+  const tr = document.querySelector('#tableView tr[data-i="' + i + '"]');
+  if (tr) tr.classList.add(direction === 'up' ? 'rated-up' : 'rated-down');
+  if (direction === 'up') counts.n_up++; else counts.n_down++;
+  updateReadout();
+}
+document.querySelectorAll('#tableView th[data-sort]').forEach(th => {
+  th.addEventListener('click', () => {
+    const k = th.dataset.sort;
+    if (tableSort.key === k) tableSort.dir = -tableSort.dir;
+    else { tableSort.key = k; tableSort.dir = 1; }
+    paintTable();
+  });
+});
+
+// When filters change, reload the active mode (feed already auto-reloads, just add lanes+table)
+const origLoadMore = loadMore;
+loadMore = async function(replace){
+  if (activeMode === 'feed') return origLoadMore(replace);
+  if (activeMode === 'lanes') return renderLanes();
+  if (activeMode === 'table') return renderTable();
+};
+
+// mode-switch keys: 1/2/3 jump between Feed/Lanes/Table when NOT in tag-row or hold sample focus
+// (existing 1-9 chip toggles only fire when pendingVote is set; 1-9 YouTube seek only when focusCard exists and dur>=1.5 etc.)
+// We slot the mode-tab keys into the always-on input handler.
 
 // --- boot -------------------------------------------------------------------
 updateReadout();
 fetch('/api/rate/vote-counts').then(r=>r.json()).then(d => { counts.n_up=d.n_up; counts.n_down=d.n_down; updateReadout(); });
-loadFilters().then(() => loadMore(false));
+loadFilters().then(() => {
+  // sync tab UI to the URL-derived activeMode then trigger the right loader
+  document.querySelectorAll('.modeTab').forEach(b => b.classList.toggle('on', b.dataset.mode === activeMode));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === activeMode + 'View'));
+  if (activeMode === 'feed') origLoadMore(false);
+  else if (activeMode === 'lanes') renderLanes();
+  else if (activeMode === 'table') renderTable();
+});
 </script>
 </body></html>"""
 

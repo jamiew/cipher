@@ -987,7 +987,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(html)
             return
         # rating game routes
-        if self.path == "/rate":
+        if self.path.split("?", 1)[0] == "/rate":
             rate = _rate_module()
             html = rate.RATING_HTML.replace("</body>", _HMR_SCRIPT + "</body>", 1).encode("utf-8")
             self.send_response(200)
