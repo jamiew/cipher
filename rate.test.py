@@ -93,6 +93,38 @@ def test_bad_winner_rejected(tmp_path, monkeypatch):
     assert False, "should have raised"
 
 
+def test_save_tweak_roundtrip(tmp_path, monkeypatch):
+    monkeypatch.setattr(rate, "RATINGS_PATH", tmp_path / "r.json")
+    rate.save_tweak("song|strat|file.wav", 42.5, -10.0, loop=True, stem="drums", song="x")
+    rate.save_tweak("song|strat|file.wav", 100.0, 5.0, loop=False, stem="drums", song="x")  # last wins
+    tweaks = rate.load_tweaks()
+    assert "song|strat|file.wav" in tweaks
+    t = tweaks["song|strat|file.wav"]
+    assert t["start_offset_ms"] == 100.0
+    assert t["end_offset_ms"] == 5.0
+    assert t["loop"] is False
+
+
+def test_save_vote_drops_unknown_tags(tmp_path, monkeypatch):
+    monkeypatch.setattr(rate, "RATINGS_PATH", tmp_path / "r.json")
+    rate.save_vote("sid", "down", stem="drums", song="x",
+                   reason_tags=["cuts-attack", "bogus", "noisy"], note="hi")
+    rs = rate.load_ratings()
+    assert rs[0]["reason_tags"] == ["cuts-attack", "noisy"]
+    assert rs[0]["note"] == "hi"
+
+
+def test_bt_skips_tweak_entries(tmp_path, monkeypatch):
+    """Tweak rows have no a_id/b_id — solver must ignore them silently."""
+    ratings = [
+        {"a_id": "A", "b_id": "B", "winner": "a", "ts": 0},
+        {"kind": "tweak", "sample_id": "A", "start_offset_ms": 10, "end_offset_ms": 0, "ts": 0},
+        {"kind": "single", "sample_id": "A", "vote": "up", "ts": 0},
+    ]
+    scores = rate.solve_bt(ratings)
+    assert "A" in scores and "B" in scores  # only the pair counted
+
+
 if __name__ == "__main__":
     # plain-python runner since we don't have pytest as a dep
     import traceback

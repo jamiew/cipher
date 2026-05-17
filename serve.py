@@ -1074,6 +1074,39 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if self.path == "/api/rate/tags":
+            rate = _rate_module()
+            body = json.dumps({
+                "tags": rate.REASON_TAGS,
+                "down": rate.DOWN_TAGS,
+                "up": rate.UP_TAGS,
+            }).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/api/rate/diagnostics":
+            rate = _rate_module()
+            body = json.dumps(rate.tag_counts()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path.split("?", 1)[0] == "/api/rate/tweak":
+            rate = _rate_module()
+            sid = parse_qs(self.path.split("?", 1)[1]).get("sample_id", [""])[0] if "?" in self.path else ""
+            tweaks = rate.load_tweaks()
+            body = json.dumps(tweaks.get(sid) if sid else tweaks).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/api/rate/catalog-meta":
             rate = _rate_module()
             body = json.dumps(rate.catalog_meta()).encode()
@@ -1174,6 +1207,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             try:
                 entry = rate.save_vote(
                     data["sample_id"], data["vote"],
+                    stem=data.get("stem"), song=data.get("song"),
+                    reason_tags=data.get("reason_tags") or [],
+                    note=data.get("note") or "",
+                )
+                body = json.dumps({"ok": True, "entry": entry}).encode()
+            except Exception as e:
+                body = json.dumps({"ok": False, "error": str(e)}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/api/rate/tweak":
+            rate = _rate_module()
+            length = int(self.headers.get("Content-Length", "0"))
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+            try:
+                entry = rate.save_tweak(
+                    data["sample_id"],
+                    float(data.get("start_offset_ms", 0)),
+                    float(data.get("end_offset_ms", 0)),
+                    loop=data.get("loop"),
                     stem=data.get("stem"), song=data.get("song"),
                 )
                 body = json.dumps({"ok": True, "entry": entry}).encode()
