@@ -1944,6 +1944,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
       <button id="sb-saved-only" class="sb-saved-btn" data-active="false" title="show saved only (B)" aria-label="show saved only">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 21s-7-4.5-9.5-9C1 8 3 4 7 4c2 0 3.5 1 5 3 1.5-2 3-3 5-3 4 0 6 4 4.5 8C19 16.5 12 21 12 21z" fill="currentColor"/></svg>
       </button>
+      <button id="sb-dl-saved" class="sb-saved-btn" title="download all saved (D) · shift-click to copy file list" aria-label="download all saved">⤓</button>
     </div>
   </div>
 
@@ -1974,6 +1975,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
       <dt><kbd>F</kbd></dt><dd>exit fullscreen</dd>
       <dt><kbd>S</kbd></dt><dd>save sample</dd>
       <dt><kbd>B</kbd></dt><dd>filter saved</dd>
+      <dt><kbd>D</kbd></dt><dd>download saved</dd>
       <dt><kbd>Space</kbd></dt><dd>play / pause</dd>
       <dt><kbd>← →</kbd></dt><dd>prev / next</dd>
       <dt><kbd>↑ ↓</kbd></dt><dd>row up / down</dd>
@@ -2749,6 +2751,61 @@ document.getElementById('sb-saved-only').addEventListener('click', e => {{
   e.currentTarget.dataset.active = SB.savedOnly;
   render();
 }});
+// flash a small inline hint near the dl-saved button (auto-fades)
+function flashDlSavedHint(msg) {{
+  const btn = document.getElementById('sb-dl-saved');
+  if (!btn) return;
+  let hint = document.getElementById('sb-dl-saved-hint');
+  if (!hint) {{
+    hint = document.createElement('span');
+    hint.id = 'sb-dl-saved-hint';
+    hint.style.cssText = 'margin-left:8px;font-size:12px;opacity:.85';
+    btn.insertAdjacentElement('afterend', hint);
+  }}
+  hint.textContent = msg;
+  clearTimeout(flashDlSavedHint._t);
+  flashDlSavedHint._t = setTimeout(() => {{ if (hint) hint.textContent = ''; }}, 2500);
+}}
+async function downloadAllSaved() {{
+  const files = [...SB.saved];
+  if (!files.length) {{ flashDlSavedHint('no saved samples yet'); return; }}
+  flashDlSavedHint('downloading ' + files.length + '…');
+  let ok = 0, fail = 0;
+  for (const f of files) {{
+    try {{
+      const resp = await fetch('samples/' + f);
+      if (!resp.ok) throw new Error('http ' + resp.status);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = f.split('/').pop();
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      ok++;
+    }} catch (err) {{
+      fail++;
+      console.warn('download failed', f, err);
+    }}
+    // stagger so chromium prompts once and doesn't choke on N parallel fetches
+    await new Promise(r => setTimeout(r, 150));
+  }}
+  flashDlSavedHint('downloaded ' + ok + (fail ? ' · ' + fail + ' failed' : ''));
+}}
+document.getElementById('sb-dl-saved').addEventListener('click', e => {{
+  if (e.shiftKey) {{
+    const list = [...SB.saved].join('\\n');
+    if (!list) {{ flashDlSavedHint('no saved samples yet'); return; }}
+    navigator.clipboard.writeText(list).then(
+      () => flashDlSavedHint('copied ' + SB.saved.size + ' paths'),
+      () => flashDlSavedHint('clipboard blocked')
+    );
+    return;
+  }}
+  downloadAllSaved();
+}});
 npPlay.addEventListener('click', togglePlayNp);
 npSave.addEventListener('click', () => toggleSaved(SB.selected));
 
@@ -2790,6 +2847,7 @@ document.addEventListener('keydown', e => {{
     document.getElementById('sb-saved-only').dataset.active = SB.savedOnly;
     render(); e.preventDefault(); return;
   }}
+  if (key === 'd') {{ downloadAllSaved(); e.preventDefault(); return; }}
   if (key === 'm') {{
     const modes = ['all','highlight','oneshot','loop','grid'];
     SB.mode = modes[(modes.indexOf(SB.mode) + 1) % modes.length];
