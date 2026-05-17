@@ -1,5 +1,34 @@
 # Sample-slicing pipeline (`chop.py` / `chop.sh`)
 
+> See `README.md` for the elevator-pitch / quickstart.
+
+## Current state — 2026-05-17 (after self-improve run 2)
+
+**Corpus**: 14 songs analyzed; all 14 now have strategy outputs (`eval/samples-{phrase,onset-snap,musical}/index.json`). 42 sample-index files total; **zero failures** in the last batch.
+
+**Eval harness**: `evaluate_chops.py` now computes `mir_eval` onset precision/recall/F1 per (strategy, stem), cached per source-stem wav. Precision surfaces in `review.html` summary table.
+
+**Reward model**: `analysis/_rate/reward_model.npz` + `training_summary.json` quarantined as `.stale` — source `ratings.json` was lost between sessions and could not be recovered from git/stash/Trash. `samples.json` retained. User needs to rate fresh pairs to retrain.
+
+**Headline cross-corpus finding**: vocal `onset_precision ≈ 0.65` on every strategy, while drums/bass/guitar/other/piano sit at **1.00**. Vocals are the corpus-wide quality bottleneck — bar-aligned cuts don't land on vocal onsets, regardless of strategy. *This is the next thing to fix.*
+
+**Working slash command**: `/self-improve` runs the full eval+diagnose+ship+journal loop. State persists to `.claude/skills/self-improve/journal.md`.
+
+### Next-run priorities (live)
+
+1. **Vocal-specific onset detection** in `chop_strategies.py` — target lift from 0.65 → 0.85+ onset-precision. Candidates: `pyannote.audio` VAD onsets, valley-splitting on the vocal envelope, or `CREPE` pitch-jump detection.
+2. **Backup-on-write for `ratings.json`** — a `cp ratings.json ratings.bak` inside `save_rating()` would have prevented this run's data loss.
+3. **Refresh ratings + retrain** the reward model so its feedback stops being stale-data theatre.
+
+### Recently shipped
+
+- `evaluate_chops.py` `mir_eval` integration (+precision/recall/F1, source-stem onset cache).
+- Batch ran `evaluate_chops.py` across the 13 missing songs.
+- `/self-improve` skill: snapshot block (now sandbox-safe via `grep uv.lock`, orphan-model warning), journal template, candidate-scoring rubric.
+- Rating UI A/B toggle (`Space` switches active side; `Q` peeks; click to focus) — uncommitted in `rate.py`.
+
+---
+
 Companion to the main analyzer in `analyze.py`. After Demucs splits a song into 6 stems, this layer chops each stem into a browsable sample library — three "raw" modes (grid, oneshots, loops) plus a curated `highlights/` folder.
 
 ## Files

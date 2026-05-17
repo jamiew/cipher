@@ -1,0 +1,56 @@
+# cipher
+
+A pipeline that turns full songs into a curated, rateable sample library — and a Bradley-Terry reward model that learns *your* taste in samples from pairwise ratings.
+
+```
+audio file
+  → analyze.py        (Demucs 6-stem split + beats/key/sections/chords/lyrics)
+  → chop.py           (raw chops: grid + oneshots + loops + highlights)
+  → chop_strategies   (curated chops: phrase / onset-snap / musical — ~50/song)
+  → evaluate_chops.py (per-strategy metrics + side-by-side HTML A/B/C review)
+  → rate.py + /rate   (pairwise rating game → BT skill → ridge-regressed reward model)
+```
+
+See `PLAN.md` for the full architecture, design rationale, and roadmap.
+
+## Quickstart
+
+```bash
+# analyze a song (chops + highlights are produced automatically)
+./analyze.sh path/to/audio.mp3
+
+# evaluate the three curated strategies on an already-analyzed song
+uv run python evaluate_chops.py analysis/<song-slug>
+open  analysis/<song-slug>/eval/review.html
+
+# rate samples + train reward model
+PORT=8765 uv run python serve.py
+# then open http://localhost:8765/rate
+```
+
+## Where things live
+
+| Path                                 | What                                                  |
+|--------------------------------------|--------------------------------------------------------|
+| `analyze.py` / `analyze.sh`          | Top-level analyzer (stems, beats, key, lyrics, …)      |
+| `chop.py` / `chop.sh`                | Raw chopping pipeline (grid / oneshots / loops)        |
+| `chop_strategies.py`                 | Curated strategies (phrase / onset-snap / musical)     |
+| `evaluate_chops.py`                  | Side-by-side metrics + HTML review                     |
+| `rate.py` + `serve.py`               | Rating UI + Bradley-Terry + ridge-regressed reward     |
+| `rate.test.py`                       | Smoke tests on the rating math                         |
+| `analysis/<slug>/`                   | Per-song outputs (stems, beats, samples, eval)         |
+| `analysis/_rate/`                    | Cross-song ratings + reward model                      |
+| `.claude/skills/self-improve/`       | `/self-improve` skill + run journal                    |
+
+## Current state
+
+- 14 songs analyzed; all 14 have strategy outputs (42 sample manifests).
+- `evaluate_chops.py` reports `mir_eval` onset precision/recall/F1 per (strategy, stem).
+- Reward model: **stale** — `ratings.json` was lost; `reward_model.npz` and `training_summary.json` are quarantined as `.stale`. Rate fresh pairs and press `T` to retrain.
+- Open quality gap: vocal `onset_precision ≈ 0.65` across all strategies, vs. 1.00 for everything else. Tracked as next priority in `PLAN.md`.
+
+## Conventions
+
+- Python deps managed via `uv` (`uv sync`, `uv run python …`).
+- Per-song outputs are addressable by *slug* (lowercase, dashes) — see folder names under `analysis/`.
+- Run `/self-improve` (inside Claude Code) to refresh the eval snapshot and ship 1-3 sized improvements. The journal at `.claude/skills/self-improve/journal.md` is the institutional memory.
