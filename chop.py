@@ -794,7 +794,7 @@ def _highlights(out_dir: Path, manifest: list[dict], stem_dir: Path, n_sections:
 
 
 def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: set[str],
-               analysis: dict | None = None) -> Path:
+               analysis: dict | None = None, strategy: str | None = None) -> Path:
     """Slice each stem in stem_dir into samples/ subdirs by mode. Writes index.json.
     `analysis` is the song-level summary dict (bpm, key, sections, …) — passed through to each
     sample's metadata for provenance + scoring."""
@@ -846,21 +846,29 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: se
         stem_out = out_dir / stem
         stem_t = {"load": t_load}
 
-        if "grid" in modes:
-            with _timer("grid", stem_t, "grid"):
-                entries = _grid_chops(stem, y, sr, beat_times, downbeats, stem_out, ctx)
+        if strategy:
+            # strategy mode replaces raw grid/oneshots/loops with curated slicing.
+            from chop_strategies import run_strategy
+            with _timer(f"strategy:{strategy}", stem_t, "strategy"):
+                entries = run_strategy(strategy, stem, y, sr, downbeats, stem_out, ctx)
             print(f"        ({len(entries)} slices)")
             manifest.extend(entries)
-        if "oneshots" in modes:
-            with _timer("oneshots", stem_t, "oneshots"):
-                entries = _oneshot_chops(stem, y, sr, stem_out, ctx)
-            print(f"        ({len(entries)} slices)")
-            manifest.extend(entries)
-        if "loops" in modes:
-            with _timer("loops", stem_t, "loops"):
-                entries = _loop_chops(stem, y, sr, downbeats, stem_out, ctx)
-            print(f"        ({len(entries)} slices)")
-            manifest.extend(entries)
+        else:
+            if "grid" in modes:
+                with _timer("grid", stem_t, "grid"):
+                    entries = _grid_chops(stem, y, sr, beat_times, downbeats, stem_out, ctx)
+                print(f"        ({len(entries)} slices)")
+                manifest.extend(entries)
+            if "oneshots" in modes:
+                with _timer("oneshots", stem_t, "oneshots"):
+                    entries = _oneshot_chops(stem, y, sr, stem_out, ctx)
+                print(f"        ({len(entries)} slices)")
+                manifest.extend(entries)
+            if "loops" in modes:
+                with _timer("loops", stem_t, "loops"):
+                    entries = _loop_chops(stem, y, sr, downbeats, stem_out, ctx)
+                print(f"        ({len(entries)} slices)")
+                manifest.extend(entries)
         stem_t["total"] = time.perf_counter() - t_stem
         timings["per_stem"][stem] = {k: round(v, 3) for k, v in stem_t.items()}
         for k, v in stem_t.items():
@@ -883,10 +891,12 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: se
         timings["totals"]["scoring"] = round(time.perf_counter() - t0, 3)
         print(f"  scoring: {timings['totals']['scoring']:.2f}s")
 
-        t0 = time.perf_counter()
-        manifest, n_dedup = _dedup(manifest, out_dir)
-        timings["totals"]["dedup"] = round(time.perf_counter() - t0, 3)
-        print(f"  dedup: deleted {n_dedup} duplicates in {timings['totals']['dedup']:.2f}s")
+        # strategies already do their own selection / curation, so skip the raw-mode dedup.
+        if not strategy:
+            t0 = time.perf_counter()
+            manifest, n_dedup = _dedup(manifest, out_dir)
+            timings["totals"]["dedup"] = round(time.perf_counter() - t0, 3)
+            print(f"  dedup: deleted {n_dedup} duplicates in {timings['totals']['dedup']:.2f}s")
 
         t0 = time.perf_counter()
         _finalize_wavs(out_dir, manifest)
@@ -908,8 +918,15 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: se
         pct = 100 * v / max(timings["totals"]["all"], 1e-9)
         print(f"      {k:<22} {v:6.2f}s  ({pct:4.1f}%)")
 
-    # strip in-memory-only fields (numpy fingerprint) before serializing
-    clean = [{k: v for k, v in e.items() if not k.startswith("_")} for e in manifest]
+    # strip in-memory-only fields, but persist MFCC fingerprint as a list so the
+    # reward model in rate.py can use it as a richer feature than scalar audio stats.
+    clean = []
+    for e in manifest:
+        out = {k: v for k, v in e.items() if not k.startswith("_")}
+        fp = e.get("_fp")
+        if fp is not None and hasattr(fp, "tolist"):
+            out["mfcc_mean"] = [round(float(x), 3) for x in fp.tolist()]
+        clean.append(out)
     index_path = out_dir / "index.json"
     index_path.write_text(json.dumps({"n_samples": len(clean), "samples": clean, "timings": timings}, indent=2))
     return index_path
@@ -922,6 +939,8 @@ def _cli():
     ap.add_argument("beats_txt", help="path to beats.txt (one float per line)")
     ap.add_argument("out_dir", help="dir to write samples/ tree into")
     ap.add_argument("--mode", default="all", choices=["all", "grid", "oneshots", "loops", "highlights"])
+    ap.add_argument("--strategy", default=None, choices=["phrase", "onset-snap", "musical"],
+                    help="curated slicing strategy; replaces grid/oneshots/loops emission")
     ap.add_argument("--analysis-json", default=None, help="path to analysis.json — populates bpm/key/sections on every sample")
     args = ap.parse_args()
     beats = [float(x) for x in Path(args.beats_txt).read_text().split() if x.strip()]
@@ -935,7 +954,8 @@ def _cli():
     analysis = None
     if args.analysis_json:
         analysis = json.loads(Path(args.analysis_json).read_text())
-    idx = chop_stems(Path(args.stem_dir), Path(args.out_dir), beats, modes, analysis=analysis)
+    idx = chop_stems(Path(args.stem_dir), Path(args.out_dir), beats, modes,
+                     analysis=analysis, strategy=args.strategy)
     print(f"wrote {idx}")
 
 

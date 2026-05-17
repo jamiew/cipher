@@ -159,6 +159,91 @@ Where the time actually goes:
 
 Per-bar feature extraction dominates → roughly linear in `(stems × bars)`, i.e. linear in song duration. The Bob Dylan track is 294s; expect ~10s/min of audio at the current implementation for `--mode all`, dropping to ~1–2s/min after the cache+parallelize fixes.
 
+## Curated strategies (v3) — `--strategy {phrase, onset-snap, musical}`
+
+The raw `grid/oneshots/loops` pipeline emits 4-8k samples per song; most are redundant. The strategy modes in `chop_strategies.py` replace that with a *much smaller, higher-quality* set built around three rules:
+
+1. **Drums → oneshots only.** Top N (32) by transient strength, gated by `attack_db - rms_db ≥ 6dB`. `musical` strategy budgets oneshots per song-section so we get verse-kick / chorus-snare variety instead of 32 of the same hit.
+2. **Bass / guitar / piano / other → 1/2/4-bar phrases only.** No sub-bar slices. Every phrase start is validated against detected onsets — must land within ±40ms of a real onset (±150ms for sustained stems like bass/piano) so the slice "cuts to the one." `onset-snap` additionally moves the start to the onset itself when one is within ±100ms.
+3. **Vocals → silence-gated phrases.** Between-breath segments, 250ms–2000ms, capped at 16 per song. Length follows the vocal phrasing, not the bar grid (which is usually wrong for vocals).
+
+`musical` adds one twist on top: it uses MFCC self-similarity over bar windows to identify repeating patterns, then emits *one exemplar per repeat-cluster* (rather than every instance). Bars that don't participate in a repeat are skipped, so highly improvised sections produce fewer (but more representative) samples.
+
+Output: `samples-{strategy}/` rather than `samples/`. Highlights + dedup are skipped in strategy mode — strategies do their own curation.
+
+### Evaluation harness — `evaluate_chops.py`
+
+```bash
+uv run python evaluate_chops.py analysis/<slug>
+# → analysis/<slug>/eval/{samples-phrase, samples-onset-snap, samples-musical, metrics.json, review.html}
+```
+
+Runs all three strategies on the same song, computes per-stem metrics, and renders a self-contained HTML page with embedded audio + waveform SVGs in a 3-column A/B/C grid. Open `review.html` in a browser to listen-and-compare.
+
+Metrics captured per (strategy, stem):
+- `n` — sample count (lower is better when quality is held)
+- `dur_sec_{mean, p10, p90}` — length distribution
+- `rms_dbfs_{mean, p10}` — loudness floor; p10 too low ⇒ silent slices are leaking through
+- `transient_quality_db_mean` — `attack_dB - rms_dB`. high for clean drums (~15+); low for sustained content
+- `tail_drop_db_mean` — `peak_dB - tail_dB`. high ⇒ clean release; low ⇒ note cut mid-sustain
+- `onset_align_ms_{mean, p90}` — "cut to the one" accuracy; lower is tighter
+
+### Observations from initial run (Bob Dylan — Lay, Lady, Lay)
+
+Raw mode: 4,800 samples. Strategy modes: 51-67 samples. ~75-100× fewer.
+
+- `phrase` and `onset-snap` are nearly identical on this song because Dylan's beat grid is already clean (snap window ≥ alignment window matches the same onsets).
+- `musical` produces fewer guitar phrases (3 vs 18) because Dylan's guitar mostly improvises — there aren't strong repeating-bar patterns. This is correct behavior: it's better to skip than emit weak phrases.
+- Drum oneshots hit `transient_quality ≈ 18 dB` (well above the 6 dB gate). Vocals hit `tail_drop ≈ 17 dB` (phrases end on breath/silence).
+- Vocal phrases are clipped at the 2s cap on a slow song — the long-melisma fix would be to split at internal valleys rather than hard-cut. Filed under "next steps."
+- Piano and `other` produced 0 samples for Dylan — both stems are mostly silent in this track, so correctly skipped.
+
+## Music-analysis libraries worth incorporating
+
+Right now the pipeline leans entirely on **librosa** for onsets, beats, MFCC, chroma. Several specialized libraries would improve specific stages:
+
+### `mir_eval` — eval-only, low cost. **Use first.**
+The standard MIR evaluation library. Plug straight into `evaluate_chops.py` to compute:
+- `mir_eval.onset.f_measure` between strategy cut points and a per-stem onset reference (drum hits are basically ground-truth onsets) — replaces our ad-hoc `onset_align_ms` mean with an industry-standard F1.
+- `mir_eval.beat.f_measure` to sanity-check the underlying beat grid before we trust it for phrase alignment.
+
+Tiny dep, pure-python. Worth adding immediately.
+
+### `madmom` — better onset + downbeat detection
+- `madmom.features.onsets.CNNOnsetProcessor` — neural-net onset detector. Catches softer onsets (legato bass, brushed snares) that librosa misses. Would meaningfully expand bass/piano coverage in our `phrase` strategy.
+- `madmom.features.downbeats.DBNDownBeatTrackingProcessor` — proper downbeat tracking (handles 3/4, 6/8, tempo changes). Removes our hardcoded 4/4 assumption and the phase-guessing kludge.
+
+Heavy-ish (pulls in old-school theano-style deps), but worth it. Already flagged as a known limitation in this PLAN.
+
+### `essentia` — rich per-sample descriptors
+The C++ MIR library from MTG-UPF. Their `MusicExtractor` computes ~100 features per audio file: danceability, dynamic complexity, BPM consistency, tonal stability, attack time, log-attack-time, temporal centroid, etc. For our purposes the killer features are:
+- `essentia.standard.OnsetRate` — alternative onset detector; ensemble with librosa for stronger transients.
+- `essentia.standard.LogAttackTime`, `TCToTotal` — quantify "how percussive" a slice is. Better drum-vs-pad discrimination than `attack_db - rms_db`.
+- `essentia.standard.LoopBpmEstimator` — explicitly designed for loop validation. Tells us whether a 4-bar slice actually loops cleanly at our claimed BPM.
+- `essentia.standard.DynamicComplexity` — captures "interesting" dynamics. Could feed directly into a sample-quality score.
+
+Heavy native dep but very capable. Right plug point: an optional per-sample enrichment pass in `evaluate_chops.py` (don't add to the hot path of `chop.py`).
+
+### `basic-pitch` (Spotify) — polyphonic transcription
+Converts audio to MIDI. For piano/guitar/bass stems, this gives us actual note onsets and pitches per slice. Two concrete uses:
+- Phrase-alignment: a "1-bar slice" is more interesting if it *starts on a chord change*. We can detect that from the basic-pitch output.
+- Sample tagging: every slice gets a `{notes, key_centroid, pitch_range}` field, which makes the sample browser more searchable.
+
+PyPI install, depends on `tensorflow-lite`. Medium weight.
+
+### `CREPE` — monophonic pitch tracking
+Better than `librosa.pyin` for vocals/bass. Would let us tag vocal phrases by melodic motion (rising/falling/sustained) and reject "single-syllable" oneshots when we wanted melismas. Plug point: `_vocal_phrases` enrichment.
+
+### Modern (2026) additions
+
+- **`torchaudio` 2.11** — already pulled in transitively by Demucs. Modern GPU-capable replacement for librosa's heavy CPU paths. `torchaudio.functional.compute_kaldi_pitch`, `torchaudio.transforms.MFCC` (GPU), neural feature pipelines.
+- **`pyannote.audio`** — neural voice activity detection. Replaces our RMS-gated `_activity_segments` for vocals. Much more accurate at phrase boundaries.
+- **`CLAP`** (`laion-clap` or `msclap`) — joint text-audio embeddings. Hugely upgrades our reward-model features: a 512-d semantic embedding per sample → train the regressor on those instead of MFCC mean. Also unlocks text search ("find snappy 808-style snares") over the sample library.
+- **`audiocraft`** (Meta) — EnCodec encoder gives compact embeddings; could feed into similarity / clustering.
+- **`whisper-cpp` / `faster-whisper`** — fast on-device vocal transcription. Adds lyric content per vocal phrase.
+
+The **biggest lift for sample quality**: swap MFCC-mean fingerprint for CLAP embeddings. That single change would let the reward model predict subjective quality (which is what the rating game captures) far better than spectral statistics. Concrete: add `audio_embed.py` with a `compute_embedding(wav_path)` that picks the best available backend (CLAP > PANNs > MFCC fallback) and persist a 512-d `embed` field in manifest entries. The Bradley-Terry-fitted ridge regressor then operates on `(embed, stem_oh)` ⇒ predicted skill, and we get rich generalization across songs.
+
 ## Known limitations / next steps
 
 - **4/4 assumption** is hardcoded. Songs in 3/4, 6/8, 5/4 will get wrong bar boundaries. Long-term fix: integrate `madmom.features.downbeats` for proper downbeat tracking (would need adding `madmom` dep — it's heavy).
