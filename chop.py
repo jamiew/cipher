@@ -835,8 +835,10 @@ def _highlights(out_dir: Path, manifest: list[dict], stem_dir: Path, n_sections:
             f"{rank+1:02d}_t{e['start_sec']:.2f}_{int(e['dur_sec']*1000)}ms",
             f"long vocal phrase ({e['dur_sec']:.2f}s)")
 
-    (hl_root / "highlights.json").write_text(json.dumps({"n_highlights": len(picks), "picks": picks}, indent=2))
-    return picks
+    # strip non-serializable fingerprint before persisting
+    picks_clean = [{k: v for k, v in p.items() if k != "_fp"} for p in picks]
+    (hl_root / "highlights.json").write_text(json.dumps({"n_highlights": len(picks_clean), "picks": picks_clean}, indent=2))
+    return picks_clean
 
 
 def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: set[str],
