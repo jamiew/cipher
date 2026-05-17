@@ -344,6 +344,8 @@ h1{margin:0;font-size:14px;color:#fa6;font-weight:normal}
 .pane{padding:30px;display:flex;flex-direction:column;justify-content:center;align-items:center;border-right:1px solid #222;position:relative;transition:background 0.1s}
 .pane:last-child{border-right:none}
 .pane.muted{opacity:0.3}
+.pane.active{box-shadow:inset 0 0 0 2px #fa6}
+.pane.active .label::before{content:"▶ ";color:#fa6}
 .pane.selected{background:#1a2a1a}
 .pane.rejected{background:#2a1a1a}
 .label{font-size:48px;color:#444;margin-bottom:20px;font-weight:bold}
@@ -367,7 +369,7 @@ th{color:#888;font-weight:normal}
   <h1>SAMPLE RATING — pairwise</h1>
   <div class="help">
     <span class="kbd">←</span>A wins <span class="kbd">→</span>B wins <span class="kbd">↑</span>both <span class="kbd">↓</span>neither
-    · <span class="kbd">1</span>/<span class="kbd">2</span>solo · <span class="kbd">Space</span>play · <span class="kbd">R</span>reroll · <span class="kbd">T</span>train · <span class="kbd">Tab</span>standings
+    · <span class="kbd">Space</span>switch A/B · <span class="kbd">1</span>/<span class="kbd">2</span>jump · <span class="kbd">Q</span>peek · <span class="kbd">R</span>reroll · <span class="kbd">T</span>train · <span class="kbd">Tab</span>standings
   </div>
   <button id="standingsBtn" style="background:#222;color:#fa6;border:1px solid #444;padding:4px 10px;border-radius:3px;cursor:pointer;font-family:inherit">standings</button>
 </header>
@@ -392,13 +394,19 @@ th{color:#888;font-weight:normal}
 <div class="standings" id="standings"></div>
 <div class="flash" id="flash"></div>
 <script>
-let pair = null, total = 0;
+let pair = null, total = 0, active = 'a';  // which side is currently playing
 const audA = document.getElementById('audA'), audB = document.getElementById('audB');
+const paneA = document.getElementById('paneA'), paneB = document.getElementById('paneB');
 const flash = document.getElementById('flash');
 
+function setActive(which) {
+  active = which;
+  if (which === 'a') { audB.pause(); audA.currentTime = 0; audA.play().catch(()=>{}); paneA.classList.add('active'); paneB.classList.remove('active'); }
+  else { audA.pause(); audB.currentTime = 0; audB.play().catch(()=>{}); paneB.classList.add('active'); paneA.classList.remove('active'); }
+}
+
 async function loadPair() {
-  document.getElementById('paneA').className = 'pane';
-  document.getElementById('paneB').className = 'pane';
+  paneA.className = 'pane'; paneB.className = 'pane';
   const r = await fetch('/api/rate/pair');
   pair = await r.json();
   if (!pair || !pair.a) { document.getElementById('metaA').textContent = 'no pair available'; return; }
@@ -406,8 +414,7 @@ async function loadPair() {
   document.getElementById('metaB').innerHTML = formatMeta(pair.b);
   audA.src = pair.a.wav_url; audB.src = pair.b.wav_url;
   audA.volume = 0.9; audB.volume = 0.9;
-  audA.muted = false; audB.muted = false;
-  audA.play().catch(()=>{}); audB.play().catch(()=>{});
+  setActive('a');
 }
 
 function formatMeta(s) {
@@ -467,14 +474,26 @@ document.addEventListener('keydown', e => {
   else if (k === 'arrowright' || k === 'd') { e.preventDefault(); submit('b'); }
   else if (k === 'arrowup' || k === 'w') { e.preventDefault(); submit('both'); }
   else if (k === 'arrowdown' || k === 's') { e.preventDefault(); submit('neither'); }
-  else if (k === '1') { audB.muted = !audB.muted; document.getElementById('paneB').classList.toggle('muted', audB.muted); }
-  else if (k === '2') { audA.muted = !audA.muted; document.getElementById('paneA').classList.toggle('muted', audA.muted); }
-  else if (k === ' ') { e.preventDefault(); if (audA.paused) { audA.play(); audB.play(); } else { audA.pause(); audB.pause(); } }
+  // Space = toggle which side is playing (A↔B). only one plays at a time.
+  else if (k === ' ') { e.preventDefault(); setActive(active === 'a' ? 'b' : 'a'); }
+  // 1 / 2 = jump-set active (no toggle, hard switch)
+  else if (k === '1') { e.preventDefault(); setActive('a'); }
+  else if (k === '2') { e.preventDefault(); setActive('b'); }
+  // Q = peek at the other side for ~1.5s, then snap back
+  else if (k === 'q') {
+    e.preventDefault();
+    const prev = active;
+    setActive(prev === 'a' ? 'b' : 'a');
+    setTimeout(() => setActive(prev), 1500);
+  }
   else if (k === 'r') { loadPair(); }
   else if (k === 't') { trainModel(); }
   else if (k === 'tab') { e.preventDefault(); showStandings(); }
   else if (k === 'escape') { hideStandings(); }
 });
+// click on a pane to make it active
+paneA.addEventListener('click', e => { if (e.target.tagName !== 'AUDIO') setActive('a'); });
+paneB.addEventListener('click', e => { if (e.target.tagName !== 'AUDIO') setActive('b'); });
 document.addEventListener('keyup', e => { if (e.key === 'Tab') hideStandings(); });
 
 document.getElementById('standingsBtn').addEventListener('click', showStandings);
