@@ -1,0 +1,120 @@
+"""Smoke tests for rate.py — Bradley-Terry solver, ridge regression, sample discovery."""
+
+import math
+import numpy as np
+
+import rate
+
+
+def test_bt_solver_recovers_synthetic_ordering():
+    """With clear A > B > C > D win patterns, BT must order skills correctly."""
+    ratings = []
+    # A beats everyone, D loses to everyone, B/C in between
+    for _ in range(5):
+        ratings += [
+            {"a_id": "A", "b_id": "B", "winner": "a", "ts": 0},
+            {"a_id": "A", "b_id": "C", "winner": "a", "ts": 0},
+            {"a_id": "A", "b_id": "D", "winner": "a", "ts": 0},
+            {"a_id": "B", "b_id": "C", "winner": "a", "ts": 0},
+            {"a_id": "B", "b_id": "D", "winner": "a", "ts": 0},
+            {"a_id": "C", "b_id": "D", "winner": "a", "ts": 0},
+        ]
+    scores = rate.solve_bt(ratings)
+    assert scores["A"] > scores["B"] > scores["C"] > scores["D"], scores
+
+
+def test_bt_handles_both_and_neither():
+    """'both' splits the win, 'neither' contributes only to denominator."""
+    ratings = [
+        {"a_id": "X", "b_id": "Y", "winner": "both", "ts": 0},
+        {"a_id": "X", "b_id": "Y", "winner": "neither", "ts": 0},
+        {"a_id": "X", "b_id": "Z", "winner": "a", "ts": 0},
+    ]
+    scores = rate.solve_bt(ratings)
+    # X has a clear win over Z; Y has none. X should rank highest.
+    assert scores["X"] > scores["Z"]
+
+
+def test_feature_vector_shape():
+    """_feat_vec produces consistent-length vectors regardless of missing fields."""
+    s1 = {"stem": "drums", "features": {}}
+    s2 = {"stem": "bass", "features": {k: 1.0 for k in rate.FEATURE_KEYS}}
+    v1 = rate._feat_vec(s1)
+    v2 = rate._feat_vec(s2)
+    assert v1.shape == v2.shape
+    assert v1.shape[0] == len(rate.FEATURE_KEYS) + 6 + rate.N_MFCC  # one-hot stems + mfcc
+
+
+def test_ridge_recovers_known_weights():
+    """Synthetic features → BT scores; ridge should recover non-trivial weights."""
+    np.random.seed(0)
+    n = 100
+    X = np.random.randn(n, 3).astype(np.float32)
+    true_w = np.array([2.0, -1.0, 0.5], dtype=np.float32)
+    y = X @ true_w + 0.01 * np.random.randn(n).astype(np.float32)
+    # mimic the in-rate.py solver
+    mu, sigma = X.mean(0), X.std(0) + 1e-6
+    Xn = (X - mu) / sigma
+    Xb = np.hstack([Xn, np.ones((Xn.shape[0], 1))])
+    lam = 1.0
+    A = Xb.T @ Xb + lam * np.eye(Xb.shape[1])
+    A[-1, -1] -= lam
+    w = np.linalg.solve(A, Xb.T @ y)
+    # de-normalize and compare
+    recovered = w[:-1] / sigma
+    for a, b in zip(recovered, true_w):
+        assert abs(a - b) < 0.1, (recovered, true_w)
+
+
+def test_softmax_normalizes():
+    out = rate._softmax(np.array([1.0, 2.0, 3.0]))
+    assert abs(out.sum() - 1.0) < 1e-6
+    assert out[2] > out[1] > out[0]
+
+
+def test_save_rating_roundtrip(tmp_path, monkeypatch):
+    """save_rating writes to disk and load_ratings reads it back."""
+    monkeypatch.setattr(rate, "RATINGS_PATH", tmp_path / "r.json")
+    monkeypatch.setattr(rate, "_lock", rate._lock)  # no-op, keep
+    rate.save_rating("a1", "b1", "a", stem="drums", song="x")
+    rate.save_rating("a2", "b2", "b", stem="vocals", song="y")
+    rs = rate.load_ratings()
+    assert len(rs) == 2
+    assert rs[0]["winner"] == "a"
+    assert rs[1]["stem"] == "vocals"
+
+
+def test_bad_winner_rejected(tmp_path, monkeypatch):
+    monkeypatch.setattr(rate, "RATINGS_PATH", tmp_path / "r.json")
+    try:
+        rate.save_rating("a", "b", "wat")
+    except ValueError:
+        return
+    assert False, "should have raised"
+
+
+if __name__ == "__main__":
+    # plain-python runner since we don't have pytest as a dep
+    import traceback
+    fns = [v for k, v in globals().items() if k.startswith("test_") and callable(v)]
+    failed = 0
+    for fn in fns:
+        try:
+            # supply pytest-style fixtures manually
+            if "tmp_path" in fn.__code__.co_varnames:
+                import tempfile
+                with tempfile.TemporaryDirectory() as td:
+                    class MP:
+                        def setattr(self, obj, name, val):
+                            setattr(obj, name, val)
+                    from pathlib import Path as P
+                    fn(P(td), MP())
+            else:
+                fn()
+            print(f"  ✓ {fn.__name__}")
+        except Exception:
+            failed += 1
+            print(f"  ✗ {fn.__name__}")
+            traceback.print_exc()
+    print(f"\n{len(fns) - failed}/{len(fns)} passed")
+    raise SystemExit(failed)

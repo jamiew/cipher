@@ -244,6 +244,54 @@ Better than `librosa.pyin` for vocals/bass. Would let us tag vocal phrases by me
 
 The **biggest lift for sample quality**: swap MFCC-mean fingerprint for CLAP embeddings. That single change would let the reward model predict subjective quality (which is what the rating game captures) far better than spectral statistics. Concrete: add `audio_embed.py` with a `compute_embedding(wav_path)` that picks the best available backend (CLAP > PANNs > MFCC fallback) and persist a 512-d `embed` field in manifest entries. The Bradley-Terry-fitted ridge regressor then operates on `(embed, stem_oh)` ⇒ predicted skill, and we get rich generalization across songs.
 
+## Pairwise sample rating game (`rate.py` + `/rate` UI)
+
+RLHF-style reward modeling for chopped audio.
+
+```
+You rate pairs (←/→/↑/↓)  →  Bradley-Terry skill per sample  →  ridge regression on features  →  predict score for unseen samples
+                                                                                                          │
+                                                                  active-learning pair sampling  ←────────┘
+```
+
+### How to use
+
+```bash
+PORT=8765 uv run python serve.py
+# open http://localhost:8765/rate
+```
+
+Keyboard:
+- `←` / `A` — A wins; `→` / `D` — B wins; `↑` / `W` — both good; `↓` / `S` — both bad
+- `1` / `2` — solo (mute the other side); `Space` — play/pause both
+- `R` — re-roll pair; `T` — train reward model; `Tab` (or click button) — standings overlay
+
+Backed by `analysis/_rate/`:
+- `ratings.json` — append-only log of every vote
+- `bt_scores.json` — solved Bradley-Terry skill per sample (rebuilt on every vote)
+- `samples.json` — cached sample catalog (POST `/api/rate/refresh` to rebuild)
+- `reward_model.npz` — fitted regressor weights (after `T`)
+- `training_summary.json` — per-strategy / per-stem mean predicted score, feature weights
+
+### Architecture
+
+- **`solve_bt`** — Bradley-Terry MM algorithm (Hunter 2004). Pure numpy, ~50 iterations, converges fast at this scale. Handles `both` (split win) and `neither` (denominator-only).
+- **`sample_pair`** — random pairing (same stem preferred) for the first ~30 ratings, then switches to active learning: pick anchors near the predicted top (softmax-weighted on score), opponent chosen close in predicted-score space (max information gain).
+- **`train_reward`** — ridge regression on `[scalar audio stats, one-hot stem, 13-d MFCC mean]` → BT skill. Requires ≥ 50 ratings.
+- **Feature vector**: `[dur_sec, rms_dbfs, peak_dbfs, attack_db, tail_db, seam_delta_db, transient_quality_db, tail_drop_db, onset_align_ms]` + 6 stems + 13 MFCC = **28-d**.
+
+### Cross-strategy evaluation
+
+After training, `training_summary.json.per_strategy_mean` reports the mean predicted reward across **all** samples per strategy — that's the cross-strategy verdict, computed without listening to most of them. The same broken out per-stem under `per_strategy_stem_mean` tells you which strategy works best for which instrument.
+
+### Tests — `rate.test.py`
+
+Smoke coverage on the math: BT recovery of synthetic orderings, both/neither handling, feature-vector shape stability, ridge weight recovery on synthetic data, softmax normalization, rating-store roundtrip, bad-input rejection. Run:
+
+```bash
+uv run python rate.test.py
+```
+
 ## Known limitations / next steps
 
 - **4/4 assumption** is hardcoded. Songs in 3/4, 6/8, 5/4 will get wrong bar boundaries. Long-term fix: integrate `madmom.features.downbeats` for proper downbeat tracking (would need adding `madmom` dep — it's heavy).

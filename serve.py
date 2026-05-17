@@ -971,6 +971,41 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(html)
             return
+        # rating game routes
+        if self.path == "/rate":
+            import rate
+            html = rate.RATING_HTML.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(html)
+            return
+        if self.path == "/api/rate/pair":
+            import rate
+            pair = rate.sample_pair()
+            body = json.dumps({"a": pair[0], "b": pair[1]} if pair else None).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/api/rate/standings":
+            import rate
+            body = json.dumps(rate.standings()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/api/rate/refresh":
+            import rate
+            rate.discover_samples(force=True)
+            self.send_response(200)
+            self.end_headers()
+            return
         super().do_GET()
 
     def _serve_report_with_hmr(self) -> bool:
@@ -1021,6 +1056,34 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             print(f"  [hmr] regenerate failed: {e}")
 
     def do_POST(self):
+        if self.path == "/api/rate/submit":
+            import rate
+            length = int(self.headers.get("Content-Length", "0"))
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+            try:
+                entry = rate.save_rating(
+                    data["a_id"], data["b_id"], data["winner"],
+                    stem=data.get("stem"), song=data.get("song"),
+                )
+                # cheap online BT update on every vote — solver is fast at this scale
+                rate.update_bt()
+                body = json.dumps({"ok": True, "entry": entry}).encode()
+            except Exception as e:
+                body = json.dumps({"ok": False, "error": str(e)}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/api/rate/train":
+            import rate
+            summary = rate.train_reward()
+            body = json.dumps(summary).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path != "/analyze":
             self.send_error(404)
             return
