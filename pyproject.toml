@@ -10,6 +10,7 @@ dependencies = [
     "librosa>=0.11.0",
     "matplotlib>=3.10.9",
     "pretty-midi>=0.2.11",
+    "pyloudnorm>=0.2.0",
     "soundfile>=0.13.1",
     "torchcodec>=0.11.1",
     "yt-dlp>=2026.3.17",

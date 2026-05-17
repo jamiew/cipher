@@ -11,6 +11,7 @@ from pathlib import Path
 
 import librosa
 import numpy as np
+import pyloudnorm as pyln
 import soundfile as sf
 
 from chop_meta import append_metadata
@@ -45,7 +46,16 @@ LOOP_CANDIDATES = [2, 4, 8]   # bar lengths to search
 LOOP_TOP_K = 10             # keep top-K loops per stem per length
 BACKTRACK_MAX_MS = 30.0     # cap onset backtrack so we don't land in previous-note decay
 PREROLL_TRIM_MS = 80.0      # look in first N ms for the real peak when trimming pre-roll
-PREROLL_DROP_DB = 20.0      # trim leading audio if it's this much quieter than the peak
+PREROLL_DROP_DB_DEFAULT = 20.0  # default: trim leading audio quieter than peak - 20 dB
+# tighter trim for percussive stems — keep only audio within 12 dB of the peak
+PREROLL_DROP_DB_BY_STEM = {"drums": 12.0, "bass": 15.0}
+PREROLL_LEADIN_MS_DEFAULT = 2.0
+PREROLL_LEADIN_MS_TIGHT = 1.0
+SHORT_ONESHOT_SEC = 0.4     # below this dur, force tight trim regardless of stem
+
+# per-song loudness normalization: target integrated LUFS, with gain clamped
+LOUDNESS_TARGET_LUFS = -14.0
+LOUDNESS_GAIN_CLAMP_DB = 12.0
 TAIL_EXTEND_DROP_DB = 40.0  # extend oneshot end until RMS drops this far below attack peak
 TAIL_EXTEND_GUARD_MS = 5.0  # but stop this far before the next onset
 LOOP_SEAM_CROSSFADE_MS = 3.0  # equal-power crossfade applied when loop seam mismatch > 3dB
@@ -76,6 +86,8 @@ class ChopCtx:
     beats: list[float] = field(default_factory=list)
     downbeats: list[float] = field(default_factory=list)
     sections: list[dict] = field(default_factory=list)
+    song_gain_db: float = 0.0
+    song_lufs_measured: float = 0.0
 
     def section_at(self, t: float) -> str | None:
         for s in self.sections:
@@ -103,6 +115,29 @@ def _db_rms(y: np.ndarray) -> float:
     return 20.0 * np.log10(rms)
 
 
+def _compute_song_gain(stems: dict[str, np.ndarray], sr: int) -> tuple[float, float, float, bool]:
+    """Sum all stems → mono full mix → integrated LUFS via pyloudnorm.
+    Returns (linear_gain, measured_lufs, gain_db, clamped). Silent or invalid mixes
+    return gain=1.0."""
+    if not stems:
+        return 1.0, -120.0, 0.0, False
+    # all stems are same length & sr from demucs; sum into a mono mix
+    length = min(s.shape[0] for s in stems.values())
+    mix = np.zeros(length, dtype=np.float32)
+    for s in stems.values():
+        mix += s[:length] if s.ndim == 1 else s[:length].mean(axis=1).astype(np.float32)
+    if not np.any(np.isfinite(mix)) or float(np.max(np.abs(mix))) < 1e-6:
+        return 1.0, -120.0, 0.0, False
+    meter = pyln.Meter(sr)
+    measured = float(meter.integrated_loudness(mix.astype(np.float64)))
+    if not np.isfinite(measured):
+        return 1.0, -120.0, 0.0, False
+    raw_gain_db = LOUDNESS_TARGET_LUFS - measured
+    clamped = abs(raw_gain_db) > LOUDNESS_GAIN_CLAMP_DB
+    gain_db = float(np.clip(raw_gain_db, -LOUDNESS_GAIN_CLAMP_DB, LOUDNESS_GAIN_CLAMP_DB))
+    return float(10 ** (gain_db / 20.0)), measured, gain_db, clamped
+
+
 def _apply_fade(y: np.ndarray, sr: int) -> np.ndarray:
     n = int(sr * FADE_MS / 1000.0)
     if n <= 0 or y.shape[0] < 2 * n:
@@ -118,9 +153,12 @@ def _apply_fade(y: np.ndarray, sr: int) -> np.ndarray:
     return out
 
 
-def _trim_preroll(chunk: np.ndarray, sr: int) -> tuple[np.ndarray, int]:
+def _trim_preroll(chunk: np.ndarray, sr: int, stem: str = "", tight: bool = False) -> tuple[np.ndarray, int]:
     """Trim leading quiet samples if the chunk doesn't start near its initial peak.
-    Returns (trimmed_chunk, n_samples_trimmed)."""
+    Returns (trimmed_chunk, n_samples_trimmed).
+
+    `tight` forces the percussive thresholds (smaller drop-db window, shorter lead-in)
+    regardless of stem — used for short oneshots in non-percussive stems."""
     look = min(int(sr * PREROLL_TRIM_MS / 1000.0), chunk.shape[0] // 2)
     if look < 8:
         return chunk, 0
@@ -129,17 +167,20 @@ def _trim_preroll(chunk: np.ndarray, sr: int) -> tuple[np.ndarray, int]:
     peak = float(head[peak_idx])
     if peak <= 1e-6:
         return chunk, 0
-    drop = 10 ** (-PREROLL_DROP_DB / 20.0)
-    # walk backward from the peak; find the first sample (going forward from 0)
-    # that crosses peak*drop. Trim everything before it.
+    if tight:
+        drop_db = PREROLL_DROP_DB_BY_STEM.get("drums", PREROLL_DROP_DB_DEFAULT)
+        leadin_ms = PREROLL_LEADIN_MS_TIGHT
+    else:
+        drop_db = PREROLL_DROP_DB_BY_STEM.get(stem, PREROLL_DROP_DB_DEFAULT)
+        leadin_ms = PREROLL_LEADIN_MS_TIGHT if stem in PREROLL_DROP_DB_BY_STEM else PREROLL_LEADIN_MS_DEFAULT
+    drop = 10 ** (-drop_db / 20.0)
     threshold = peak * drop
     # earliest sample at-or-above threshold in [0, peak_idx]
     above = np.where(head[:peak_idx + 1] >= threshold)[0]
     if above.size == 0:
         return chunk, 0
     cut = int(above[0])
-    # keep a tiny lead-in (2ms) so the attack doesn't get clipped
-    cut = max(0, cut - int(sr * 0.002))
+    cut = max(0, cut - int(sr * leadin_ms / 1000.0))
     return chunk[cut:], cut
 
 
@@ -187,7 +228,7 @@ def _fingerprint(chunk: np.ndarray, sr: int) -> np.ndarray:
 
 def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Path,
                  ctx: ChopCtx | None = None, stem: str = "", trim: bool = True,
-                 want_fingerprint: bool = True) -> dict | None:
+                 tight_trim: bool = False, want_fingerprint: bool = True) -> dict | None:
     """Write a slice if it passes the silence gate. Returns manifest entry or None.
     Entry carries full provenance + audio stats; fingerprint stashed in `_fp` (not serialized)."""
     s0 = max(0, int(start_s * sr))
@@ -199,7 +240,9 @@ def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pat
         return None
     trimmed = 0
     if trim:
-        chunk, trimmed = _trim_preroll(chunk, sr)
+        # short slices in any stem should be tightly trimmed too
+        force_tight = tight_trim or ((end_s - start_s) < SHORT_ONESHOT_SEC)
+        chunk, trimmed = _trim_preroll(chunk, sr, stem=stem, tight=force_tight)
     chunk = _apply_fade(chunk, sr)
     path.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(path), chunk, sr)
@@ -224,6 +267,9 @@ def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pat
     if ctx is not None:
         entry["source_song"] = ctx.source_song
         entry["source_file"] = str(Path(ctx.source_dir) / f"{stem}.wav") if stem else ctx.source_dir
+        if ctx.song_gain_db or ctx.song_lufs_measured:
+            entry["song_gain_db"] = round(ctx.song_gain_db, 2)
+            entry["song_lufs_measured"] = round(ctx.song_lufs_measured, 2)
         if ctx.bpm:
             entry["bpm"] = round(ctx.bpm, 2)
             entry["bar_count_float"] = round(dur_sec * ctx.bpm / 60.0 / 4.0, 3)
@@ -331,7 +377,7 @@ def _grid_chops(stem_name: str, y: np.ndarray, sr: int, beats: list[float], down
     # 1-beat slices
     for i in range(len(beats) - 1):
         path = out_root / "grid" / "beat" / f"{i+1:04d}_beat{i+1:04d}_{beats[i]:.3f}.wav"
-        e = _write_slice(y, sr, beats[i], beats[i + 1], path, ctx=ctx, stem=stem_name)
+        e = _write_slice(y, sr, beats[i], beats[i + 1], path, ctx=ctx, stem=stem_name, tight_trim=True)
         if e:
             e.update({"mode": "grid", "grid": "beat"})
             entries.append(e)
@@ -394,7 +440,7 @@ def _oneshot_chops(stem_name: str, y: np.ndarray, sr: int, out_root: Path, ctx: 
         end = extended_sample / sr
         ms = int((end - float(t)) * 1000)
         path = out_root / "oneshots" / f"{i+1:04d}_t{t:.3f}_{ms}ms.wav"
-        e = _write_slice(y, sr, float(t), float(end), path, ctx=ctx, stem=stem_name)
+        e = _write_slice(y, sr, float(t), float(end), path, ctx=ctx, stem=stem_name, tight_trim=True)
         if e:
             e.update({"mode": "oneshot", "strength": round(float(strengths[i]), 4)})
             entries.append(e)
@@ -827,21 +873,45 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: se
         sections=list(a.get("sections") or []),
     )
 
-    manifest: list[dict] = []
+    # Pass 1: load every stem into memory so we can measure the full-mix loudness
+    # and apply one shared gain across all stems before chopping.
+    loaded: dict[str, tuple[np.ndarray, int, float]] = {}  # stem -> (y, sr, load_seconds)
     for stem in STEMS:
         wav = stem_dir / f"{stem}.wav"
         if not wav.exists():
             print(f"  [skip] {stem}: no file")
             continue
-        t_stem = time.perf_counter()
-        print(f"  → {stem}.wav")
         t0 = time.perf_counter()
         y, sr = sf.read(str(wav), always_2d=False)
         if y.ndim > 1:
             y = y.mean(axis=1).astype(np.float32)
         else:
             y = y.astype(np.float32)
-        t_load = time.perf_counter() - t0
+        loaded[stem] = (y, sr, time.perf_counter() - t0)
+
+    # per-song loudness gain: measure the summed mix, derive one scalar, apply to every stem.
+    if loaded:
+        t0 = time.perf_counter()
+        any_sr = next(iter(loaded.values()))[1]
+        stem_arrays = {k: v[0] for k, v in loaded.items()}
+        gain, measured_lufs, gain_db, clamped = _compute_song_gain(stem_arrays, any_sr)
+        timings["totals"]["loudness"] = round(time.perf_counter() - t0, 3)
+        ctx.song_lufs_measured = measured_lufs
+        ctx.song_gain_db = gain_db
+        clamp_str = " (clamped)" if clamped else ""
+        print(f"  loudness: measured {measured_lufs:6.2f} LUFS → {gain_db:+5.2f} dB gain{clamp_str} "
+              f"in {timings['totals']['loudness']:.2f}s")
+        if gain != 1.0:
+            for stem, (y, sr, t_load) in loaded.items():
+                loaded[stem] = (y * gain, sr, t_load)
+
+    manifest: list[dict] = []
+    for stem in STEMS:
+        if stem not in loaded:
+            continue
+        y, sr, t_load = loaded[stem]
+        t_stem = time.perf_counter()
+        print(f"  → {stem}.wav")
         print(f"      {'load':<22} {t_load:6.2f}s")
         stem_out = out_dir / stem
         stem_t = {"load": t_load}
