@@ -698,6 +698,35 @@ body.embedded .shell,body.embedded #lanesView,body.embedded #tableView{padding-t
 /* view containers */
 .view{display:none}
 .view.on{display:block}
+/* pads view: 4x4 grid of triggerable drum oneshots */
+#padsView{padding:18px 14px}
+.padsWrap{max-width:880px;margin:0 auto}
+.padsBar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.padsBar .padsTitle{font-size:13px;color:var(--ink-soft);font-weight:600}
+.padsBar .padsHint{font-size:11px;color:var(--ink-faint)}
+.padsBar button{background:var(--paper);color:var(--accent);border:1px solid var(--accent);padding:6px 12px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:11px}
+.padsBar button:hover{background:var(--accent);color:var(--paper)}
+.padsStemSel button{background:var(--paper);color:var(--ink-soft);border:1px solid var(--rule);padding:4px 10px;border-radius:14px;cursor:pointer;font-family:inherit;font-size:11px;transition:all 0.1s}
+.padsStemSel button:hover{border-color:var(--accent);color:var(--accent);background:var(--paper)}
+.padsStemSel button.on{background:var(--accent);color:var(--paper);border-color:var(--accent)}
+.padsGrid{display:grid;grid-template-columns:repeat(4, 1fr);gap:10px}
+.pad-cell{aspect-ratio:1/1;background:var(--paper);border:1px solid var(--rule);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;user-select:none;position:relative;overflow:hidden;transition:all 0.05s;font-family:inherit}
+.pad-cell:hover{border-color:var(--accent)}
+.pad-cell.triggered{background:var(--accent);color:var(--paper);border-color:var(--accent);transform:scale(0.97);box-shadow:0 0 24px rgba(122,27,20,0.4)}
+.pad-cell.triggered .pad-key,.pad-cell.triggered .pad-name,.pad-cell.triggered .pad-meta{color:var(--paper)}
+.pad-cell.empty{background:var(--paper-2);color:var(--ink-faint);cursor:default;border-style:dashed}
+.pad-cell .pad-key{font-size:14px;font-weight:700;color:var(--accent);letter-spacing:0.04em}
+.pad-cell .pad-name{font-size:10px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
+.pad-cell .pad-meta{font-size:9px;color:var(--ink-soft);font-variant-numeric:tabular-nums;display:flex;justify-content:space-between}
+.pad-cell .pad-vote{position:absolute;top:4px;right:6px;display:flex;gap:2px;opacity:0;transition:opacity 0.1s}
+.pad-cell:hover .pad-vote{opacity:1}
+.pad-cell.triggered .pad-vote{opacity:0.9}
+.pad-cell .pad-vote button{background:transparent;border:1px solid var(--rule);color:var(--ink-soft);font-size:10px;padding:1px 5px;border-radius:3px;cursor:pointer;font-family:inherit;line-height:1}
+.pad-cell .pad-vote .up:hover{border-color:var(--good);color:var(--good);background:rgba(45,122,62,0.1)}
+.pad-cell .pad-vote .down:hover{border-color:var(--bad);color:var(--bad);background:rgba(122,27,20,0.1)}
+.pad-cell.triggered .pad-vote button{border-color:var(--paper);color:var(--paper)}
+.pad-cell.rated-up{box-shadow:inset 0 0 0 2px var(--good)}
+.pad-cell.rated-down{opacity:0.5}
 /* lanes view: one horizontal strip per stem */
 .lane{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:10px 12px}
 .lane-h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
@@ -832,9 +861,10 @@ body.embedded .shell,body.embedded #lanesView,body.embedded #tableView{padding-t
 <header>
   <h1>SAMPLE RATING</h1>
   <div class="modeTabs" id="modeTabs">
-    <button class="modeTab on" data-mode="feed" title="vertical feed, focused card expanded (1)">feed <span class="kbd">1</span></button>
-    <button class="modeTab" data-mode="lanes" title="horizontal lanes per stem (2)">lanes <span class="kbd">2</span></button>
-    <button class="modeTab" data-mode="table" title="dense sortable table (3)">table <span class="kbd">3</span></button>
+    <button class="modeTab on" data-mode="feed" title="vertical feed, focused card expanded">feed</button>
+    <button class="modeTab" data-mode="lanes" title="horizontal lanes per stem">lanes</button>
+    <button class="modeTab" data-mode="table" title="dense sortable table">table</button>
+    <button class="modeTab" data-mode="pads" title="Akai-style 4×4 drum pads (drum-oneshots only)">pads</button>
   </div>
   <div class="readout" id="readout"></div>
   <div class="hdrbtns">
@@ -895,6 +925,18 @@ body.embedded .shell,body.embedded #lanesView,body.embedded #tableView{padding-t
 
 <div id="lanesView" class="view">
   <div id="lanesBody" style="max-width:1200px;margin:0 auto;padding:18px 14px;display:flex;flex-direction:column;gap:18px"></div>
+</div>
+
+<div id="padsView" class="view">
+  <div class="padsWrap">
+    <div class="padsBar">
+      <span class="padsTitle" id="padsTitle">DRUM PADS</span>
+      <div class="padsStemSel" id="padsStemSel" style="display:flex;gap:4px"></div>
+      <span class="padsHint">click or press <span class="kbd">1 2 3 4 / Q W E R / A S D F / Z X C V</span></span>
+      <button id="padsReroll" title="reshuffle the 16 pads with new random oneshots">↻ reshuffle</button>
+    </div>
+    <div class="padsGrid" id="padsGrid"></div>
+  </div>
 </div>
 
 <div id="tableView" class="view">
@@ -1610,6 +1652,12 @@ document.addEventListener('keydown', e => {
   // never stomp on browser shortcuts — let Cmd-R / Ctrl-T / Cmd-A / Alt-+ etc. through
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
+  // pads mode: pad keys trigger oneshots — gets first shot at every key so it doesn't
+  // collide with vote/nav letters when this view is up.
+  if (activeMode === 'pads' && !pendingVote) {
+    const idx = PAD_KEYS.indexOf(k.toLowerCase());
+    if (idx >= 0) { e.preventDefault(); triggerPad(idx); return; }
+  }
   // tag-chip row open: numbers toggle, Enter submits, Esc closes
   if (pendingVote) {
     if (k === 'Enter') { e.preventDefault(); submitPendingVote(); return; }
@@ -1690,17 +1738,19 @@ for (const k of ['stem','category','strategy','song']) {
   if (v) settings.filters[k] = v;
 }
 const initialMode = params.get('mode');
-if (initialMode && ['feed','lanes','table'].includes(initialMode)) activeMode = initialMode;
+if (initialMode && ['feed','lanes','table','pads'].includes(initialMode)) activeMode = initialMode;
 
 function setMode(mode){
-  if (!['feed','lanes','table'].includes(mode)) return;
+  if (!['feed','lanes','table','pads'].includes(mode)) return;
   activeMode = mode;
   document.querySelectorAll('.modeTab').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === mode + 'View'));
   // pause everything when leaving a mode that has audio
   for (const c of cards) if (c.ws && c.ws.isPlaying()) c.ws.pause();
+  for (const p of pads) if (p?.audio && !p.audio.paused) p.audio.pause();
   if (mode === 'lanes') renderLanes();
   else if (mode === 'table') renderTable();
+  else if (mode === 'pads') renderPads();
   // reflect in URL without reloading
   const p = new URLSearchParams(location.search);
   p.set('mode', mode); history.replaceState(null, '', '?' + p.toString());
@@ -1815,6 +1865,128 @@ async function laneVote(lc, direction){
   updateReadout();
 }
 
+// --- PADS view (Akai-style 4x4 oneshot trigger grid) -------------------------
+// Bottom-left to top-right keymap matches classic MPC / FL Studio layouts.
+// Stem is switchable: drums (drum-oneshot), bass/guitar/piano/other (pitched-oneshot
+// when available; falls back to any oneshot under the stem). Vocals usually doesn't
+// have oneshots in the catalog, so it's still listed but may load empty.
+const PAD_KEYS = ['1','2','3','4','q','w','e','r','a','s','d','f','z','x','c','v'];
+const pads = [];   // 16 entries: {sample, audio, el, voted}
+let padsStem = 'drums';   // user-selectable in the pads bar
+
+const PAD_STEMS = [
+  {stem:'drums',  category:'drum-oneshot',    label:'drums'},
+  {stem:'bass',   category:'pitched-oneshot', label:'bass'},
+  {stem:'guitar', category:'pitched-oneshot', label:'guitar'},
+  {stem:'piano',  category:'pitched-oneshot', label:'piano'},
+  {stem:'other',  category:'pitched-oneshot', label:'other'},
+  {stem:'vocals', category:'',                label:'vocals'},  // category blank — vocals lacks oneshot bucket; let any short clip through
+];
+
+function buildPadsStemSelector(){
+  const wrap = document.getElementById('padsStemSel');
+  if (!wrap) return;
+  wrap.innerHTML = PAD_STEMS.map(s => `<button data-stem="${s.stem}" class="${s.stem===padsStem?'on':''}">${s.label}</button>`).join('');
+  wrap.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    padsStem = b.dataset.stem;
+    wrap.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.stem === padsStem));
+    document.getElementById('padsTitle').textContent = 'PADS';
+    renderPads();
+  }));
+  document.getElementById('padsTitle').textContent = 'PADS';
+}
+
+async function renderPads(){
+  buildPadsStemSelector();
+  const grid = document.getElementById('padsGrid');
+  grid.innerHTML = '';
+  pads.length = 0;
+  // build 16 placeholders so the layout shows up immediately
+  for (let i = 0; i < 16; i++) {
+    const el = document.createElement('div');
+    el.className = 'pad-cell empty';
+    el.dataset.idx = i;
+    el.innerHTML = `<div class="pad-key">${PAD_KEYS[i].toUpperCase()}</div><div class="pad-name muted">loading…</div><div class="pad-meta"><span></span><span></span></div>`;
+    grid.appendChild(el);
+    pads.push({sample: null, audio: null, el, voted: null});
+  }
+  const sel = PAD_STEMS.find(x => x.stem === padsStem) || PAD_STEMS[0];
+  const qs = new URLSearchParams();
+  qs.set('stem', sel.stem);
+  if (sel.category) qs.set('category', sel.category);
+  if (settings.filters.strategy) qs.set('strategy', settings.filters.strategy);
+  if (settings.filters.song) qs.set('song', settings.filters.song);
+  qs.set('exclude_voted', settings.excludeVoted ? '1' : '0');
+  const seen = new Set();
+  let filled = 0;
+  for (let attempt = 0; attempt < 60 && filled < 16; attempt++) {
+    const r = await fetch('/api/rate/sample?' + qs.toString() + '&_t=' + Date.now() + attempt);
+    const s = await r.json();
+    if (!s) break;
+    if (seen.has(s.id)) continue;
+    seen.add(s.id);
+    // for vocals (no category), keep only short clips so pads stay snappy
+    if (!sel.category && (s.features?.dur_sec || 0) > 1.5) continue;
+    bindPad(filled, s);
+    filled++;
+  }
+  if (filled === 0) {
+    grid.innerHTML = `<div class="muted" style="grid-column:1/-1;text-align:center;padding:40px">no ${sel.label} oneshots match current filters</div>`;
+  }
+}
+
+function bindPad(idx, sample){
+  const pad = pads[idx];
+  pad.sample = sample;
+  const audio = new Audio();
+  audio.preload = 'auto';
+  audio.src = sample.wav_url;
+  audio.volume = settings.volume;
+  pad.audio = audio;
+  const f = sample.features || {};
+  pad.el.className = 'pad-cell';
+  pad.el.innerHTML = `
+    <div class="pad-vote">
+      <button class="down" data-act="down" title="vote bad">↓</button>
+      <button class="up" data-act="up" title="vote good">↑</button>
+    </div>
+    <div class="pad-key">${PAD_KEYS[idx].toUpperCase()}</div>
+    <div class="pad-name" title="${sample.song}\n${sample.rel_path}">${sample.song.slice(0,18)}</div>
+    <div class="pad-meta"><span>${(f.dur_sec||0).toFixed(2)}s</span><span>${(f.rms_dbfs||0).toFixed(0)}dB</span></div>
+  `;
+  pad.el.addEventListener('click', e => { if (e.target.closest('button')) return; triggerPad(idx); });
+  pad.el.querySelectorAll('.pad-vote button').forEach(btn => {
+    btn.addEventListener('click', e => { e.stopPropagation(); padVote(idx, btn.dataset.act); });
+  });
+}
+
+function triggerPad(idx){
+  const pad = pads[idx];
+  if (!pad || !pad.audio) return;
+  // re-trigger from zero — MPC-style
+  pad.audio.currentTime = 0;
+  pad.audio.play().catch(()=>{});
+  pad.el.classList.add('triggered');
+  // visual trigger duration ~ sample length but cap so it doesn't sit lit forever
+  const ms = Math.min(600, ((pad.sample.features?.dur_sec || 0.3) * 1000));
+  clearTimeout(pad._releaseTimer);
+  pad._releaseTimer = setTimeout(() => pad.el.classList.remove('triggered'), ms);
+}
+
+async function padVote(idx, direction){
+  const pad = pads[idx];
+  if (!pad || !pad.sample) return;
+  flashIcon(direction === 'up' ? '↑' : '↓', direction === 'up' ? 'good' : 'bad');
+  await fetch('/api/rate/vote', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({sample_id: pad.sample.id, vote: direction, stem: 'drums', song: pad.sample.song, reason_tags: [], note: ''})});
+  pad.voted = direction;
+  pad.el.classList.add(direction === 'up' ? 'rated-up' : 'rated-down');
+  if (direction === 'up') counts.n_up++; else counts.n_down++;
+  updateReadout();
+}
+
+document.getElementById('padsReroll').addEventListener('click', () => renderPads());
+
 // --- TABLE view --------------------------------------------------------------
 // Dense scannable list — same filter pool as feed, but sortable. Click row to play
 // (currently inline play via Audio API to avoid wavesurfer-per-row overhead).
@@ -1920,6 +2092,7 @@ loadMore = async function(replace){
   if (activeMode === 'feed') return origLoadMore(replace);
   if (activeMode === 'lanes') return renderLanes();
   if (activeMode === 'table') return renderTable();
+  if (activeMode === 'pads')  return renderPads();
 };
 
 // mode-switch keys: 1/2/3 jump between Feed/Lanes/Table when NOT in tag-row or hold sample focus
@@ -1936,6 +2109,7 @@ loadFilters().then(() => {
   if (activeMode === 'feed') origLoadMore(false);
   else if (activeMode === 'lanes') renderLanes();
   else if (activeMode === 'table') renderTable();
+  else if (activeMode === 'pads')  renderPads();
 });
 </script>
 </body></html>"""
