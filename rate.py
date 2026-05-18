@@ -697,7 +697,21 @@ h1{margin:0;font-size:13px;letter-spacing:0.12em;text-transform:uppercase;color:
 .modeTab.on .kbd{color:var(--accent);opacity:0.5}
 /* embedded mode (iframed inside the per-song report) — hide chrome */
 body.embedded header{display:none}
-body.embedded .shell,body.embedded #lanesView,body.embedded #tableView{padding-top:8px}
+body.embedded .shell,body.embedded #lanesView,body.embedded #tableView,body.embedded #padsView{padding-top:8px}
+/* embedded mode: hide kbd hints since arrow/letter keys don't fire (parent page owns scroll) */
+body.embedded .kbd{display:none}
+body.embedded .padsHint{display:none}
+/* hide the kbd-shortcut hints on right-rail action pads in embed (keys are disabled there);
+   keep left-rail stem-pad .num spans alone since those are sample counts, not keys */
+body.embedded #rightRail .pad .num{display:none}
+/* embedded mode: compact the rail headers to save vertical space */
+body.embedded .rail{padding:6px}
+body.embedded .rail .rail-h{padding:2px 4px 4px 4px;font-size:8px}
+body.embedded .pad{padding:5px 8px;font-size:10px}
+/* embedded mode: dedupe the per-row song name when a ?song=… filter is active —
+   class set by JS based on URL params */
+body.embedded.song-scoped .compact-title .song-name{display:none}
+body.embedded.song-scoped .compact-title .song-sep{display:none}
 /* view containers */
 .view{display:none}
 .view.on{display:block}
@@ -734,6 +748,14 @@ body.embedded .shell,body.embedded #lanesView,body.embedded #tableView{padding-t
 .lane{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:10px 12px}
 .lane-h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
 .lane-h .lane-stem{font-weight:600;font-size:13px;color:var(--accent);text-transform:lowercase;letter-spacing:0.04em}
+.lane-h .lane-stem.s-vocals{color:var(--stem-vocals)}
+.lane-h .lane-stem.s-drums{color:var(--stem-drums)}
+.lane-h .lane-stem.s-bass{color:var(--stem-bass)}
+.lane-h .lane-stem.s-guitar{color:var(--stem-guitar)}
+.lane-h .lane-stem.s-piano{color:var(--stem-piano)}
+.lane-h .lane-stem.s-other{color:var(--stem-other)}
+body.song-scoped .lc-title{display:none}
+body.song-scoped .pad-cell .pad-name{display:none}
 .lane-h .lane-count{font-size:10px;color:var(--ink-faint);font-variant-numeric:tabular-nums}
 .lane-strip{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px 2px;scrollbar-width:thin}
 .lane-strip::-webkit-scrollbar{height:6px}
@@ -1100,7 +1122,7 @@ function buildCard(sample, idx){
   el.innerHTML = `
     <div class="compact-title">
       <span class="pill stem s-${sample.stem}">${sample.stem}</span>
-      <span class="song" title="${sample.song}">${sample.song} · <span class="muted">${sample.mode}${sample.bars?' '+sample.bars+'b':''}</span></span>
+      <span class="song" title="${sample.song}"><span class="song-name">${sample.song}</span><span class="song-sep"> · </span><span class="muted">${sample.mode}${sample.bars?' '+sample.bars+'b':''}</span></span>
       ${cat}
       <span class="statusChip" style="display:none"></span>
     </div>
@@ -1779,6 +1801,7 @@ let tableSort = {key:'song', dir:1};
 // URL param honoring: ?mode=lanes&song=<slug>&category=...&embedded=1
 const params = new URLSearchParams(location.search);
 if (params.get('embedded') === '1') document.body.classList.add('embedded');
+if (params.get('song')) document.body.classList.add('song-scoped');
 for (const k of ['stem','category','strategy','song']) {
   const v = params.get(k);
   if (v) settings.filters[k] = v;
@@ -1818,7 +1841,7 @@ async function renderLanes(){
   for (const stem of stems) {
     const lane = document.createElement('div');
     lane.className = 'lane';
-    lane.innerHTML = `<div class="lane-h"><span class="lane-stem">${stem}</span><span class="lane-count" id="lane-count-${stem}">…</span></div><div class="lane-strip" id="lane-strip-${stem}"></div>`;
+    lane.innerHTML = `<div class="lane-h"><span class="lane-stem s-${stem}">${stem}</span><span class="lane-count" id="lane-count-${stem}">…</span></div><div class="lane-strip" id="lane-strip-${stem}"></div>`;
     body.appendChild(lane);
     laneCards[stem] = [];
     populateLane(stem);
