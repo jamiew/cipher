@@ -1055,7 +1055,7 @@ body.song-scoped #tableView td.col-song{display:none}
     <tr><td><span class="kbd">F</span></td><td>filters panel · <span class="kbd">Shift+F</span> clear</td></tr>
     <tr><td><span class="kbd">S</span></td><td>settings · <span class="kbd">G</span> diagnostics · <span class="kbd">Tab</span> standings</td></tr>
     <tr><td><span class="kbd">T</span></td><td>train reward model</td></tr>
-    <tr><td><span class="kbd">M</span></td><td>cycle browse mode (feed → lanes → table)</td></tr>
+    <tr><td><span class="kbd">M</span></td><td>cycle browse mode (feed → lanes → table → pads)</td></tr>
     <tr><td><span class="kbd">Esc</span></td><td>cancel tag row / close panel</td></tr>
   </table>
 </div>
@@ -1795,7 +1795,7 @@ document.addEventListener('keydown', e => {
   if (k === 't' || k === 'T') { e.preventDefault(); trainModel(); return; }
   if (k === 'm' || k === 'M') {
     e.preventDefault();
-    const order = ['feed','lanes','table'];
+    const order = ['feed','lanes','table','pads'];
     setMode(order[(order.indexOf(activeMode) + 1) % order.length]);
     return;
   }
