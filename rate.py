@@ -412,15 +412,18 @@ def vote_counts() -> dict:
         if r.get("kind") != "single":
             continue
         v = r.get("vote")
+        if v not in ("up", "down"):
+            continue
         sid = r.get("sample_id")
         stem = r.get("stem") or "?"
         if v == "up":
             ups[sid] = ups.get(sid, 0) + 1
             n_up += 1
-        elif v == "down":
+        else:
             downs[sid] = downs.get(sid, 0) + 1
             n_down += 1
-        by_stem.setdefault(stem, {"up": 0, "down": 0})[v] = by_stem[stem].get(v, 0) + 1
+        bucket = by_stem.setdefault(stem, {"up": 0, "down": 0})
+        bucket[v] = bucket.get(v, 0) + 1
     return {"n_up": n_up, "n_down": n_down, "by_stem": by_stem, "ups": ups, "downs": downs}
 
 
