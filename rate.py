@@ -1415,7 +1415,9 @@ function resetTweak(card){
 }
 function toggleTweakMode(card){
   card.tweakMode = !card.tweakMode;
-  card.el.querySelector('[data-act=tweak]').classList.toggle('on', card.tweakMode);
+  // tweak + loop controls live on the right rail now; reflect state there
+  const tb = document.querySelector('#rightRail [data-action=tweak]');
+  if (tb) tb.classList.toggle('on', card.tweakMode);
   document.body.classList.toggle('tweaking', card.tweakMode);
   refreshRegion(card);
 }
@@ -1427,7 +1429,8 @@ function seekToTweakStart(card){
 function togglePaneLoop(card){
   const cur = card.paneLoopOverride === null ? shouldLoop(card.sample, null) : card.paneLoopOverride;
   card.paneLoopOverride = !cur;
-  card.el.querySelector('[data-act=loop]').classList.toggle('on', card.paneLoopOverride);
+  const lb = document.querySelector('#rightRail [data-action=loop]');
+  if (lb) lb.classList.toggle('on', card.paneLoopOverride);
 }
 function restartCard(card){
   ensureHydrated(card); if (!card.ws) return;
