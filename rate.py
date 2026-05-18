@@ -1149,12 +1149,21 @@ function ensureHydrated(card){
   card.hydrated = true;
   const waveEl = card.el.querySelector('.waveform');
   card.regionsPlugin = RegionsPlugin.create();
+  // pre-build the <Audio> and pass it via `media:` (same pattern as analyze.py). this gives
+  // us a real MediaElement so playback unblocks on user gesture; `url:` was failing silently
+  // because the WebAudio decode path needed the page interacted with first.
+  const audio = new Audio();
+  audio.preload = 'auto';
+  audio.src = card.sample.wav_url;
+  card.audioEl = audio;
+  audio.addEventListener('error', () => console.warn('[audio-error]', card.sample.id, audio.error?.message));
   card.ws = WaveSurfer.create({
-    container: waveEl, url: card.sample.wav_url,
+    container: waveEl, media: audio,
     waveColor:'#a09c92', progressColor:'#7a1b14', cursorColor:'#16140f', cursorWidth:1,
     height: 56, barWidth: 2, barGap: 1, barRadius: 1, normalize: true,
     plugins: [card.regionsPlugin],
   });
+  card.ws.on('error', err => console.warn('[ws-error]', card.sample.id, err));
   card.ws.on('ready', async () => {
     card.ws.setVolume(settings.volume);
     card.ws.setPlaybackRate(settings.playbackRate);
@@ -1359,6 +1368,11 @@ function submitPendingVote(){
   finalizeVote(card, direction, tags, note);
 }
 async function vote(card, direction, opts = {}){
+  // pressing up/down also kicks playback on the current focused sample so the user
+  // *hears* what they're voting on. Counts as a user gesture so subsequent autoplay
+  // (next card after advance) also unblocks.
+  ensureHydrated(card);
+  if (card.ws && !card.ws.isPlaying()) play(card);
   if (settings.requireTags && !opts.confirmed) { openTagRow(card, direction); return; }
   finalizeVote(card, direction, [], '');
 }
@@ -1764,8 +1778,12 @@ function hydrateLane(lc){
   if (lc.hydrated) return; lc.hydrated = true;
   const waveEl = lc.el.querySelector('.lc-wave');
   lc.regionsPlugin = RegionsPlugin.create();
+  const audio = new Audio();
+  audio.preload = 'metadata';
+  audio.src = lc.sample.wav_url;
+  lc.audioEl = audio;
   lc.ws = WaveSurfer.create({
-    container: waveEl, url: lc.sample.wav_url,
+    container: waveEl, media: audio,
     waveColor:'#a09c92', progressColor:'#7a1b14', cursorColor:'#16140f', cursorWidth:1,
     height: 32, barWidth: 1, barGap: 1, barRadius: 1, normalize: true,
     plugins: [lc.regionsPlugin],

@@ -979,7 +979,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path == "/samples" or self.path.startswith("/samples?"):
-            html = render_samples_browser().encode("utf-8")
+            html = render_samples_browser().replace("</body>", _HMR_SCRIPT + "</body>", 1).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
