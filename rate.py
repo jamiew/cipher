@@ -671,6 +671,9 @@ RATING_HTML = r"""<!doctype html>
   --rule:#d4d0c4; --rule-soft:#e4e0d4;
   --accent:#7a1b14; --accent-2:#b8431e; --gold:#c89529; --gold-soft:#f4dc92;
   --good:#2d7a3e; --bad:#7a1b14;
+  /* stem palette — matches analyze.py's stem_colors so the embed harmonizes with the surrounding song report */
+  --stem-vocals:#e35d6a; --stem-drums:#6c757d; --stem-bass:#8b5cf6;
+  --stem-guitar:#f59e0b; --stem-piano:#10b981; --stem-other:#5b8def;
 }
 *{box-sizing:border-box}
 body{font:14px/1.5 'JetBrains Mono', ui-monospace, monospace;background:var(--paper);color:var(--ink);margin:0;padding:0;min-height:100vh}
@@ -796,6 +799,28 @@ body.embedded .shell,body.embedded #lanesView,body.embedded #tableView{padding-t
 .pill{background:var(--paper-2);border:1px solid var(--rule);padding:1px 7px;border-radius:9px;font-size:10px}
 .pill.cat{background:var(--gold-soft);border-color:var(--gold)}
 .pill.stem{color:var(--accent);font-weight:600}
+/* stem-typed pill colors — match analyze.py stem_colors palette */
+.pill.stem.s-vocals{color:var(--stem-vocals)}
+.pill.stem.s-drums{color:var(--stem-drums)}
+.pill.stem.s-bass{color:var(--stem-bass)}
+.pill.stem.s-guitar{color:var(--stem-guitar)}
+.pill.stem.s-piano{color:var(--stem-piano)}
+.pill.stem.s-other{color:var(--stem-other)}
+.pill.stem::before{content:"●";margin-right:5px;color:currentColor;font-size:7px;vertical-align:1px}
+/* left-rail stem pads tint when active */
+.stem-pad[data-stem=vocals].on{background:var(--stem-vocals);border-color:var(--stem-vocals)}
+.stem-pad[data-stem=drums].on{background:var(--stem-drums);border-color:var(--stem-drums)}
+.stem-pad[data-stem=bass].on{background:var(--stem-bass);border-color:var(--stem-bass)}
+.stem-pad[data-stem=guitar].on{background:var(--stem-guitar);border-color:var(--stem-guitar)}
+.stem-pad[data-stem=piano].on{background:var(--stem-piano);border-color:var(--stem-piano)}
+.stem-pad[data-stem=other].on{background:var(--stem-other);border-color:var(--stem-other)}
+/* pads-mode stem selector pills tint to match */
+.padsStemSel button[data-stem=vocals].on{background:var(--stem-vocals);border-color:var(--stem-vocals)}
+.padsStemSel button[data-stem=drums].on{background:var(--stem-drums);border-color:var(--stem-drums)}
+.padsStemSel button[data-stem=bass].on{background:var(--stem-bass);border-color:var(--stem-bass)}
+.padsStemSel button[data-stem=guitar].on{background:var(--stem-guitar);border-color:var(--stem-guitar)}
+.padsStemSel button[data-stem=piano].on{background:var(--stem-piano);border-color:var(--stem-piano)}
+.padsStemSel button[data-stem=other].on{background:var(--stem-other);border-color:var(--stem-other)}
 .statusChip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;white-space:nowrap}
 .statusChip.up{background:var(--good);color:var(--paper)}
 .statusChip.down{background:var(--bad);color:var(--paper)}
@@ -1074,7 +1099,7 @@ function buildCard(sample, idx){
   const f = sample.features || {};
   el.innerHTML = `
     <div class="compact-title">
-      <span class="pill stem">${sample.stem}</span>
+      <span class="pill stem s-${sample.stem}">${sample.stem}</span>
       <span class="song" title="${sample.song}">${sample.song} · <span class="muted">${sample.mode}${sample.bars?' '+sample.bars+'b':''}</span></span>
       ${cat}
       <span class="statusChip" style="display:none"></span>
@@ -1084,7 +1109,7 @@ function buildCard(sample, idx){
         <div class="title">
           <div class="song" title="${sample.song}">${sample.song}</div>
           <div class="sub">
-            <span class="pill stem">${sample.stem}</span>
+            <span class="pill stem s-${sample.stem}">${sample.stem}</span>
             <span class="pill">${sample.strategy}</span>
             <span class="pill">${sample.mode}${sample.bars?' '+sample.bars+'bar':''}</span>
             ${cat}
@@ -1651,6 +1676,27 @@ document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
   // never stomp on browser shortcuts — let Cmd-R / Ctrl-T / Cmd-A / Alt-+ etc. through
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  // embedded mode (inside an iframe on the per-song report): only the pad keys + tag-row
+  // chip toggles fire. arrow keys + letter shortcuts pass through so the parent page can
+  // scroll naturally and we don't fight the host page's own shortcuts.
+  if (document.body.classList.contains('embedded')) {
+    if (activeMode === 'pads' && !pendingVote) {
+      const idx = PAD_KEYS.indexOf(e.key.toLowerCase());
+      if (idx >= 0) { e.preventDefault(); triggerPad(idx); return; }
+    }
+    if (pendingVote) {
+      if (e.key === 'Enter') { e.preventDefault(); submitPendingVote(); return; }
+      if (e.key === 'Escape') { e.preventDefault(); closeTagRow(pendingVote.card); return; }
+      if (/^[1-9]$/.test(e.key)) {
+        e.preventDefault();
+        const chips = pendingVote.card.el.querySelectorAll('.chip');
+        const c = chips[parseInt(e.key, 10) - 1];
+        if (c) c.classList.toggle('on');
+        return;
+      }
+    }
+    return;
+  }
   const k = e.key;
   // pads mode: pad keys trigger oneshots — gets first shot at every key so it doesn't
   // collide with vote/nav letters when this view is up.
@@ -2037,7 +2083,7 @@ function paintTable(){
     return `<tr data-i="${i}">
       <td><button class="row-play" title="play">▶</button></td>
       <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${s.song}">${s.song}</td>
-      <td><span class="pill stem">${s.stem}</span></td>
+      <td><span class="pill stem s-${s.stem}">${s.stem}</span></td>
       <td>${s.strategy}</td>
       <td>${s.category || ''}</td>
       <td style="text-align:right">${(f.dur_sec||0).toFixed(2)}s</td>
