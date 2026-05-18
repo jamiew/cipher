@@ -756,6 +756,9 @@ body.embedded.song-scoped .compact-title .song-sep{display:none}
 .lane-h .lane-stem.s-other{color:var(--stem-other)}
 body.song-scoped .lc-title{display:none}
 body.song-scoped .pad-cell .pad-name{display:none}
+/* hide the song column in table view when the whole feed is one song */
+body.song-scoped #tableView th[data-sort=song],
+body.song-scoped #tableView td.col-song{display:none}
 .lane-h .lane-count{font-size:10px;color:var(--ink-faint);font-variant-numeric:tabular-nums}
 .lane-strip{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px 2px;scrollbar-width:thin}
 .lane-strip::-webkit-scrollbar{height:6px}
@@ -1943,13 +1946,16 @@ const PAD_KEYS = ['1','2','3','4','q','w','e','r','a','s','d','f','z','x','c','v
 const pads = [];   // 16 entries: {sample, audio, el, voted}
 let padsStem = 'drums';   // user-selectable in the pads bar
 
+// Pad stem strategies. drums has true oneshots in the catalog; other stems don't, so we
+// take the shortest available bar-phrase as the pad sample and apply a duration cap
+// client-side so triggers stay short and percussive-feeling.
 const PAD_STEMS = [
-  {stem:'drums',  category:'drum-oneshot',    label:'drums'},
-  {stem:'bass',   category:'pitched-oneshot', label:'bass'},
-  {stem:'guitar', category:'pitched-oneshot', label:'guitar'},
-  {stem:'piano',  category:'pitched-oneshot', label:'piano'},
-  {stem:'other',  category:'pitched-oneshot', label:'other'},
-  {stem:'vocals', category:'',                label:'vocals'},  // category blank — vocals lacks oneshot bucket; let any short clip through
+  {stem:'drums',  category:'drum-oneshot', label:'drums',  maxDur: 2.0},
+  {stem:'bass',   category:'1-bar',        label:'bass',   maxDur: 3.0},
+  {stem:'guitar', category:'1-bar',        label:'guitar', maxDur: 3.0},
+  {stem:'piano',  category:'1-bar',        label:'piano',  maxDur: 3.0},
+  {stem:'other',  category:'1-bar',        label:'other',  maxDur: 3.0},
+  {stem:'vocals', category:'vocal-phrase', label:'vocals', maxDur: 2.5},
 ];
 
 function buildPadsStemSelector(){
@@ -1988,14 +1994,14 @@ async function renderPads(){
   qs.set('exclude_voted', settings.excludeVoted ? '1' : '0');
   const seen = new Set();
   let filled = 0;
-  for (let attempt = 0; attempt < 60 && filled < 16; attempt++) {
+  for (let attempt = 0; attempt < 200 && filled < 16; attempt++) {
     const r = await fetch('/api/rate/sample?' + qs.toString() + '&_t=' + Date.now() + attempt);
     const s = await r.json();
     if (!s) break;
     if (seen.has(s.id)) continue;
     seen.add(s.id);
-    // for vocals (no category), keep only short clips so pads stay snappy
-    if (!sel.category && (s.features?.dur_sec || 0) > 1.5) continue;
+    // duration cap per stem keeps pad triggers feeling percussive
+    if ((s.features?.dur_sec || 0) > sel.maxDur) continue;
     bindPad(filled, s);
     filled++;
   }
@@ -2105,7 +2111,7 @@ function paintTable(){
     const f = s.features || {};
     return `<tr data-i="${i}">
       <td><button class="row-play" title="play">▶</button></td>
-      <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${s.song}">${s.song}</td>
+      <td class="col-song" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${s.song}">${s.song}</td>
       <td><span class="pill stem s-${s.stem}">${s.stem}</span></td>
       <td>${s.strategy}</td>
       <td>${s.category || ''}</td>
