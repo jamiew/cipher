@@ -1724,6 +1724,51 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
   /* compact mode (default in-page): keep toolbar + now-playing so tiles are tappable
      and colored just like the full browser; hide only the shortcuts guide + close btn,
      which belong to the fullscreen overlay */
+  /* new /rate iframe embed — sits above the legacy browser inside the samples section */
+  .rate-embed {{
+    margin: 0 0 1.25rem 0;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--paper);
+  }}
+  .rate-embed-bar {{
+    display: flex; align-items: center; gap: 0.6rem;
+    padding: 0.45rem 0.75rem;
+    background: var(--paper-2);
+    border-bottom: 1px solid var(--rule);
+    font-size: 0.78rem; color: var(--ink-soft);
+  }}
+  .rate-embed-bar strong {{ color: var(--accent); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.72rem; }}
+  .rate-embed-hint {{ color: var(--ink-faint); font-size: 0.72rem; }}
+  .rate-embed-open {{
+    color: var(--accent); text-decoration: none;
+    border: 1px solid var(--accent); border-radius: 3px;
+    padding: 3px 9px; font-size: 0.72rem;
+  }}
+  .rate-embed-open:hover {{ background: var(--accent); color: var(--paper); }}
+  .rate-embed-frame {{
+    width: 100%; height: 640px;
+    border: none; display: block;
+    background: var(--paper);
+  }}
+  /* legacy browser collapsed by default — click summary to open */
+  .sb-legacy {{ margin-top: 0.75rem; }}
+  .sb-legacy-summary {{
+    cursor: pointer; padding: 0.5rem 0.75rem;
+    background: var(--paper-2); border: 1px solid var(--rule); border-radius: 6px;
+    font-size: 0.85rem; color: var(--ink-soft);
+    list-style: none;
+  }}
+  .sb-legacy-summary::-webkit-details-marker {{ display: none; }}
+  .sb-legacy-summary::before {{
+    content: "▸ "; color: var(--ink-faint); font-size: 0.75rem;
+    display: inline-block; transition: transform 0.15s; transform-origin: 0.3em 0.5em;
+  }}
+  .sb-legacy[open] > .sb-legacy-summary::before {{ transform: rotate(90deg); }}
+  .sb-legacy-summary:hover {{ border-color: var(--accent); color: var(--accent); }}
+  .sb-legacy[open] > .sb-legacy-summary {{ margin-bottom: 0.75rem; }}
+
   .samples-section.compact .sb-shortcuts,
   .samples-section.compact .sb-fullscreen-close {{ display: none; }}
   .samples-section.compact .sb-container {{ max-height: none; }}
@@ -1934,6 +1979,20 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     </div>
   </header>
 
+  <!-- new /rate UI, embedded scoped to this song. existing browser stays below for A/B. -->
+  <div class="rate-embed">
+    <div class="rate-embed-bar">
+      <strong>new sampler UI</strong>
+      <span class="rate-embed-hint">feed / lanes / table / pads — all scoped to this song</span>
+      <span style="flex:1"></span>
+      <a class="rate-embed-open" href="/rate?song={out.name}&amp;mode=feed" target="_blank" title="open /rate in a new tab for this song">open full ↗</a>
+    </div>
+    <iframe class="rate-embed-frame" src="/rate?song={out.name}&amp;mode=feed&amp;embedded=1" loading="lazy" title="rate samples for this song" referrerpolicy="same-origin"></iframe>
+  </div>
+
+  <details class="sb-legacy">
+    <summary class="sb-legacy-summary">classic sample browser <span class="muted">(legacy — kept for A/B comparison)</span></summary>
+
   <div class="sb-toolbar">
     <div class="sb-filters">
       <div class="sb-mode-toggles" id="sb-mode-toggles" role="group" aria-label="Mode">
@@ -2003,6 +2062,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
       <dt><kbd>Esc</kbd></dt><dd>exit</dd>
     </dl>
   </aside>
+
+  </details><!-- /.sb-legacy -->
 </section>
 
 <section class="block" id="sec-chords">
