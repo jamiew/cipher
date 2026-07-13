@@ -18,7 +18,6 @@ import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import pretty_midi
-import soundfile as sf
 
 matplotlib.use("Agg")
 plt.rcParams.update({
@@ -372,7 +371,7 @@ def _build_leadsheet(lyrics: list[dict] | None, prog: list[dict]) -> list[dict]:
     # "Subtitles by the Amara.org community", etc.) at near-zero duration. drop them.
     _hallu = re.compile(r"^(sous-titrage|subtitle[sd]?\s+by|amara\.org|sub by|subbed by)", re.I)
     L = sorted(
-        (l for l in (lyrics or []) if not _hallu.match((l.get("text") or "").strip())),
+        (seg for seg in (lyrics or []) if not _hallu.match((seg.get("text") or "").strip())),
         key=lambda x: x["start"],
     )
     P = sorted(prog or [], key=lambda x: x["start"])
@@ -909,7 +908,7 @@ def download_youtube(url: str, target_dir: Path) -> Path:
     except subprocess.CalledProcessError as e:
         # yt-dlp's real error (age-gated, geo-blocked, 403…) is on stderr — show it
         sys.exit(f"yt-dlp failed (rc={e.returncode}):\n{(e.stderr or '').strip()[-2000:]}")
-    lines = [l for l in result.stdout.strip().splitlines() if l.strip()]
+    lines = [ln for ln in result.stdout.strip().splitlines() if ln.strip()]
     if not lines:
         sys.exit(f"yt-dlp printed no output path for {url}")
     return Path(lines[-1]).resolve()

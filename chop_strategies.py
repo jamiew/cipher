@@ -23,7 +23,6 @@ import librosa
 
 from chop import (
     ChopCtx,
-    SILENCE_DBFS,
     _write_slice,
 )
 

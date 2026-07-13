@@ -5,7 +5,6 @@ import http.server
 import json
 import os
 import re
-import shutil
 import socketserver
 import subprocess
 import sys
@@ -72,7 +71,8 @@ def _tail(path: Path, n: int = 12) -> str:
 _rate_mtime = 0.0
 def _rate_module():
     """Get rate module, hot-reloading if rate.py changed since last call."""
-    import importlib, rate as _r
+    import importlib
+    import rate as _r
     global _rate_mtime
     try:
         mt = (ROOT / "rate.py").stat().st_mtime
@@ -1175,11 +1175,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             rep_mt = report_path.stat().st_mtime
             if src_mt <= rep_mt:
                 return
-            slug = report_path.parent.name
             t_total = time.perf_counter()
             # lazy import: avoids loading librosa/torch at server start
             t0 = time.perf_counter()
-            import importlib, analyze
+            import importlib
+            import analyze
             importlib.reload(analyze)
             t_reload = time.perf_counter() - t0
             if hasattr(analyze, "render_report_from_cache"):
@@ -1347,7 +1347,8 @@ def _refresh_stale_reports():
     if not stale:
         return
     print(f"→ refreshing {len(stale)} stale report(s)…")
-    import importlib, analyze
+    import importlib
+    import analyze
     importlib.reload(analyze)
     if not hasattr(analyze, "render_report_from_cache"):
         return

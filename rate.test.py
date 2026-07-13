@@ -1,6 +1,5 @@
 """Smoke tests for rate.py — Bradley-Terry solver, ridge regression, sample discovery."""
 
-import math
 import numpy as np
 
 import rate

@@ -90,8 +90,11 @@ def _onset_metrics(samples: list[dict]) -> dict:
         if ref.size == 0 or est.size == 0:
             continue
         f, p, r = f_measure(ref, est, window=ONSET_F1_WINDOW_SEC)
-        ps.append(p); rs.append(r); fs.append(f)
-        n_est += est.size; n_ref += ref.size
+        ps.append(p)
+        rs.append(r)
+        fs.append(f)
+        n_est += est.size
+        n_ref += ref.size
     if not ps:
         return {"precision": None, "recall": None, "f1": None, "n_est": n_est, "n_ref": n_ref}
     return {
