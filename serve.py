@@ -108,10 +108,17 @@ def _load_song(slug_dir: Path) -> dict | None:
     aj = slug_dir / "analysis.json"
     if not aj.exists():
         return None
+    # skip on ANY failure (unparseable, missing keys from a job killed mid-write,
+    # older schema) — one bad analysis.json must not 500 the whole homepage
     try:
-        data = json.loads(aj.read_text())
-    except Exception:
+        return _song_meta(slug_dir, aj)
+    except Exception as e:
+        print(f"  [warn] skipping {slug_dir.name}: {e}", file=sys.stderr)
         return None
+
+
+def _song_meta(slug_dir: Path, aj: Path) -> dict:
+    data = json.loads(aj.read_text())
     cover = None
     for c in ("cover.jpg", "cover.svg"):
         if (slug_dir / c).exists():
