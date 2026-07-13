@@ -117,10 +117,15 @@ def _load_song(slug_dir: Path) -> dict | None:
         if (slug_dir / c).exists():
             cover = c
             break
+    # analysis.json stores the input as an absolute path; resolve stale ones
+    # (pre-repo-move) against media/ then the repo root so reanalyze keeps working
+    src = Path(data.get("input", ""))
+    if src.name and not src.exists():
+        src = next((c for c in (ROOT / "media" / src.name, ROOT / src.name) if c.exists()), src)
     return {
         "slug": slug_dir.name,
-        "title": Path(data["input"]).stem,
-        "input": data.get("input", ""),
+        "title": src.stem,
+        "input": str(src) if src.name else "",
         "key": data["key"]["key"],
         "key_conf": data["key"]["confidence"],
         "bpm": data["bpm"],

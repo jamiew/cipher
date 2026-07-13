@@ -3098,11 +3098,11 @@ def render_report_from_cache(out: Path) -> str | None:
     summary = json.loads(summary_path.read_text())
     src = Path(summary["input"])
     if not src.exists():
-        candidate = Path(__file__).parent / src.name
-        if candidate.exists():
-            src = candidate
-        else:
+        root = Path(__file__).parent
+        src = next((c for c in (root / "media" / src.name, root / src.name) if c.exists()), None)
+        if src is None:
             return None
+        summary["input"] = str(src)  # keep the report's reanalyze form pointing at the live copy
     # same fallback for stems_dir — survives a repo move where the cached absolute path is stale
     if not Path(summary["stems_dir"]).is_dir():
         candidate = Path(__file__).parent / "analysis" / "stems" / "htdemucs_6s" / src.stem
@@ -3257,7 +3257,7 @@ def main(input_path: str, chop_mode: str = "all"):
     # if it's a URL, download first
     if input_path.startswith(("http://", "https://")):
         print(f"→ downloading: {input_path}")
-        src = download_youtube(input_path, Path.cwd())
+        src = download_youtube(input_path, Path.cwd() / "media")
         print(f"→ saved: {src.name}")
     else:
         src = Path(input_path).resolve()

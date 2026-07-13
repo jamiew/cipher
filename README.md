@@ -18,6 +18,7 @@ See `PLAN.md` for the full architecture, design rationale, and roadmap.
 ```bash
 # analyze a song (chops + highlights are produced automatically)
 ./analyze.sh path/to/audio.mp3
+./analyze.sh "https://www.youtube.com/watch?v=..."   # downloads into media/ first
 
 # evaluate the three curated strategies on an already-analyzed song
 uv run python evaluate_chops.py analysis/<song-slug>
@@ -38,6 +39,7 @@ PORT=8765 uv run python serve.py
 | `evaluate_chops.py`                  | Side-by-side metrics + HTML review                     |
 | `rate.py` + `serve.py`               | Rating UI + Bradley-Terry + ridge-regressed reward     |
 | `rate.test.py`                       | Smoke tests on the rating math                         |
+| `media/`                             | Source audio + thumbnails (yt-dlp downloads land here) |
 | `analysis/<slug>/`                   | Per-song outputs (stems, beats, samples, eval)         |
 | `analysis/_rate/`                    | Cross-song ratings + reward model                      |
 | `.claude/skills/self-improve/`       | `/self-improve` skill + run journal                    |
