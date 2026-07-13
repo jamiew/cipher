@@ -197,7 +197,7 @@ def detect_chords(y: np.ndarray, sr: int, hop_length: int = 4096) -> list[dict]:
     return segments
 
 
-def bass_to_midi(bass_wav: Path, out_midi: Path) -> int:
+def bass_to_midi(bass_wav: Path, out_midi: Path, bpm: float = 120.0) -> int:
     """Monophonic bass pitch tracking via pyin → MIDI. Returns note count."""
     y, sr = librosa.load(str(bass_wav), sr=SR, mono=True)
     f0, voiced, _ = librosa.pyin(
@@ -210,7 +210,7 @@ def bass_to_midi(bass_wav: Path, out_midi: Path) -> int:
     times = librosa.times_like(f0, sr=sr)
     # collapse voiced contour into notes by quantizing pitch and merging consecutive same-pitch frames
     midi_notes = np.where(voiced & ~np.isnan(f0), np.round(librosa.hz_to_midi(f0)), -1)
-    pm = pretty_midi.PrettyMIDI()
+    pm = pretty_midi.PrettyMIDI(initial_tempo=bpm)  # default 120 wouldn't sit on the DAW grid
     inst = pretty_midi.Instrument(program=33)  # electric bass (finger)
     cur_note = -1
     cur_start = 0.0
@@ -266,18 +266,35 @@ def transcribe_vocals(vocals_wav: Path, out_dir: Path) -> list[dict] | None:
     return segments
 
 
-def run_basic_pitch(input_path: Path, out_dir: Path) -> Path:
-    """Polyphonic transcription of full mix to MIDI."""
+# stems basic-pitch can meaningfully transcribe — it's trained on isolated
+# instruments (the full mix smears drums/vocals into note chatter) and can't do drums
+PITCHED_STEMS = ("bass", "guitar", "piano", "other", "vocals")
+
+
+def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
+    """Polyphonic transcription of each pitched Demucs stem to MIDI."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    midi_path = out_dir / (input_path.stem + "_basic_pitch.mid")
-    if midi_path.exists():
-        print(f"  [skip] basic pitch MIDI already at {midi_path}")
-        return midi_path
-    subprocess.run(
-        ["uv", "run", "basic-pitch", "--save-midi", "--model-serialization", "coreml", str(out_dir), str(input_path)],
-        check=True,
-    )
-    return midi_path
+    written: list[Path] = []
+    for stem in PITCHED_STEMS:
+        wav = stem_dir / f"{stem}.wav"
+        if not wav.exists():
+            continue
+        midi_path = out_dir / f"{stem}_basic_pitch.mid"
+        if midi_path.exists():
+            written.append(midi_path)
+            continue
+        cmd = ["uv", "run", "basic-pitch", "--model-serialization", "coreml",
+               "--midi-tempo", f"{bpm:.2f}"]
+        if stem == "bass":
+            # bound to bass range so octave-error harmonics don't survive
+            cmd += ["--minimum-frequency", "30", "--maximum-frequency", "400"]
+        cmd += [str(out_dir), str(wav)]
+        subprocess.run(cmd, check=True)
+        if not midi_path.exists():
+            # basic-pitch exits 0 even when prediction fails for a file
+            raise RuntimeError(f"basic-pitch produced no MIDI for {wav.name}")
+        written.append(midi_path)
+    return written
 
 
 def _merge_short_chords(chords: list[dict], min_dur: float = 0.4) -> list[dict]:
@@ -782,7 +799,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     # section explainers — surfaced via (i) popovers instead of inline prose
     info_shape = "A bird's-eye view of the recording. Click anywhere on the waveform to jump there. Colored bands are the auto-detected structural sections."
     info_stems = "Demucs's six-source model decomposes the mix into vocals, drums, bass, guitar, piano, and a catch-all <em>other</em>. Stems can play together; starting the main mix pauses all stems, and vice versa."
-    info_midi = "<code>bass.mid</code> is monophonic pitch from the isolated bass stem (librosa pyin). <code>basic_pitch.mid</code> is Spotify's polyphonic transcription of the full mix."
+    info_midi = "<code>bass.mid</code> is monophonic pitch from the isolated bass stem (librosa pyin). <code>&lt;stem&gt;_basic_pitch.mid</code> is Spotify's polyphonic transcription of that Demucs stem, at the song's detected tempo."
     info_chords = "Chord labels inferred from chroma + template matching. Hue encodes the root note; saturation distinguishes major (vivid) from minor (muted)."
     info_voicings = "Two octaves of keyboard. Click any chord below; the triad lights up. Useful for studying transitions or learning the changes by ear."
     info_samples = ('Auto-chopped samples from each stem: <em>highlights</em> (curated), <em>oneshots</em> (transient hits), '
@@ -1075,13 +1092,13 @@ def main(input_path: str, chop_mode: str = "all"):
     # 5. MIDI: bass (pyin) + full (basic pitch)
     print("\n[5/5] MIDI transcription…")
     if bass_wav.exists():
-        n_notes = bass_to_midi(bass_wav, out / "midi" / "bass.mid")
+        n_notes = bass_to_midi(bass_wav, out / "midi" / "bass.mid", bpm=tempo_info["bpm"])
         print(f"  bass.mid: {n_notes} notes")
     else:
         print(f"  [skip] no bass stem at {bass_wav}")
     try:
-        bp_midi = run_basic_pitch(src, out / "midi")
-        print(f"  basic-pitch: {bp_midi.name}")
+        bp_midis = run_basic_pitch(stem_dir, out / "midi", tempo_info["bpm"])
+        print(f"  basic-pitch: {', '.join(m.name for m in bp_midis) or 'no pitched stems'}")
     except Exception as e:
         print(f"  [warn] basic-pitch failed: {e}")
 
