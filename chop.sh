@@ -2,7 +2,7 @@
 # chop stems from a previously-analyzed song into a sample library.
 #
 # usage:
-#   ./chop.sh <slug-or-analysis-dir> [--mode all|grid|oneshots|loops]
+#   ./chop.sh <slug-or-analysis-dir> [--mode all|grid|oneshots|loops|highlights]
 #   ./chop.sh --all [--mode ...]            chop every song under analysis/
 #
 # examples:
@@ -15,16 +15,16 @@ cd "$(dirname "$0")"
 MODE="all"
 ALL=false
 TARGETS=()
-for arg in "$@"; do
-  case "$arg" in
-    --all) ALL=true ;;
-    --mode=*) MODE="${arg#--mode=}" ;;
-    --mode) shift; MODE="$1" ;;
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --all) ALL=true; shift ;;
+    --mode=*) MODE="${1#--mode=}"; shift ;;
+    --mode) MODE="$2"; shift 2 ;;
     -h|--help)
       sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
-    *) TARGETS+=("$arg") ;;
+    *) TARGETS+=("$1"); shift ;;
   esac
 done
 
@@ -36,7 +36,7 @@ if [[ "$ALL" == "true" ]]; then
 fi
 
 if [[ ${#TARGETS[@]} -eq 0 ]]; then
-  echo "usage: ./chop.sh <slug-or-analysis-dir> [--mode all|grid|oneshots|loops]"
+  echo "usage: ./chop.sh <slug-or-analysis-dir> [--mode all|grid|oneshots|loops|highlights]"
   echo "       ./chop.sh --all [--mode ...]"
   exit 1
 fi
