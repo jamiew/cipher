@@ -1148,6 +1148,17 @@ def main(input_path: str, chop_mode: str = "all"):
         except Exception as e:
             print(f"  [warn] chop_stems failed: {e}")
 
+        # strategy manifests (eval/samples-*) are what /rate feeds on — without
+        # this step a freshly analyzed song shows an empty rating view
+        print("\n[+] curated strategy samples (evaluate_chops)…")
+        try:
+            subprocess.run(["uv", "run", "python", "evaluate_chops.py", str(out)],
+                           check=True, cwd=Path(__file__).parent)
+            # drop the rate catalog cache so the new song appears on next /rate load
+            (Path(__file__).parent / "analysis" / "_rate" / "samples.json").unlink(missing_ok=True)
+        except Exception as e:
+            print(f"  [warn] evaluate_chops failed: {e}")
+
     print("\n[+] rendering HTML report…")
     render_report(out, src, y, sr, summary, chords, tempo_info["beats"], lyrics, cover)
 
