@@ -2,30 +2,35 @@
 
 > See `README.md` for the elevator-pitch / quickstart.
 
-## Current state — 2026-05-17 (after self-improve run 2)
+## Current state — 2026-07-13 (after modernization pass)
 
-**Corpus**: 14 songs analyzed; all 14 now have strategy outputs (`eval/samples-{phrase,onset-snap,musical}/index.json`). 42 sample-index files total; **zero failures** in the last batch.
+**Corpus**: 14 songs analyzed; all 14 have strategy outputs (`eval/samples-{phrase,onset-snap,musical}/index.json`). Source media lives in `media/` (yt-dlp downloads land there).
 
-**Eval harness**: `evaluate_chops.py` now computes `mir_eval` onset precision/recall/F1 per (strategy, stem), cached per source-stem wav. Precision surfaces in `review.html` summary table.
+**Eval harness**: `evaluate_chops.py` computes `mir_eval` onset precision/recall/F1 per (strategy, stem), cached per source-stem wav. Precision surfaces in `review.html` summary table.
 
-**Reward model**: `analysis/_rate/reward_model.npz` + `training_summary.json` quarantined as `.stale` — source `ratings.json` was lost between sessions and could not be recovered from git/stash/Trash. `samples.json` retained. User needs to rate fresh pairs to retrain.
+**Vocal onset gap: fixed.** Vocal phrase starts now snap to spectral-flux onsets within 250ms (`_vocal_phrases`) and record `onset_align_ms`. Measured: confused 0.562 → 0.75, jolene 0.812 → 0.938. Other stems remain 1.00 by construction. Re-run `evaluate_chops.py` per song to refresh metrics.
 
-**Headline cross-corpus finding**: vocal `onset_precision ≈ 0.65` on every strategy, while drums/bass/guitar/other/piano sit at **1.00**. Vocals are the corpus-wide quality bottleneck — bar-aligned cuts don't land on vocal onsets, regardless of strategy. *This is the next thing to fix.*
+**Reward model**: `ratings.json` is back (journal + `.bak` + backup-on-write shipped in `rate.py`); `reward_model.npz` / `training_summary.json` still quarantined as `.stale` — rate fresh pairs and press `T` to retrain. The first-rating duplication bug in `_append_entry` is fixed and the journal was purged of pre-isolation test fixtures.
+
+**Rating UI**: feed / lanes / table / pads view modes (`M` cycles), vote counts, tweak + loop toggles — the July UI wave. Phase 1 of the virtual-samples plan (tweak handles + reason tags) shipped earlier.
 
 **Working slash command**: `/self-improve` runs the full eval+diagnose+ship+journal loop. State persists to `.claude/skills/self-improve/journal.md`.
 
 ### Next-run priorities (live)
 
-1. **Vocal-specific onset detection** in `chop_strategies.py` — target lift from 0.65 → 0.85+ onset-precision. Candidates: `pyannote.audio` VAD onsets, valley-splitting on the vocal envelope, or `CREPE` pitch-jump detection.
-2. **Backup-on-write for `ratings.json`** — a `cp ratings.json ratings.bak` inside `save_rating()` would have prevented this run's data loss.
-3. **Refresh ratings + retrain** the reward model so its feedback stops being stale-data theatre.
+1. **Retrain the reward model** — rate fresh pairs, press `T`; unquarantine the `.stale` files once retrained.
+2. **Re-chop the corpus** so all 14 songs pick up the vocal onset snap (`./chop.sh --all`).
+3. **MIDI upgrade** — per-stem basic-pitch with real tempo; trial MuScriptor (Kyutai/Mirelo, labeled per-instrument MIDI) as a replacement for both basic-pitch and the pyin bass path.
 
-### Recently shipped
+### Recently shipped (2026-07-13)
 
-- `evaluate_chops.py` `mir_eval` integration (+precision/recall/F1, source-stem onset cache).
-- Batch ran `evaluate_chops.py` across the 13 missing songs.
-- `/self-improve` skill: snapshot block (now sandbox-safe via `grep uv.lock`, orphan-model warning), journal template, candidate-scoring rubric.
-- Rating UI A/B toggle (`Space` switches active side; `Q` peeks; click to focus) — uncommitted in `rate.py`.
+- Bug-fix wave: rating-store duplication, vocal onset snap, `chop.sh --mode` parse, lyrics gated on vocals stem, homepage survives malformed `analysis.json`, yt-dlp/whisperkit stderr surfaced.
+- `report_template.html` extracted from analyze.py's 2300-line f-string (byte-identical output; analyze.py 3461 → 1167 lines).
+- Tooling: pyproject renamed to `cipher`, 3.11 pin documented (basic-pitch/tensorflow-macos), explicit `mir-eval`, ruff dev dep + `make check`/`make test`, repo debris deleted.
+
+### Virtual samples — Phase 2 (not started)
+
+Phase 1 (tweak handles, reason tags, `/api/rate/tweak`) shipped. Phase 2 would make samples JSON-only manifests played live from source stems via wavesurfer regions, with an `export.py` that renders WAVs only for keepers (up-voted or tweaked), saving ~1GB/song. Decide after tag data accumulates whether the architecture lift is worth it. (Full sketch lived in `VIRTUAL_SAMPLES_PLAN.md`, folded here 2026-07-13 — see git history for details.)
 
 ---
 

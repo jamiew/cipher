@@ -38,7 +38,8 @@ PORT=8765 uv run python serve.py
 | `chop_strategies.py`                 | Curated strategies (phrase / onset-snap / musical)     |
 | `evaluate_chops.py`                  | Side-by-side metrics + HTML review                     |
 | `rate.py` + `serve.py`               | Rating UI + Bradley-Terry + ridge-regressed reward     |
-| `rate.test.py`                       | Smoke tests on the rating math                         |
+| `rate.test.py`                       | Smoke tests on the rating math (`make test`)           |
+| `report_template.html`               | The analysis report page (filled by `analyze.py`)      |
 | `media/`                             | Source audio + thumbnails (yt-dlp downloads land here) |
 | `analysis/<slug>/`                   | Per-song outputs (stems, beats, samples, eval)         |
 | `analysis/_rate/`                    | Cross-song ratings + reward model                      |
@@ -48,11 +49,12 @@ PORT=8765 uv run python serve.py
 
 - 14 songs analyzed; all 14 have strategy outputs (42 sample manifests).
 - `evaluate_chops.py` reports `mir_eval` onset precision/recall/F1 per (strategy, stem).
-- Reward model: **stale** — `ratings.json` was lost; `reward_model.npz` and `training_summary.json` are quarantined as `.stale`. Rate fresh pairs and press `T` to retrain.
-- Open quality gap: vocal `onset_precision ≈ 0.65` across all strategies, vs. 1.00 for everything else. Tracked as next priority in `PLAN.md`.
+- Reward model: **needs retrain** — `ratings.json` is back (with journal + backup-on-write), but `reward_model.npz` is still quarantined as `.stale`. Rate fresh pairs and press `T`.
+- Vocal onset gap **fixed** (phrase starts snap to spectral-flux onsets); re-chop to apply corpus-wide. Details + next priorities in `PLAN.md`.
 
 ## Conventions
 
-- Python deps managed via `uv` (`uv sync`, `uv run python …`).
+- Python deps managed via `uv` (`uv sync`, `uv run python …`). Pinned to Python 3.11 — see the why-comment in `pyproject.toml`.
+- `make check` = ruff + tests; run it before committing.
 - Per-song outputs are addressable by *slug* (lowercase, dashes) — see folder names under `analysis/`.
 - Run `/self-improve` (inside Claude Code) to refresh the eval snapshot and ship 1-3 sized improvements. The journal at `.claude/skills/self-improve/journal.md` is the institutional memory.
