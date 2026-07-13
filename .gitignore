@@ -17,8 +17,6 @@ media/
 
 # server runtime
 .jobs/
-.classics.log
-.classics.sh
 
 # python
 .venv/
