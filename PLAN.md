@@ -20,7 +20,7 @@
 
 1. **Retrain the reward model** — rate fresh pairs, press `T`; unquarantine the `.stale` files once retrained.
 2. **Re-chop the corpus** so all 14 songs pick up the vocal onset snap (`./chop.sh --all`).
-3. **MIDI upgrade** — per-stem basic-pitch with real tempo; trial MuScriptor (Kyutai/Mirelo, labeled per-instrument MIDI) as a replacement for both basic-pitch and the pyin bass path.
+3. **MuScriptor trial** — per-stem basic-pitch shipped (all 14 songs backfilled at real tempo). Next: trial MuScriptor (Kyutai/Mirelo, labeled per-instrument MIDI from the full mix) as a replacement for both basic-pitch and the pyin bass path. Blocked on one-time HF auth: accept the license at https://huggingface.co/MuScriptor/muscriptor-medium then `uvx hf auth login`; trial command: `uvx muscriptor transcribe <song.wav> -o test.mid --auralize check.wav`.
 
 ### Recently shipped (2026-07-13)
 
