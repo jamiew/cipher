@@ -237,17 +237,22 @@ def transcribe_vocals(vocals_wav: Path, out_dir: Path) -> list[dict] | None:
     out_dir.mkdir(parents=True, exist_ok=True)
     json_path = out_dir / "vocals.json"
     if not json_path.exists():
-        subprocess.run(
-            [
-                "whisperkit-cli", "transcribe",
-                "--audio-path", str(vocals_wav),
-                "--word-timestamps",
-                "--skip-special-tokens",
-                "--report", "--report-path", str(out_dir),
-            ],
-            check=True,
-            capture_output=True,
-        )
+        try:
+            subprocess.run(
+                [
+                    "whisperkit-cli", "transcribe",
+                    "--audio-path", str(vocals_wav),
+                    "--word-timestamps",
+                    "--skip-special-tokens",
+                    "--report", "--report-path", str(out_dir),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except subprocess.CalledProcessError as e:
+            # CalledProcessError's own message omits stderr — surface it or failures are undebuggable
+            raise RuntimeError(f"whisperkit-cli failed (rc={e.returncode}): {(e.stderr or '').strip()[-2000:]}") from e
     if not json_path.exists():
         return None
     raw = json.loads(json_path.read_text())
@@ -3131,18 +3136,24 @@ def download_youtube(url: str, target_dir: Path) -> Path:
     template = str(target_dir / "%(title)s [%(id)s].%(ext)s")
     print(f"  yt-dlp ← {url}")
     # extract just audio; webm or m4a depending on source. also grab the thumbnail.
-    result = subprocess.run(
-        [
-            "uv", "run", "yt-dlp", "-f", "bestaudio",
-            "--write-thumbnail", "--convert-thumbnails", "jpg",
-            "-o", template, "--print", "after_move:filepath", "--no-simulate", url,
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    path_line = [l for l in result.stdout.strip().splitlines() if l.strip()][-1]
-    return Path(path_line).resolve()
+    try:
+        result = subprocess.run(
+            [
+                "uv", "run", "yt-dlp", "-f", "bestaudio",
+                "--write-thumbnail", "--convert-thumbnails", "jpg",
+                "-o", template, "--print", "after_move:filepath", "--no-simulate", url,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError as e:
+        # yt-dlp's real error (age-gated, geo-blocked, 403…) is on stderr — show it
+        sys.exit(f"yt-dlp failed (rc={e.returncode}):\n{(e.stderr or '').strip()[-2000:]}")
+    lines = [l for l in result.stdout.strip().splitlines() if l.strip()]
+    if not lines:
+        sys.exit(f"yt-dlp printed no output path for {url}")
+    return Path(lines[-1]).resolve()
 
 
 def _youtube_id(name: str) -> str | None:
