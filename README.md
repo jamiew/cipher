@@ -24,9 +24,9 @@ See `PLAN.md` for the full architecture, design rationale, and roadmap.
 uv run python evaluate_chops.py analysis/<song-slug>
 open  analysis/<song-slug>/eval/review.html
 
-# rate samples + train reward model
-PORT=8765 uv run python serve.py
-# then open http://localhost:8765/rate
+# serve the reports + rating UI (also: make serve)
+./serve.sh
+# then open http://localhost:8765/rate to rate samples + train the reward model
 ```
 
 ## Where things live

@@ -25,7 +25,7 @@ else
 endif
 
 serve:
-	./analyze.sh --serve
+	./serve.sh
 
 test:
 	uv run python rate.test.py
