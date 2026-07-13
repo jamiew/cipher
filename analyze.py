@@ -3319,18 +3319,19 @@ def main(input_path: str, chop_mode: str = "all"):
     # 6. lyrics via whisperkit on isolated vocals
     print("\n[+] vocals → lyrics (whisperkit)…")
     lyrics = None
-    if bass_wav.exists():
-        vocals_wav = stem_dir / "vocals.wav"
-        if vocals_wav.exists():
-            try:
-                lyrics = transcribe_vocals(vocals_wav, out / "lyrics")
-                if lyrics is None:
-                    print("  [skip] whisperkit-cli not installed")
-                else:
-                    (out / "lyrics.json").write_text(json.dumps(lyrics, indent=2))
-                    print(f"  {len(lyrics)} lyric segments")
-            except Exception as e:
-                print(f"  [warn] whisperkit failed: {e}")
+    vocals_wav = stem_dir / "vocals.wav"
+    if vocals_wav.exists():
+        try:
+            lyrics = transcribe_vocals(vocals_wav, out / "lyrics")
+            if lyrics is None:
+                print("  [skip] whisperkit-cli not installed")
+            else:
+                (out / "lyrics.json").write_text(json.dumps(lyrics, indent=2))
+                print(f"  {len(lyrics)} lyric segments")
+        except Exception as e:
+            print(f"  [warn] whisperkit failed: {e}")
+    else:
+        print(f"  [skip] no vocals stem at {vocals_wav}")
 
     # summary
     summary = {
