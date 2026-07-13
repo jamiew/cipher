@@ -187,13 +187,16 @@ def _append_entry(entry: dict) -> None:
       3. keep the previous ratings.json as .bak so corruption is recoverable
     Callers must hold _lock."""
     RATE_DIR.mkdir(parents=True, exist_ok=True)
+    # read current state BEFORE journaling: if ratings.json is absent, load_ratings
+    # falls back to the journal, and reading after the append would return the new
+    # entry too — double-counting the first rating on a fresh/recovered store
+    ratings = load_ratings()
     # 1) journal — append-only, the source of truth if everything else explodes
     with RATINGS_JOURNAL_PATH.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
         f.flush()
         os.fsync(f.fileno())
-    # 2) read current, append, atomic-write
-    ratings = load_ratings()
+    # 2) append, atomic-write
     ratings.append(entry)
     tmp = RATINGS_PATH.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(ratings, indent=2))
