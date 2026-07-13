@@ -363,8 +363,15 @@ def _vocal_phrases(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx
     if not segs:
         return []
     beats = np.array(ctx.beats) if ctx.beats else np.array([])
+    # RMS-gate crossings are frame-quantized and systematically late vs. real onsets
+    # (breaths, soft consonants) — snap to the spectral-flux onset when one is near
+    onsets = _detect_onsets(y, sr)
     entries: list[dict] = []
     for k, (t0, t1) in enumerate(segs):
+        onset_t, onset_dist = _nearest_onset(t0, onsets)
+        if onset_dist < 0.25 and onset_t < t1:
+            t0 = onset_t
+            onset_dist = 0.0
         if snap_to_beat and beats.size:
             _, dist = _nearest_onset(t0, beats)
             if dist < 0.08:  # snap if very close
@@ -380,7 +387,9 @@ def _vocal_phrases(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx
             except FileNotFoundError:
                 pass
             continue
-        entry.update({"mode": "vocal_phrase", "dur_ms": ms})
+        _, align = _nearest_onset(t0, onsets)
+        entry.update({"mode": "vocal_phrase", "dur_ms": ms,
+                      "onset_align_ms": round(align * 1000.0, 1) if np.isfinite(align) else None})
         entries.append(entry)
     # cap by loudness × duration (favor long, loud phrases — these are usually melodic lines)
     entries.sort(key=lambda e: -(e["dur_sec"] * (e.get("rms_dbfs", -60) + 60)))
