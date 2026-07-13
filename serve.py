@@ -967,7 +967,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path.startswith("/api/mtime"):
             # poor-man HMR: report mtimes of every file that can affect rendered
             # output so the browser can reload when any of them changes
-            paths = [ROOT / "analyze.py", ROOT / "serve.py", ROOT / "chop.py", ROOT / "rate.py"]
+            paths = [ROOT / "analyze.py", ROOT / "serve.py", ROOT / "chop.py", ROOT / "rate.py",
+                     ROOT / "report_template.html"]
             mt = max((p.stat().st_mtime for p in paths if p.exists()), default=0)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -1170,7 +1171,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             report_path = ROOT / rel
             if not report_path.exists():
                 return
-            src_mt = (ROOT / "analyze.py").stat().st_mtime
+            src_mt = _report_sources_mtime()
             rep_mt = report_path.stat().st_mtime
             if src_mt <= rep_mt:
                 return
@@ -1329,12 +1330,17 @@ class ThreadedServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
 
 
+def _report_sources_mtime() -> float:
+    """Newest mtime of the files a rendered report depends on."""
+    return max((ROOT / f).stat().st_mtime for f in ("analyze.py", "report_template.html"))
+
+
 def _refresh_stale_reports():
-    """At boot: regenerate every report.html that's older than analyze.py.
-    Mirrors the per-request HMR path but eagerly, so reports aren't served
-    stale just because nobody happened to visit them yet."""
+    """At boot: regenerate every report.html that's older than analyze.py
+    or the report template. Mirrors the per-request HMR path but eagerly,
+    so reports aren't served stale just because nobody happened to visit them yet."""
     try:
-        src_mt = (ROOT / "analyze.py").stat().st_mtime
+        src_mt = _report_sources_mtime()
     except FileNotFoundError:
         return
     stale = [p for p in ROOT.glob("analysis/*/report.html") if p.stat().st_mtime < src_mt]

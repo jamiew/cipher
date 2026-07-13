@@ -1,0 +1,2295 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>@@src_stem@@ — analysis</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,@@favicon_svg@@">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..900,0..100;1,9..144,300..900,0..100&family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=JetBrains+Mono:wght@300..600&display=swap">
+<style>
+  :root {
+    --paper:      #fbfaf7;
+    --paper-2:    #f4f2ec;
+    --paper-3:    #ebe8e0;
+    --ink:        #16140f;
+    --ink-soft:   #56524a;
+    --ink-faint:  #a09c92;
+    --rule:       #d4d0c4;
+    --rule-soft:  #e4e0d4;
+    --accent:     #7a1b14;
+    --accent-2:   #b8431e;
+    --gold:       #c89529;
+    --gold-soft:  #f4dc92;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    background: var(--paper);
+    color: var(--ink);
+    margin: 0;
+    padding: 0;
+    font-family: 'Instrument Sans', -apple-system, system-ui, sans-serif;
+    font-size: 16.5px;
+    line-height: 1.55;
+    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    background-image:
+      radial-gradient(ellipse at 15% 0%, rgba(200,149,41,0.04), transparent 55%),
+      radial-gradient(ellipse at 85% 100%, rgba(122,27,20,0.025), transparent 55%);
+    background-attachment: fixed;
+  }
+
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 4rem 2.5rem 8rem; }
+
+  /* TOPBAR --------------------------------------------------- */
+  .topbar-wrap {
+    position: sticky; top: 0; z-index: 60;
+    background: rgba(251, 250, 247, 0.92);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--rule);
+  }
+  .topbar {
+    max-width: 1300px; margin: 0 auto;
+    padding: 0.4rem 2.5rem 0.5rem;
+  }
+  .topbar-row {
+    display: grid;
+    grid-template-columns: 2.4rem minmax(140px, 1fr) minmax(220px, 2fr) 5rem;
+    gap: 0.9rem; align-items: center;
+    max-height: 0; overflow: hidden;
+    opacity: 0;
+    transition: max-height 0.25s ease, opacity 0.2s ease, margin-top 0.25s ease;
+    margin-top: 0;
+  }
+  .topbar-wrap.with-mini .topbar-row {
+    max-height: 3.2rem;
+    opacity: 1;
+    margin-top: 0.5rem;
+  }
+  .topbar-brand {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 420; font-style: italic;
+    font-size: 1.05rem; line-height: 1;
+    color: var(--ink); text-decoration: none;
+    letter-spacing: -0.01em;
+    padding: 0.25rem 0.55rem 0.25rem 0;
+    margin-right: 0.6rem;
+    border-right: 1px solid var(--rule);
+    flex-shrink: 0;
+    display: inline-flex; align-items: center; gap: 0.35rem;
+  }
+  .topbar-brand:hover { color: var(--accent); }
+  .topbar-brand-dot {
+    width: 0.55rem; height: 0.55rem; border-radius: 50%;
+    background: var(--accent); display: inline-block;
+  }
+  .topbar-play {
+    width: 2.2rem; height: 2.2rem; border-radius: 50%;
+    background: var(--ink); color: var(--paper);
+    border: none; cursor: pointer; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s, transform 0.1s;
+  }
+  .topbar-play:hover { background: var(--accent); transform: scale(1.06); }
+  .topbar-play svg { fill: var(--paper); margin-left: 1px; pointer-events: none; }
+  .topbar-play.playing svg { margin-left: 0; }
+  .topbar-title {
+    font-family: 'Fraunces', Georgia, serif;
+    font-style: italic; font-weight: 420;
+    font-size: 0.98rem; line-height: 1.15;
+    color: var(--ink);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .topbar-title .topbar-sub {
+    display: block;
+    font-family: 'JetBrains Mono', monospace;
+    font-style: normal; font-weight: 400;
+    font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.15em;
+    color: var(--ink-faint); margin-top: 0.1rem;
+  }
+  .topbar-ws { min-width: 0; }
+  #ws-mini { height: 32px; cursor: pointer; }
+  .topbar-time {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem; color: var(--ink-soft);
+    text-align: right; letter-spacing: 0.04em;
+  }
+  .topbar-tabs {
+    display: flex; gap: 0; overflow-x: auto;
+    align-items: center;
+    padding-bottom: 0.15rem;
+    scrollbar-width: thin;
+  }
+  .tab {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.14em;
+    color: var(--ink-faint); text-decoration: none;
+    padding: 0.4rem 0.85rem 0.35rem;
+    border-bottom: 2px solid transparent;
+    transition: color 0.12s, border-color 0.12s;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab .tab-num { color: var(--ink-faint); margin-right: 0.4em; font-size: 0.85em; }
+  .tab.active { color: var(--ink); border-bottom-color: var(--accent); }
+  .tab.active .tab-num { color: var(--accent); }
+
+  /* offset for sticky topbar when jumping to anchors */
+  section.block { scroll-margin-top: 7rem; }
+  .topbar-wrap.with-mini ~ * section.block,
+  .topbar-wrap.with-mini ~ .wrap section.block { scroll-margin-top: 10.5rem; }
+
+  /* MASTHEAD ------------------------------------------------- */
+  .mast { border-top: 1px solid var(--ink); padding-top: 1.2rem; margin-bottom: 3.5rem; position: relative; }
+  .mast-grid {
+    display: grid; grid-template-columns: minmax(180px, 220px) 1fr; gap: 1.8rem; align-items: start;
+  }
+  .mast-art {
+    width: 100%; aspect-ratio: 1 / 1; display: block;
+    border: 1px solid var(--ink); object-fit: cover;
+    box-shadow: 4px 4px 0 var(--ink); background: var(--paper);
+  }
+  /* re-analyze button: small ↻ at top-right of the masthead. matches the homepage. */
+  .mast-reanalyze { position: absolute; top: 1.4rem; right: 0; margin: 0; }
+  .mast-reanalyze button {
+    font-family: 'JetBrains Mono', monospace; font-size: 0.95rem;
+    width: 1.9rem; height: 1.9rem; line-height: 1;
+    border: 1px solid var(--rule); background: var(--paper); color: var(--ink-soft);
+    border-radius: 50%; cursor: pointer;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .mast-reanalyze button:hover { background: var(--paper); color: var(--accent); border-color: var(--accent); }
+  @media (max-width: 640px) {
+    .mast-grid { grid-template-columns: 1fr; }
+    .mast-art { max-width: 220px; }
+  }
+  .mast-meta {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.18em;
+    color: var(--ink-soft);
+    padding-bottom: 0.5rem;
+  }
+  .mast-meta strong { color: var(--ink); font-weight: 500; letter-spacing: 0.22em; }
+  h1.title {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 380;
+    font-variation-settings: "opsz" 144, "SOFT" 100;
+    font-size: clamp(2.8rem, 7vw, 5.2rem);
+    line-height: 0.96;
+    letter-spacing: -0.022em;
+    margin: 1.2rem 0 0.6rem;
+    color: var(--ink);
+  }
+  h1.title em {
+    font-style: italic;
+    font-weight: 320;
+    color: var(--accent);
+    font-variation-settings: "opsz" 144, "SOFT" 100;
+  }
+  h1.title .title-link { color: inherit; text-decoration: none; }
+  h1.title .title-link:hover { color: var(--accent); }
+  h1.title .title-id {
+    font-family: 'JetBrains Mono', monospace;
+    font-style: normal;
+    font-weight: 400;
+    color: var(--ink-faint);
+    font-size: 0.26em;
+    letter-spacing: 0.04em;
+    vertical-align: 0.7em;
+    margin-left: 0.5em;
+  }
+  .dek {
+    font-family: 'Fraunces', Georgia, serif;
+    font-style: italic;
+    font-weight: 350;
+    font-size: 1.15rem;
+    color: var(--ink-soft);
+    margin: 0 0 2rem;
+    max-width: 56ch;
+    line-height: 1.45;
+  }
+  .player-wrap {
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    padding: 1rem 1.25rem;
+    margin: 2rem 0 3rem;
+  }
+  .player-wrap audio { width: 100%; display: block; }
+  .player-wrap .player-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.2em;
+    color: var(--ink-soft); margin-bottom: 0.55rem;
+  }
+
+  /* STATS GRID ----------------------------------------------- */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+    margin: 0 0 2rem;
+    border-top: 1px solid var(--ink);
+    border-bottom: 1px solid var(--ink);
+  }
+  .stat { padding: 1.2rem 1.5rem 1.4rem; border-right: 1px solid var(--rule); }
+  .stat:last-child { border-right: none; }
+  .stat .label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.2em;
+    color: var(--ink-faint); margin-bottom: 0.5rem;
+  }
+  .stat .val {
+    font-family: 'Fraunces', Georgia, serif;
+    font-variation-settings: "opsz" 96, "SOFT" 50;
+    font-weight: 320;
+    font-size: 2.4rem; line-height: 1; letter-spacing: -0.015em;
+    color: var(--ink);
+  }
+  .stat .sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem; margin-top: 0.5rem; color: var(--ink-soft);
+    letter-spacing: 0.03em;
+  }
+
+  /* META LINES ----------------------------------------------- */
+  .meta-line {
+    font-family: 'Fraunces', Georgia, serif;
+    font-style: italic; font-weight: 380;
+    color: var(--ink-soft);
+    margin: 0.4rem 0;
+    font-size: 0.98rem;
+  }
+  .meta-line .meta-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-style: normal; font-weight: 500;
+    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.18em;
+    color: var(--ink); margin-right: 0.5rem;
+  }
+  /* quick-stats chips: metadata + clickable jumps */
+  .quick-stats {
+    display: flex; flex-wrap: wrap; gap: 0.5rem;
+    margin: 1.4rem 0 1rem;
+  }
+  .qs-chip {
+    display: inline-flex; align-items: baseline; gap: 0.45rem;
+    padding: 0.5rem 0.8rem 0.45rem;
+    background: transparent;
+    border: 1px solid var(--rule);
+    color: var(--ink);
+    text-decoration: none;
+    font-family: 'JetBrains Mono', monospace;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.05s;
+  }
+  .qs-chip:hover { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+  .qs-chip:hover .qs-l { color: var(--paper); opacity: 0.85; }
+  .qs-chip:active { transform: translateY(1px); }
+  .qs-chip .qs-n {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 420; font-size: 1.1rem;
+    font-variation-settings: "opsz" 36;
+    line-height: 1; color: inherit;
+  }
+  .qs-chip .qs-l {
+    font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.16em;
+    color: var(--ink-soft);
+  }
+
+  .sect-btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem; letter-spacing: 0.04em;
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.28rem 0.55rem 0.28rem 0.45rem;
+    margin: 0 0.3rem 0.35rem 0;
+    background: transparent;
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--sc, var(--ink-soft));
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.05s;
+    border-radius: 1px;
+  }
+  .sect-btn:hover { background: var(--sc, var(--ink)); color: var(--paper); border-color: var(--sc); }
+  .sect-btn:hover .sect-dot { background: var(--paper); }
+  .sect-btn:hover .sect-time { color: var(--paper); opacity: 0.85; }
+  .sect-btn:active { transform: translateY(1px); }
+  .sect-btn.active { background: color-mix(in srgb, var(--sc) 14%, transparent); color: var(--ink); border-color: var(--sc); }
+  .sect-btn .sect-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--sc, var(--ink-soft));
+    flex: 0 0 6px;
+  }
+  .sect-btn .sect-name { font-weight: 500; color: inherit; }
+  .sect-btn .sect-time { color: var(--ink-faint); }
+
+  /* larger, more inviting variant when rendered inside the song-shape section */
+  .sect-btns-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.4rem 0 1rem; }
+  .sect-btns-row .sect-btn {
+    font-size: 0.82rem; letter-spacing: 0.02em;
+    gap: 0.55rem;
+    padding: 0.55rem 0.95rem 0.55rem 0.7rem;
+    margin: 0;
+    border: 1px solid var(--ink-soft);
+    border-left-width: 4px;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 2px 2px 0 var(--rule);
+  }
+  .sect-btns-row .sect-btn:hover { box-shadow: 3px 3px 0 var(--sc); transform: translate(-1px, -1px); }
+  .sect-btns-row .sect-btn:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--sc); }
+  .sect-btns-row .sect-btn .sect-dot { width: 9px; height: 9px; flex-basis: 9px; }
+  .sect-btns-row .sect-btn .sect-name { font-weight: 500; }
+  .sect-btns-row .sect-btn .sect-time { font-size: 0.78rem; }
+
+  /* (i) info popovers on section headers */
+  .block-info { position: relative; display: inline-block; margin-left: 0.4rem; vertical-align: 0.1em; }
+  .block-info > summary {
+    list-style: none; cursor: pointer; user-select: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 50%;
+    color: var(--ink-faint);
+    transition: color 0.12s, background 0.12s, transform 0.05s;
+  }
+  .block-info > summary::-webkit-details-marker { display: none; }
+  .block-info > summary::marker { display: none; content: ""; }
+  .block-info > summary:hover { color: var(--ink); background: rgba(0,0,0,0.05); }
+  .block-info[open] > summary { color: var(--accent); }
+  .block-info-body {
+    position: absolute; top: calc(100% + 4px); left: -4px;
+    z-index: 20; min-width: 260px; max-width: 380px;
+    background: var(--paper); border: 1px solid var(--ink);
+    box-shadow: 4px 4px 0 var(--ink);
+    padding: 0.8rem 1rem; font-size: 0.92rem; line-height: 1.5;
+    font-family: 'Fraunces', Georgia, serif; font-style: italic;
+    color: var(--ink-soft);
+    animation: info-pop 0.15s ease-out;
+  }
+  @keyframes info-pop {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @media (max-width: 640px) {
+    .block-info-body {
+      position: fixed; left: 1rem; right: 1rem; top: auto; bottom: 1rem;
+      max-width: none; min-width: 0;
+    }
+  }
+
+  /* SECTION BLOCKS ------------------------------------------- */
+  section.block { margin: 4.5rem 0 0; padding-top: 1.4rem; border-top: 1px solid var(--rule); }
+  .block-head { display: flex; align-items: baseline; gap: 1.5rem; margin-bottom: 0.4rem; }
+  .block-head .num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem; font-weight: 500;
+    color: var(--accent); letter-spacing: 0.1em;
+    padding-top: 0.5rem;
+  }
+  h2.display {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 380;
+    font-variation-settings: "opsz" 72, "SOFT" 50;
+    font-size: clamp(1.7rem, 3.5vw, 2.4rem);
+    line-height: 1.05; letter-spacing: -0.012em;
+    margin: 0; color: var(--ink);
+    border: none; padding: 0;
+  }
+  h2.display em { font-style: italic; color: var(--ink-soft); font-weight: 340; }
+  .sec-anchor {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--ink-faint); text-decoration: none;
+    font-size: 1rem; opacity: 0;
+    transition: opacity 0.15s, color 0.15s;
+    align-self: center;
+  }
+  .block-head:hover .sec-anchor { opacity: 1; }
+  .sec-anchor:hover { color: var(--accent); }
+  .dek-sub {
+    font-family: 'Fraunces', Georgia, serif;
+    font-style: italic; font-weight: 360;
+    color: var(--ink-soft);
+    font-size: 1rem;
+    margin: 0.3rem 0 1.5rem;
+    max-width: 64ch;
+  }
+
+  /* PLOTS ---------------------------------------------------- */
+  .plot {
+    background: transparent;
+    border: 1px solid var(--rule);
+    padding: 0.75rem 1rem 0.4rem;
+    margin: 1.4rem 0 2rem;
+  }
+  .plot img { display: block; width: 100%; margin: 0; }
+  .charts-sub { margin: 2rem 0 0; scroll-margin-top: 9.5rem; }
+  .charts-sub-h {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 400; font-size: 1.15rem; margin: 0 0 0.4rem;
+    color: var(--ink); display: flex; align-items: baseline; gap: 0.5rem;
+  }
+  .charts-sub-h em { font-style: italic; color: var(--ink-soft); font-weight: 340; font-size: 0.85em; }
+
+  /* STEMS LIST ----------------------------------------------- */
+  .stems-list { border-top: 1px solid var(--rule-soft); }
+  .stem {
+    display: grid;
+    grid-template-columns: 2.4rem 9rem 1fr 4rem auto;
+    align-items: center; gap: 1rem;
+    padding: 0.9rem 0;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+  .stem-dl {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.35rem 0.7rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.12em;
+    color: var(--ink-soft);
+    background: var(--paper-2, transparent);
+    border: 1px solid var(--rule);
+    border-radius: 999px;
+    text-decoration: none;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    flex-shrink: 0;
+  }
+  .stem-dl:hover { color: var(--paper); background: var(--accent); border-color: var(--accent); }
+  .stem-dl svg { flex-shrink: 0; }
+  .stem-meta { min-width: 0; }
+  .stem-label {
+    font-family: 'Fraunces', Georgia, serif;
+    font-style: italic; font-weight: 420;
+    font-size: 1.15rem;
+    color: var(--ink);
+    text-transform: lowercase;
+    line-height: 1.1;
+  }
+  .stem-desc {
+    display: block;
+    font-family: 'JetBrains Mono', monospace;
+    font-style: normal; font-weight: 400;
+    font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.15em;
+    color: var(--ink-faint); margin-top: 0.25rem;
+  }
+  .stem-ws { min-height: 48px; cursor: pointer; }
+  .stem-time {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem; color: var(--ink-soft);
+    text-align: right;
+    letter-spacing: 0.04em;
+  }
+
+  /* WAVESURFER PLAY BUTTON ----------------------------------- */
+  .ws-play {
+    width: 2.2rem; height: 2.2rem;
+    border-radius: 50%;
+    background: var(--ink); color: var(--paper);
+    border: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s, transform 0.1s;
+    padding: 0; flex-shrink: 0;
+  }
+  .ws-play:hover { background: var(--accent); transform: scale(1.06); }
+  .ws-play:active { transform: scale(0.96); }
+  .ws-play svg { fill: var(--paper); pointer-events: none; margin-left: 1px; }
+  .ws-play.playing svg { margin-left: 0; }
+
+  /* MAIN WAVEFORM -------------------------------------------- */
+  .ws-main-wrap {
+    display: flex; gap: 1.2rem; align-items: center;
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    padding: 1.4rem 1.6rem;
+    margin: 1.5rem 0 2rem;
+  }
+  .ws-main-wrap .ws-play { width: 3rem; height: 3rem; }
+  .ws-main-inner { flex: 1; min-width: 0; }
+  #ws-main { min-height: 110px; cursor: pointer; }
+  .ws-meta {
+    margin-top: 0.5rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--ink-soft);
+    letter-spacing: 0.05em;
+    display: flex; gap: 0.6rem;
+  }
+  .ws-divider { color: var(--ink-faint); }
+
+  /* TWO COLUMN CARDS ----------------------------------------- */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+  .card {
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    padding: 1.4rem 1.6rem 1.6rem;
+  }
+  .card h3 {
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 500; font-size: 0.72rem;
+    text-transform: uppercase; letter-spacing: 0.2em;
+    color: var(--accent);
+    margin: 0 0 1rem; padding: 0;
+    border-bottom: 1px solid var(--rule); padding-bottom: 0.6rem;
+  }
+  .card ul { list-style: none; padding: 0; margin: 0; }
+  .card li { padding: 0.32rem 0; border-bottom: 1px dotted var(--rule-soft); }
+  .card li:last-child { border-bottom: none; }
+  .card li a {
+    color: var(--ink);
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    font-family: 'Fraunces', Georgia, serif; font-style: italic; font-weight: 400;
+    font-size: 1rem;
+  }
+  .card li a:hover { border-bottom-color: var(--accent); color: var(--accent); }
+  .card p.dek-sub { margin-top: 0.7rem; font-size: 0.92rem; }
+
+  /* CHORD PROGRESSION ---------------------------------------- */
+  /* piano widget sticks to top *while inside* the voicings section so the
+     current chord is always visible as the prog-box scrolls past below it.
+     sticky disengages naturally once you scroll past sec-voicings. */
+  .piano-wrap {
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    padding: 1.4rem 1.6rem;
+    margin: 1.6rem 0;
+    text-align: center;
+    position: sticky;
+    top: var(--sticky-top, 3rem);
+    z-index: 5;
+  }
+  .piano-label {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--ink-soft);
+    margin-bottom: 1rem;
+    min-height: 1.5rem;
+    font-size: 0.85rem; letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .piano-label .ch-name {
+    font-family: 'Fraunces', Georgia, serif;
+    font-style: italic; font-weight: 420;
+    font-size: 1.5rem; text-transform: none;
+    letter-spacing: 0; color: var(--ink);
+    margin-right: 0.6rem;
+  }
+  #piano { display: block; margin: 0 auto; max-width: 100%; }
+  .key-white { fill: #ffffff; stroke: #56524a; stroke-width: 1.1; transition: fill 0.12s; }
+  .key-black { fill: #16140f; stroke: #000; transition: fill 0.12s; }
+  .key-white.lit { fill: var(--gold-soft); }
+  .key-black.lit { fill: var(--accent); }
+  .key-label { font-family: 'JetBrains Mono', monospace; font-size: 10px; }
+
+  /* prog-box is now an inline lead-sheet (no scroll containment — that fought the sticky piano).
+     each row is a timestamp + chord-chip strip + lyric line (when transcription overlaps). */
+  .prog-box {
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    padding: 1rem 1.2rem;
+    margin: 1.6rem 0;
+    font-family: 'Fraunces', Georgia, serif;
+    color: var(--ink);
+    letter-spacing: -0.005em;
+  }
+  .ls-row {
+    display: grid; grid-template-columns: 3.6rem 1fr;
+    gap: 1.1rem; align-items: baseline;
+    padding: 0.55rem 0.4rem;
+    border-bottom: 1px solid var(--rule-soft);
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  .ls-row:last-child { border-bottom: none; }
+  .ls-row:hover { background: var(--paper-3); }
+  .ls-row.active { background: var(--gold-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .ls-time {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem; color: var(--ink-faint);
+    letter-spacing: 0.04em;
+    padding-top: 0.15rem;
+  }
+  .ls-body { min-width: 0; }
+  .ls-chords {
+    font-size: 1.05rem; line-height: 1.5;
+    color: var(--ink); margin-bottom: 0.1rem;
+  }
+  /* lyric rows: chips are absolutely positioned along the line at their actual start-time fraction */
+  .ls-chords-aligned { position: relative; height: 1.6em; }
+  .chord-pos { position: absolute; top: 0; transform: translateX(-2px); white-space: nowrap; }
+  .ls-lyric {
+    font-size: 1.05rem; line-height: 1.4;
+    font-style: italic; color: var(--ink-soft);
+  }
+  .ls-row.ls-instr .ls-chords { color: var(--ink-soft); }
+  .ls-row.ls-instr { background: transparent; }
+  .prog-box sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.5em; color: var(--ink-faint);
+    font-style: normal; font-weight: 400; vertical-align: super; bottom: 0;
+    margin-left: 1px;
+  }
+  .chord {
+    cursor: pointer;
+    display: inline-block;
+    padding: 0.1em 0.4em;
+    margin: 0 0.05em;
+    border-radius: 3px;
+    font-style: italic; font-weight: 420;
+    transition: background 0.12s, color 0.12s;
+    user-select: none;
+  }
+  .chord:hover { background: var(--paper-3); }
+  .chord.active { background: var(--accent); color: var(--paper); }
+  .chord.active sub { color: var(--gold-soft); }
+
+  /* LYRICS --------------------------------------------------- */
+  /* lyrics-box sticks while inside the lyrics section so the active line
+     stays in view as you scroll past. */
+  .lyrics-box {
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    padding: 0.6rem 0;
+    max-height: 60vh;
+    overflow-y: auto;
+    column-rule: 1px solid var(--rule-soft);
+    position: sticky;
+    top: var(--sticky-top, 3rem);
+    z-index: 5;
+  }
+  .lyric-row {
+    display: grid; grid-template-columns: 4rem 1fr;
+    gap: 1.2rem;
+    padding: 0.5rem 1.6rem;
+    border-bottom: 1px solid var(--rule-soft);
+    align-items: baseline;
+  }
+  .lyric-row:last-child { border-bottom: none; }
+  .lyric-row { cursor: pointer; }
+  .lyric-row:hover { background: var(--paper-3); }
+  .lyric-row.active {
+    background: var(--gold-soft);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .lyric-row.active .lyric-text { color: var(--ink); font-weight: 420; }
+  .lyric-t {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    color: var(--ink-faint);
+    letter-spacing: 0.05em;
+  }
+  .lyric-text {
+    font-family: 'Fraunces', Georgia, serif;
+    font-style: italic; font-weight: 380;
+    font-size: 1.1rem;
+    line-height: 1.45;
+    color: var(--ink);
+  }
+
+  /* SAMPLE BROWSER ------------------------------------------- */
+  .kbd {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78em;
+    padding: 1px 5px;
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    color: var(--ink);
+  }
+  .sb-toolbar {
+    display: flex; align-items: center; gap: 1.2rem;
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    padding: 0.9rem 1.2rem;
+    margin: 1.5rem 0 0.6rem;
+    flex-wrap: wrap;
+  }
+  .sb-filters { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+  .sb-toolbar label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.12em;
+    color: var(--ink-soft);
+    display: flex; align-items: center; gap: 0.35rem;
+  }
+  .sb-toolbar select {
+    font-family: 'Fraunces', Georgia, serif; font-style: italic; font-weight: 420;
+    font-size: 0.9rem; padding: 0.2rem 0.4rem;
+    border: 1px solid var(--rule); background: var(--paper);
+    color: var(--ink); border-radius: 3px;
+    text-transform: lowercase; letter-spacing: 0;
+  }
+  /* segmented toggle groups — used by mode + stem filters */
+  .sb-mode-toggles, .sb-stem-toggles {
+    display: flex; gap: 0; border: 1px solid var(--rule); border-radius: 3px; overflow: hidden;
+  }
+  .sb-mode-btn, .sb-stem-btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.12em;
+    padding: 0.32rem 0.5rem;
+    background: var(--paper); border: none; border-right: 1px solid var(--rule);
+    color: var(--ink-soft); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 0.3rem;
+    transition: background 0.12s, color 0.12s;
+  }
+  .sb-mode-btn:last-child, .sb-stem-btn:last-child { border-right: none; }
+  .sb-mode-btn:hover, .sb-stem-btn:hover { background: var(--paper-3); color: var(--ink); }
+  .sb-mode-btn.active, .sb-stem-btn.active { background: var(--ink); color: var(--paper); }
+  /* colored stem dot uses inline --stem-color from the button */
+  .sb-stem-dot {
+    display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%;
+    background: var(--stem-color, var(--ink-faint));
+    box-shadow: 0 0 0 1px rgba(0,0,0,0.05);
+  }
+  /* heart-shaped saved-only toggle */
+  .sb-saved-btn {
+    border: 1px solid var(--rule); background: var(--paper);
+    color: var(--ink-faint); cursor: pointer; border-radius: 3px;
+    padding: 0.28rem 0.42rem; display: inline-flex; align-items: center;
+    transition: all 0.12s;
+  }
+  .sb-saved-btn:hover { background: var(--paper-3); color: var(--accent); }
+  .sb-saved-btn[data-active="true"] { background: var(--accent); border-color: var(--accent); color: var(--paper); }
+  .sb-toggle {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.14em;
+    padding: 0.4rem 0.7rem;
+    border: 1px solid var(--rule); background: var(--paper);
+    color: var(--ink-soft); cursor: pointer; border-radius: 3px;
+    transition: all 0.15s;
+  }
+  .sb-toggle:hover { background: var(--paper-3); }
+  .sb-toggle[data-active="true"] { background: var(--accent); color: var(--paper); border-color: var(--accent); }
+
+  .sb-counts {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.14em;
+    color: var(--ink-faint); margin: 0.4rem 0 0.8rem;
+  }
+
+  .sb-container { outline: none; min-height: 200px; }
+  .sb-container:focus-visible { outline: 1px dashed var(--accent); outline-offset: 4px; }
+  .sb-container[data-view="grid"] {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--sb-tile, 120px), 1fr));
+    gap: 0.6rem;
+  }
+  .sb-container[data-view="list"] { display: flex; flex-direction: column; gap: 0.3rem; }
+  .sb-container[data-view="gallery"] {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 0.5rem;
+  }
+
+  .sb-tile {
+    content-visibility: auto;
+    contain-intrinsic-size: 0 90px;
+    cursor: pointer;
+    border: 1px solid var(--rule-soft);
+    background: var(--paper-2);
+    padding: 0.5rem 0.6rem;
+    border-radius: 4px;
+    position: relative;
+    transition: border-color 0.1s, background 0.1s;
+    display: flex; flex-direction: column; gap: 0.35rem;
+    user-select: none;
+  }
+  .sb-tile:hover { border-color: var(--ink-soft); background: var(--paper); }
+  .sb-tile.selected { border-color: var(--accent); border-width: 2px; padding: calc(0.5rem - 1px) calc(0.6rem - 1px); }
+  .sb-tile.saved::after { content: "★"; position: absolute; top: 0.3rem; right: 0.45rem; color: var(--gold); font-size: 0.9rem; }
+  .sb-tile-bar {
+    height: calc(var(--sb-tile, 120px) * 0.18);
+    min-height: 18px;
+    background: linear-gradient(90deg, var(--stem-color, var(--ink-soft)) 0%, var(--stem-color, var(--ink-soft)) var(--bar-width, 100%), transparent var(--bar-width, 100%));
+    border-radius: 2px;
+    opacity: 0.7;
+  }
+  .sb-tile-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 0.4rem; }
+  .sb-tile-mode {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--stem-color, var(--ink-soft));
+    font-weight: 500;
+  }
+  .sb-tile-time {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.62rem;
+    color: var(--ink-faint);
+  }
+  .sb-tile-stem {
+    font-family: 'Fraunces', Georgia, serif;
+    font-style: italic; font-size: 0.95rem;
+    color: var(--ink);
+    line-height: 1.1;
+  }
+  .sb-tile-sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--ink-faint);
+    text-transform: uppercase; letter-spacing: 0.08em;
+  }
+
+  /* list view tile */
+  .sb-container[data-view="list"] .sb-tile {
+    display: grid;
+    grid-template-columns: 6rem 7rem 1fr 4rem 4rem 2rem;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 0.45rem 0.8rem;
+    contain-intrinsic-size: 0 36px;
+  }
+  .sb-container[data-view="list"] .sb-tile-bar { height: 16px; min-height: 16px; margin: 0; }
+  .sb-container[data-view="list"] .sb-tile-mode { font-size: 0.68rem; }
+  .sb-container[data-view="list"] .sb-tile-time { text-align: right; font-size: 0.72rem; }
+  .sb-container[data-view="list"] .sb-tile-stem { font-size: 1rem; }
+  .sb-container[data-view="list"] .sb-tile-sub { font-size: 0.65rem; }
+  .sb-container[data-view="list"] .sb-tile.saved::after { position: static; }
+
+  /* gallery view: same as grid but bigger */
+  .sb-container[data-view="gallery"] { --sb-tile: 200px; }
+  .sb-container[data-view="gallery"] .sb-tile-bar { height: 38px; }
+
+  /* now playing panel */
+  .sb-nowplaying {
+    position: sticky;
+    bottom: 1rem;
+    margin: 1.5rem 0 0;
+    background: var(--ink);
+    color: var(--paper);
+    border-radius: 6px;
+    padding: 1rem 1.2rem;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 1rem;
+    align-items: center;
+    z-index: 5;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+  }
+  .sb-np-meta { min-width: 0; }
+  .sb-np-title {
+    font-family: 'Fraunces', Georgia, serif;
+    font-style: italic; font-weight: 420;
+    font-size: 1.15rem;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .sb-np-sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.14em;
+    color: var(--paper-3); opacity: 0.7;
+    margin-top: 0.2rem;
+  }
+  .sb-np-controls { display: flex; gap: 0.6rem; align-items: center; grid-column: 2; }
+  .sb-np-controls .ws-play { background: var(--paper); color: var(--ink); }
+  .sb-np-controls .ws-play svg { fill: var(--ink); }
+  .sb-np-controls .ws-play:hover { background: var(--gold-soft); }
+  .sb-save-btn {
+    background: transparent; border: 1px solid var(--paper); color: var(--paper);
+    width: 2rem; height: 2rem; border-radius: 50%; cursor: pointer; font-size: 1rem;
+    transition: all 0.12s;
+  }
+  .sb-save-btn:hover { background: var(--paper); color: var(--ink); }
+  .sb-save-btn.saved { background: var(--gold); border-color: var(--gold); color: var(--ink); }
+  .sb-dl {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--paper); text-decoration: none;
+    border: 1px solid var(--paper); padding: 0.35rem 0.7rem;
+    border-radius: 3px;
+    transition: all 0.12s;
+  }
+  .sb-dl:hover { background: var(--paper); color: var(--ink); }
+  .sb-np-ws {
+    grid-column: 1 / -1; min-height: 50px;
+  }
+  #ws-np { min-height: 50px; }
+
+  .sb-empty {
+    text-align: center; padding: 3rem 1rem;
+    font-family: 'Fraunces', Georgia, serif; font-style: italic;
+    color: var(--ink-soft);
+    font-size: 1.1rem;
+  }
+
+  /* sample browser: compact (in-report preview) vs fullscreen (dedicated mode) */
+  .sb-header-actions { margin-left: auto; display: inline-flex; gap: 0.5rem; align-items: center; }
+  .sb-fullscreen-open, .sb-fullscreen-close, .sb-viewmore {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.74rem; letter-spacing: 0.06em;
+    padding: 0.4rem 0.8rem;
+    background: transparent; color: var(--ink);
+    border: 1px solid var(--ink); cursor: pointer;
+    transition: background 0.12s, color 0.12s, transform 0.05s;
+  }
+  .sb-fullscreen-open:hover, .sb-viewmore:hover { background: var(--ink); color: var(--paper); }
+  .sb-fullscreen-close { width: 36px; height: 32px; padding: 0; font-size: 1.2rem; line-height: 1; border-radius: 0; }
+  .sb-fullscreen-close:hover { background: var(--accent); color: var(--paper); border-color: var(--accent); }
+  .sb-compact-cta {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 1rem; padding: 1rem 0 0;
+    border-top: 1px dashed var(--rule); margin-top: 1rem;
+  }
+  .sb-compact-hint {
+    font-family: 'Fraunces', Georgia, serif; font-style: italic; font-size: 0.92rem;
+    color: var(--ink-soft);
+  }
+  .sb-viewmore { padding: 0.55rem 1.1rem; font-size: 0.78rem; }
+
+  /* compact mode (default in-page): keep toolbar + now-playing so tiles are tappable
+     and colored just like the full browser; hide only the shortcuts guide + close btn,
+     which belong to the fullscreen overlay */
+  /* new /rate iframe embed — sits above the legacy browser inside the samples section */
+  .rate-embed {
+    margin: 0 0 1.25rem 0;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--paper);
+  }
+  .rate-embed-bar {
+    display: flex; align-items: center; gap: 0.6rem;
+    padding: 0.45rem 0.75rem;
+    background: var(--paper-2);
+    border-bottom: 1px solid var(--rule);
+    font-size: 0.78rem; color: var(--ink-soft);
+  }
+  .rate-embed-bar strong { color: var(--accent); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.72rem; }
+  .rate-embed-hint { color: var(--ink-faint); font-size: 0.72rem; }
+  .rate-embed-open {
+    color: var(--accent); text-decoration: none;
+    border: 1px solid var(--accent); border-radius: 3px;
+    padding: 3px 9px; font-size: 0.72rem;
+  }
+  .rate-embed-open:hover { background: var(--accent); color: var(--paper); }
+  .rate-embed-frame {
+    width: 100%; height: 640px;
+    border: none; display: block;
+    background: var(--paper);
+  }
+  /* legacy browser collapsed by default — click summary to open */
+  .sb-legacy { margin-top: 0.75rem; }
+  .sb-legacy-summary {
+    cursor: pointer; padding: 0.5rem 0.75rem;
+    background: var(--paper-2); border: 1px solid var(--rule); border-radius: 6px;
+    font-size: 0.85rem; color: var(--ink-soft);
+    list-style: none;
+  }
+  .sb-legacy-summary::-webkit-details-marker { display: none; }
+  .sb-legacy-summary::before {
+    content: "▸ "; color: var(--ink-faint); font-size: 0.75rem;
+    display: inline-block; transition: transform 0.15s; transform-origin: 0.3em 0.5em;
+  }
+  .sb-legacy[open] > .sb-legacy-summary::before { transform: rotate(90deg); }
+  .sb-legacy-summary:hover { border-color: var(--accent); color: var(--accent); }
+  .sb-legacy[open] > .sb-legacy-summary { margin-bottom: 0.75rem; }
+
+  .samples-section.compact .sb-shortcuts,
+  .samples-section.compact .sb-fullscreen-close { display: none; }
+  .samples-section.compact .sb-container { max-height: none; }
+
+  /* fullscreen mode: takes over the viewport */
+  .samples-section:not(.compact) .sb-compact-cta,
+  .samples-section:not(.compact) .sb-fullscreen-open { display: none; }
+  .samples-section.fullscreen {
+    position: fixed; inset: 0; z-index: 200;
+    background: var(--paper);
+    margin: 0; padding: 1.5rem 2rem 2rem;
+    border-top: none;
+    overflow: auto;
+    display: grid; grid-template-columns: 1fr 220px; grid-template-rows: auto auto 1fr auto;
+    grid-template-areas: "head head" "tools shortcuts" "container shortcuts" "nowplaying nowplaying";
+    gap: 1rem 1.5rem;
+  }
+  .samples-section.fullscreen > .block-head { grid-area: head; margin: 0; }
+  .samples-section.fullscreen .sb-toolbar { grid-area: tools; margin: 0; }
+  .samples-section.fullscreen .sb-counts { grid-column: 1 / 2; margin: 0; }
+  .samples-section.fullscreen .sb-container { grid-area: container; min-height: 0; overflow: auto; }
+  .samples-section.fullscreen .sb-shortcuts { grid-area: shortcuts; }
+  .samples-section.fullscreen .sb-nowplaying { grid-area: nowplaying; }
+  body.samples-fullscreen { overflow: hidden; }
+  @media (max-width: 880px) {
+    .samples-section.fullscreen {
+      grid-template-columns: 1fr; grid-template-areas: "head" "tools" "container" "nowplaying" "shortcuts";
+    }
+  }
+
+  /* keyboard shortcuts panel */
+  .sb-shortcuts {
+    background: var(--paper);
+    border: 1px solid var(--ink);
+    box-shadow: 4px 4px 0 var(--ink);
+    padding: 0.9rem 1rem; font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem; color: var(--ink-soft);
+    align-self: start;
+  }
+  .sb-shortcuts .sb-sc-title {
+    font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.2em;
+    color: var(--ink); margin-bottom: 0.55rem;
+    padding-bottom: 0.4rem; border-bottom: 1px solid var(--rule);
+  }
+  .sb-shortcuts dl { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 0.7rem; margin: 0; }
+  .sb-shortcuts dt { display: flex; gap: 0.25rem; align-items: center; }
+  .sb-shortcuts dd { margin: 0; align-self: center; }
+  .sb-shortcuts kbd {
+    display: inline-block;
+    font-family: inherit; font-size: 0.7rem;
+    padding: 0.08rem 0.38rem;
+    background: var(--paper); color: var(--ink);
+    border: 1px solid var(--ink-soft);
+    box-shadow: 1px 1px 0 var(--ink-soft);
+    border-radius: 2px;
+    line-height: 1;
+  }
+
+  /* COLOPHON ------------------------------------------------- */
+  .colophon {
+    margin: 6rem 0 0;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--ink);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.18em;
+    color: var(--ink-soft);
+    display: flex; justify-content: space-between; flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  /* LOAD ANIMATION ------------------------------------------- */
+  @media (prefers-reduced-motion: no-preference) {
+    .wrap > * { opacity: 0; transform: translateY(8px); animation: fade 0.7s cubic-bezier(.2,.7,.3,1) forwards; }
+    .wrap > *:nth-child(1) { animation-delay: 0.05s; }
+    .wrap > *:nth-child(2) { animation-delay: 0.15s; }
+    .wrap > *:nth-child(3) { animation-delay: 0.25s; }
+    .wrap > *:nth-child(4) { animation-delay: 0.35s; }
+    .wrap > *:nth-child(n+5) { animation-delay: 0.45s; }
+    @keyframes fade { to { opacity: 1; transform: none; } }
+  }
+
+  /* RESPONSIVE ----------------------------------------------- */
+  @media (max-width: 760px) {
+    .wrap { padding: 2.5rem 1.2rem 5rem; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .stat { border-bottom: 1px solid var(--rule); }
+    .stat:nth-child(odd) { border-right: 1px solid var(--rule); }
+    .stat:nth-child(even) { border-right: none; }
+    .two-col, .stems-grid { grid-template-columns: 1fr; }
+    .stem { grid-template-columns: 1fr; gap: 0.4rem; }
+    .block-head { flex-wrap: wrap; gap: 0.5rem 1rem; }
+    .topbar { padding: 0.35rem 1rem 0.4rem; }
+    .topbar-brand { font-size: 0.95rem; padding-right: 0.4rem; margin-right: 0.4rem; }
+    .topbar-row {
+      grid-template-columns: 2.2rem 1fr 4rem;
+      gap: 0.55rem;
+    }
+    .topbar-wrap.with-mini .topbar-row { max-height: 3rem; }
+    .topbar-ws { display: none; }
+    .tab { padding: 0.35rem 0.6rem 0.3rem; font-size: 0.62rem; letter-spacing: 0.1em; }
+    .topbar-title { font-size: 0.88rem; }
+    .topbar-title .topbar-sub { font-size: 0.55rem; }
+    section.block { scroll-margin-top: 7rem; margin-top: 3rem; }
+    .sec-anchor { opacity: 0.5; }  /* visible on mobile (no hover) */
+    h1.title { font-size: clamp(2rem, 9vw, 3.2rem); }
+    .quick-stats { gap: 0.4rem; }
+    .plot { padding: 0.4rem 0.5rem 0.2rem; }
+  }
+</style>
+</head><body>
+<div class="topbar-wrap">
+  <div class="topbar">
+    <nav class="topbar-tabs">
+      <a class="topbar-brand" href="../../" title="back to all songs"><span class="topbar-brand-dot"></span>Cipher</a>
+      <a class="tab" href="#sec-song" data-target="sec-song"><span class="tab-num">01</span>song</a>
+      <a class="tab" href="#sec-stems" data-target="sec-stems"><span class="tab-num">02</span>stems</a>
+      <a class="tab" href="#samples-section" data-target="samples-section"><span class="tab-num">03</span>samples</a>
+      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">04</span>chords &amp; lyrics</a>
+      <a class="tab" href="#sec-charts" data-target="sec-charts"><span class="tab-num">05</span>charts</a>
+      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">06</span>data</a>
+    </nav>
+    <div class="topbar-row">
+      <button class="topbar-play" id="topbar-play" aria-label="play"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
+      <div class="topbar-title">@@title_plain@@<span class="topbar-sub">@@sharp_key@@ · @@bpm@@ bpm · @@fmt_mss_duration@@</span></div>
+      <div class="topbar-ws"><div id="ws-mini"></div></div>
+      <div class="topbar-time"><span id="time-mini">0:00</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+
+<header class="mast">
+  <form class="mast-reanalyze" method="POST" action="/analyze" onsubmit="return confirm('Re-analyze this song? Re-runs demucs + librosa on the existing audio (a few minutes).');">
+    <input type="hidden" name="src" value="@@reanalyze_src_attr@@">
+    <button type="submit" title="re-analyze (re-runs demucs + chops)">↻</button>
+  </form>
+  <div class="mast-grid">
+    @@cover_img@@
+    <div class="mast-text">
+      <div class="mast-meta">
+        <span><strong>Cipher</strong> · Music Analysis Report</span>
+        <span>@@fmt_mss_duration@@ · @@bpm@@ bpm · @@sharp_key@@</span>
+      </div>
+      <h1 class="title"><a href="#sec-song" class="title-link">@@title_html@@</a></h1>
+    </div>
+  </div>
+</header>
+
+<div class="stats">
+  <div class="stat"><div class="label">key</div><div class="val">@@sharp_key@@</div><div class="sub">confidence @@conf@@</div></div>
+  <div class="stat"><div class="label">tempo</div><div class="val">@@bpm@@<span style="font-size:0.6em; color:var(--ink-faint); margin-left:0.2em;">bpm</span></div><div class="sub">@@summary_n_beats@@ beats@@half_tempo_note@@</div></div>
+  <div class="stat"><div class="label">duration</div><div class="val">@@fmt_mss_duration@@</div><div class="sub">@@duration@@s</div></div>
+  <div class="stat"><div class="label">chord segs</div><div class="val">@@len_merged@@</div><div class="sub">from @@len_chords@@</div></div>
+</div>
+
+<p class="meta-line"><span class="meta-label">Alt keys</span> @@sharp_alts@@</p>
+
+<div class="quick-stats" role="navigation" aria-label="jump to data">
+  <a class="qs-chip" href="#sec-stems"><span class="qs-n">@@n_stems_count@@</span><span class="qs-l">stems</span></a>
+  <button class="qs-chip" data-target="samples-section"><span class="qs-n">@@n_samples_count@@</span><span class="qs-l">samples</span></button>
+  <button class="qs-chip" data-target="samples-section" data-sb-mode="highlight"><span class="qs-n">@@n_highlights_count@@</span><span class="qs-l">highlights</span></button>
+  <button class="qs-chip" data-target="samples-section" data-sb-mode="loop"><span class="qs-n">@@n_loops_count@@</span><span class="qs-l">loops</span></button>
+  <button class="qs-chip" data-target="samples-section" data-sb-mode="oneshot"><span class="qs-n">@@n_oneshots_count@@</span><span class="qs-l">oneshots</span></button>
+  <button class="qs-chip" data-target="samples-section" data-sb-saved-only="true" data-sb-fullscreen="true"><span class="qs-n" id="qs-saved-count">0</span><span class="qs-l">★ saved</span></button>
+  <a class="qs-chip" href="#sec-song"><span class="qs-n">@@len_sections@@</span><span class="qs-l">sections</span></a>
+  <a class="qs-chip" href="#sec-chords"><span class="qs-n">@@len_merged@@</span><span class="qs-l">chords</span></a>
+</div>
+
+<section class="block" id="sec-song">
+  <header class="block-head">
+    <span class="num">01</span>
+    <h2 class="display">Song</h2>
+    <a class="sec-anchor" href="#sec-song" aria-label="link to this section">#</a>
+    @@info_info_shape@@
+  </header>
+  <div class="sect-btns-row" aria-label="song sections">@@sections_html@@</div>
+  <div class="ws-main-wrap">
+    <button class="ws-play ws-play-main" data-target="main" aria-label="play"><svg viewBox="0 0 16 16" width="16" height="16"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
+    <div class="ws-main-inner">
+      <div id="ws-main"></div>
+      <div class="ws-meta"><span id="time-main">0:00</span><span class="ws-divider">/</span><span id="dur-main">—</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="sec-stems">
+  <header class="block-head">
+    <span class="num">02</span>
+    <h2 class="display">Stems</h2>
+    <a class="sec-anchor" href="#sec-stems" aria-label="link to this section">#</a>
+    @@info_info_stems@@
+  </header>
+  <div class="stems-list">
+@@stem_blocks@@
+  </div>
+</section>
+
+<section class="block samples-section compact" id="samples-section">
+  <header class="block-head">
+    <span class="num">03</span>
+    <h2 class="display">Samples</h2>
+    <a class="sec-anchor" href="#samples-section" aria-label="link to this section">#</a>
+    @@info_info_samples@@
+    <div class="sb-header-actions">
+      <button class="sb-fullscreen-open" title="open full browser (F)">view full browser <span aria-hidden="true">↗</span></button>
+      <button class="sb-fullscreen-close" title="exit (Esc)" aria-label="close fullscreen browser">×</button>
+    </div>
+  </header>
+
+  <!-- new /rate UI, embedded scoped to this song. existing browser stays below for A/B. -->
+  <div class="rate-embed">
+    <div class="rate-embed-bar">
+      <strong>new sampler UI</strong>
+      <span class="rate-embed-hint">feed / lanes / table / pads — all scoped to this song</span>
+      <span style="flex:1"></span>
+      <a class="rate-embed-open" href="/rate?song=@@out_name@@&amp;mode=feed" target="_blank" title="open /rate in a new tab for this song">open full ↗</a>
+    </div>
+    <iframe class="rate-embed-frame" src="/rate?song=@@out_name@@&amp;mode=feed&amp;embedded=1" loading="lazy" title="rate samples for this song" referrerpolicy="same-origin"></iframe>
+  </div>
+
+  <details class="sb-legacy">
+    <summary class="sb-legacy-summary">classic sample browser <span class="muted">(legacy — kept for A/B comparison)</span></summary>
+
+  <div class="sb-toolbar">
+    <div class="sb-filters">
+      <div class="sb-mode-toggles" id="sb-mode-toggles" role="group" aria-label="Mode">
+        <button type="button" class="sb-mode-btn" data-mode="all">all</button>
+        <button type="button" class="sb-mode-btn" data-mode="highlight">highlights</button>
+        <button type="button" class="sb-mode-btn" data-mode="oneshot">oneshots</button>
+        <button type="button" class="sb-mode-btn" data-mode="loop">loops</button>
+        <button type="button" class="sb-mode-btn" data-mode="grid">grid</button>
+      </div>
+      <div class="sb-stem-toggles" id="sb-stem-toggles" role="group" aria-label="Stem">
+        <button type="button" class="sb-stem-btn" data-stem="all" title="all stems">all</button>
+        <button type="button" class="sb-stem-btn" data-stem="drums" style="--stem-color: @@stem_colors_drums_wav@@"><span class="sb-stem-dot"></span>drums</button>
+        <button type="button" class="sb-stem-btn" data-stem="vocals" style="--stem-color: @@stem_colors_vocals_wav@@"><span class="sb-stem-dot"></span>vocals</button>
+        <button type="button" class="sb-stem-btn" data-stem="bass" style="--stem-color: @@stem_colors_bass_wav@@"><span class="sb-stem-dot"></span>bass</button>
+        <button type="button" class="sb-stem-btn" data-stem="guitar" style="--stem-color: @@stem_colors_guitar_wav@@"><span class="sb-stem-dot"></span>guitar</button>
+        <button type="button" class="sb-stem-btn" data-stem="piano" style="--stem-color: @@stem_colors_piano_wav@@"><span class="sb-stem-dot"></span>piano</button>
+        <button type="button" class="sb-stem-btn" data-stem="other" style="--stem-color: @@stem_colors_other_wav@@"><span class="sb-stem-dot"></span>other</button>
+      </div>
+      <select id="sb-sort" title="sort">
+        <option value="score">sort: score</option>
+        <option value="time">sort: time</option>
+        <option value="dur-asc">sort: duration ↑</option>
+        <option value="dur-desc">sort: duration ↓</option>
+        <option value="stem">sort: stem</option>
+        <option value="random">sort: random</option>
+      </select>
+      <button id="sb-saved-only" class="sb-saved-btn" data-active="false" title="show saved only (B)" aria-label="show saved only">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 21s-7-4.5-9.5-9C1 8 3 4 7 4c2 0 3.5 1 5 3 1.5-2 3-3 5-3 4 0 6 4 4.5 8C19 16.5 12 21 12 21z" fill="currentColor"/></svg>
+      </button>
+      <button id="sb-dl-saved" class="sb-saved-btn" title="download all saved (D) · shift-click to copy file list" aria-label="download all saved">⤓</button>
+    </div>
+  </div>
+
+  <div class="sb-counts" id="sb-counts"></div>
+  <div class="sb-container" id="sb-container" data-view="grid" tabindex="0"></div>
+
+  <div class="sb-compact-cta">
+    <span class="sb-compact-hint">showing a curated preview — open the full browser to crate-dig</span>
+    <button class="sb-viewmore" title="open full browser (F)">View full browser <span aria-hidden="true">→</span></button>
+  </div>
+
+  <div class="sb-nowplaying" id="sb-nowplaying">
+    <div class="sb-np-meta">
+      <div class="sb-np-title" id="sb-np-title">select a sample</div>
+      <div class="sb-np-sub" id="sb-np-sub">click a tile or use arrow keys</div>
+    </div>
+    <div class="sb-np-controls">
+      <button id="sb-np-play" class="ws-play" aria-label="play"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
+      <button id="sb-np-save" class="sb-save-btn" title="save (S)">☆</button>
+      <a id="sb-np-dl" class="sb-dl" href="#" download>⤓ wav</a>
+    </div>
+    <div class="sb-np-ws"><div id="ws-np"></div></div>
+  </div>
+
+  <aside class="sb-shortcuts" aria-label="keyboard shortcuts">
+    <div class="sb-sc-title">keys</div>
+    <dl>
+      <dt><kbd>F</kbd></dt><dd>exit fullscreen</dd>
+      <dt><kbd>S</kbd></dt><dd>save sample</dd>
+      <dt><kbd>B</kbd></dt><dd>filter saved</dd>
+      <dt><kbd>D</kbd></dt><dd>download saved</dd>
+      <dt><kbd>Space</kbd></dt><dd>play / pause</dd>
+      <dt><kbd>← →</kbd></dt><dd>prev / next</dd>
+      <dt><kbd>↑ ↓</kbd></dt><dd>row up / down</dd>
+      <dt><kbd>M</kbd></dt><dd>cycle mode</dd>
+      <dt><kbd>T</kbd></dt><dd>cycle stem</dd>
+      <dt><kbd>Esc</kbd></dt><dd>exit</dd>
+    </dl>
+  </aside>
+
+  </details><!-- /.sb-legacy -->
+</section>
+
+<section class="block" id="sec-chords">
+  <header class="block-head">
+    <span class="num">04</span>
+    <h2 class="display">Chords <em>&amp;</em> Lyrics</h2>
+    <a class="sec-anchor" href="#sec-chords" aria-label="link to this section">#</a>
+    @@info_info_voicings@@
+  </header>
+  <div class="piano-wrap">
+    <div class="piano-label" id="piano-label"><span class="ch-name">—</span><span id="piano-notes">tap a chord to highlight notes</span></div>
+    <svg id="piano" width="700" height="120" viewBox="0 0 700 120"></svg>
+  </div>
+  <div class="prog-box" id="prog-box">@@prog_html@@</div>
+</section>
+
+@@lyrics_section@@
+
+
+<section class="block" id="sec-charts">
+  <header class="block-head">
+    <span class="num">05</span>
+    <h2 class="display">Charts</h2>
+    <a class="sec-anchor" href="#sec-charts" aria-label="link to this section">#</a>
+  </header>
+  <div class="charts-sub" id="sec-chordmap">
+    <h3 class="charts-sub-h">Chord map <em>— labels over time</em> @@info_info_chords@@</h3>
+    <div class="plot"><img src="plots/chords.png"></div>
+  </div>
+  <div class="charts-sub" id="sec-chromagram">
+    <h3 class="charts-sub-h">Chromagram <em>— pitch class energy</em> @@info_info_chroma@@</h3>
+    <div class="plot"><img src="plots/chromagram.png"></div>
+  </div>
+  <div class="charts-sub" id="sec-loudness">
+    <h3 class="charts-sub-h">Loudness &amp; Brightness @@info_info_energy@@</h3>
+    <div class="plot"><img src="plots/energy.png"></div>
+  </div>
+  <div class="charts-sub" id="sec-tempogram">
+    <h3 class="charts-sub-h">Tempogram <em>— rhythmic structure</em> @@info_info_tempo@@</h3>
+    <div class="plot"><img src="plots/tempogram.png"></div>
+  </div>
+</section>
+
+<section class="block" id="sec-data">
+  <header class="block-head">
+    <span class="num">06</span>
+    <h2 class="display">Data <em>&amp;</em> MIDI</h2>
+    <a class="sec-anchor" href="#sec-data" aria-label="link to this section">#</a>
+    @@info_info_midi@@
+  </header>
+  <div class="two-col">
+    <div class="card">
+      <h3>Source &amp; stems</h3>
+      <ul>
+        <li><a href="../../@@src_name@@">@@src_name@@</a> — original</li>
+@@stem_link_lis@@      </ul>
+    </div>
+    <div class="card">
+      <h3>Analysis files</h3>
+      <ul>
+        <li><a href="analysis.json">analysis.json</a> — summary</li>
+        <li><a href="chords.json">chords.json</a> — chord segments</li>
+        <li><a href="beats.txt">beats.txt</a> — beat times</li>
+@@lyric_link_li@@      </ul>
+    </div>
+  </div>
+  <div class="two-col" style="margin-top:1.4rem;">
+    <div class="card" style="grid-column: 1 / -1;">
+      <h3>MIDI transcriptions</h3>
+      <ul>@@midi_links@@</ul>
+    </div>
+  </div>
+</section>
+
+<footer class="colophon">
+  <span>Stems · Demucs htdemucs_6s</span>
+  <span>Analysis · librosa</span>
+  <span>MIDI · Basic Pitch</span>
+  <span>Lyrics · WhisperKit</span>
+</footer>
+
+</div>
+
+<script id="ws-data" type="application/json">@@ws_data_json@@</script>
+<script type="module">
+import WaveSurfer from 'https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.esm.js';
+import RegionsPlugin from 'https://unpkg.com/wavesurfer.js@7/dist/plugins/regions.esm.js';
+
+const data = JSON.parse(document.getElementById('ws-data').textContent);
+const fmt = t => Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0');
+
+// Lazy-load pattern: peaks + duration render the waveform instantly;
+// audio is wrapped in <audio preload="none"> so it only fetches when play is hit.
+function makePlayer(opts) {
+  // pre-build our own <audio> so we control prefetch behavior.
+  // 'metadata' (not 'none') so duration is known before the first click —
+  // otherwise setting currentTime on an unloaded audio element silently snaps to 0
+  // and clicking the waveform to seek lands on the wrong spot.
+  const audio = new Audio();
+  audio.preload = 'metadata';
+  audio.src = opts.url;
+  const cfg = Object.assign({}, opts.cfg, { media: audio });
+  const ws = WaveSurfer.create(cfg);
+  const btn = document.querySelector('button[data-target="' + opts.target + '"]');
+  const timeEl = document.getElementById('time-' + opts.target);
+  const durEl = document.getElementById('dur-' + opts.target);
+  function setPlaying(p) {
+    if (!btn) return;
+    btn.classList.toggle('playing', p);
+    btn.querySelector('.play-icon').style.display = p ? 'none' : '';
+    btn.querySelector('.pause-icon').style.display = p ? '' : 'none';
+  }
+  if (durEl) durEl.textContent = fmt(opts.cfg.duration);
+  ws.on('play', () => setPlaying(true));
+  ws.on('pause', () => setPlaying(false));
+  ws.on('finish', () => setPlaying(false));
+  ws.on('timeupdate', t => { if (timeEl) timeEl.textContent = fmt(t); });
+  if (btn) btn.addEventListener('click', () => {
+    if (ws.isPlaying()) ws.pause();
+    else { opts.onPlay && opts.onPlay(); ws.play(); }
+  });
+  // clicking the waveform to seek should also start playback if paused.
+  // 'click' (not 'interaction') so region drags on the main waveform don't auto-play.
+  ws.on('click', () => {
+    if (!ws.isPlaying()) { opts.onPlay && opts.onPlay(); ws.play(); }
+  });
+  return ws;
+}
+
+// MAIN WAVEFORM
+const mainRegions = RegionsPlugin.create();
+const mainWs = makePlayer({
+  target: 'main',
+  url: data.main.url,
+  cfg: {
+    container: '#ws-main',
+    peaks: [data.main.peaks],
+    duration: data.main.duration,
+    waveColor: '#a09c92',
+    progressColor: '#16140f',
+    cursorColor: '#7a1b14',
+    cursorWidth: 2,
+    height: 110,
+    barWidth: 2,
+    barGap: 1,
+    barRadius: 1,
+    normalize: true,
+    plugins: [mainRegions],
+  },
+  onPlay: () => stemPlayers.forEach(p => p.pause()),
+});
+// section palette (provided by python). minimalist: very low-alpha fill + a stronger top-border-only marker.
+const SECT_PALETTE = data.section_palette || ['#e35d6a','#f59e0b','#facc15','#10b981','#06b6d4','#5b8def','#8b5cf6','#ec4899'];
+function hexToRgba(hex, a) {
+  const h = hex.replace('#','');
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c+c).join('') : h, 16);
+  return `rgba(${(n>>16)&255}, ${(n>>8)&255}, ${n&255}, ${a})`;
+}
+
+const sectionRegions = data.sections.map((s, i) => {
+  const c = SECT_PALETTE[i % SECT_PALETTE.length];
+  return mainRegions.addRegion({
+    start: s.start, end: s.end,
+    color: hexToRgba(c, 0.06),
+    content: s.label,
+    drag: false, resize: false,
+    id: 'sect-' + i,
+  });
+});
+
+// thin colored top-border + label styling on each region
+function styleRegionEls() {
+  document.querySelectorAll('#ws-main [part="region"]').forEach((el, i) => {
+    const c = SECT_PALETTE[i % SECT_PALETTE.length];
+    el.style.borderTop = `2px solid ${c}`;
+    el.style.borderRadius = '0';
+    el.style.cursor = 'default';
+    const content = el.querySelector('[part="region-content"]');
+    if (content) {
+      content.style.cssText += `;font-family:'JetBrains Mono',monospace;font-size:0.62rem;letter-spacing:0.08em;text-transform:uppercase;color:${c};padding:2px 6px;background:rgba(251,250,247,0.85);border-left:2px solid ${c};margin:0;pointer-events:none;`;
+    }
+  });
+}
+queueMicrotask(styleRegionEls);
+
+// darken a #rrggbb hex toward black for progressColor (played-side tint)
+function darkenHex(hex, factor) {
+  const h = hex.replace('#','');
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c+c).join('') : h, 16);
+  const r = Math.round(((n>>16)&255) * factor);
+  const g = Math.round(((n>>8)&255) * factor);
+  const b = Math.round((n&255) * factor);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+// build a horizontal CanvasGradient where each section gets its own band.
+// uses the actual rendered-canvas pixel width so stops align with wavesurfer's bars.
+function buildSectionGradient(canvas, makeColor) {
+  if (!canvas || !canvas.width || !data.sections || data.sections.length === 0) return null;
+  const ctx = canvas.getContext('2d');
+  const dur = data.main.duration || 1;
+  const w = canvas.width;
+  const g = ctx.createLinearGradient(0, 0, w, 0);
+  data.sections.forEach((s, i) => {
+    const c = makeColor(SECT_PALETTE[i % SECT_PALETTE.length], i);
+    const a = Math.max(0, Math.min(1, s.start / dur));
+    const b = Math.max(0, Math.min(1, s.end / dur));
+    g.addColorStop(a, c);
+    g.addColorStop(Math.max(a, b - 0.0001), c);
+  });
+  return g;
+}
+// remember the canvas-width we last built each gradient against so we skip
+// reapplying when nothing has changed — otherwise setOptions → redraw → setOptions loops
+let mainGradientW = 0;
+let miniGradientW = 0;
+// wavesurfer 7 renders into a shadow root inside its container, so a regular
+// querySelector('#ws-main canvas') returns nothing. dig through the shadow tree.
+function widestCanvas(containerSel) {
+  const root = document.querySelector(containerSel);
+  if (!root) return null;
+  const canvases = [];
+  function collect(node) {
+    if (!node) return;
+    if (node.querySelectorAll) node.querySelectorAll('canvas').forEach(c => canvases.push(c));
+    const walker = node.querySelectorAll ? node.querySelectorAll('*') : [];
+    walker.forEach(el => { if (el.shadowRoot) collect(el.shadowRoot); });
+  }
+  collect(root);
+  let best = null;
+  canvases.forEach(c => { if (!best || c.width > best.width) best = c; });
+  return best;
+}
+function applySectionGradient() {
+  const mainCanvas = widestCanvas('#ws-main');
+  if (mainCanvas && mainCanvas.width && mainCanvas.width !== mainGradientW) {
+    const gMain = buildSectionGradient(mainCanvas, hex => hexToRgba(hex, 0.85));
+    const gMainProg = buildSectionGradient(mainCanvas, hex => darkenHex(hex, 0.45));
+    if (gMain) {
+      mainGradientW = mainCanvas.width;
+      const opts = { waveColor: gMain };
+      if (gMainProg) opts.progressColor = gMainProg;
+      mainWs.setOptions(opts);
+    }
+  }
+  const miniCanvas = widestCanvas('#ws-mini');
+  if (miniCanvas && miniCanvas.width && miniCanvas.width !== miniGradientW && typeof miniWs !== 'undefined') {
+    const gMini = buildSectionGradient(miniCanvas, hex => hexToRgba(hex, 0.6));
+    const gMiniProg = buildSectionGradient(miniCanvas, hex => darkenHex(hex, 0.55));
+    if (gMini) {
+      miniGradientW = miniCanvas.width;
+      const o = { waveColor: gMini };
+      if (gMiniProg) o.progressColor = gMiniProg;
+      miniWs.setOptions(o);
+    }
+  }
+}
+mainWs.on('ready', () => applySectionGradient());
+// 'redrawcomplete' fires after wavesurfer has painted to a sized canvas — the only
+// reliable moment to grab canvas.width and rebuild a correctly-scaled gradient
+mainWs.on('redrawcomplete', () => applySectionGradient());
+setTimeout(() => applySectionGradient(), 100);
+
+// wire .sect-btn buttons in the masthead to seek the main player
+document.querySelectorAll('.sect-btn').forEach((btn, i) => {
+  btn.addEventListener('click', () => {
+    const start = parseFloat(btn.dataset.start);
+    if (!Number.isFinite(start)) return;
+    stemPlayers.forEach(p => p.pause());
+    const dur = mainWs.getDuration() || data.main.duration || 1;
+    mainWs.setTime(start);
+    mainWs.play();
+    document.getElementById('ws-main').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+});
+// reflect active section in the buttons based on playhead
+mainWs.on('timeupdate', t => {
+  const buttons = document.querySelectorAll('.sect-btn');
+  buttons.forEach(b => {
+    const a = parseFloat(b.dataset.start), z = parseFloat(b.dataset.end);
+    b.classList.toggle('active', t >= a && t < z);
+  });
+});
+
+// STEM WAVEFORMS
+const stemPlayers = [];
+data.stems.forEach(s => {
+  const ws = makePlayer({
+    target: 'stem-' + s.name,
+    url: s.url,
+    cfg: {
+      container: '#ws-stem-' + s.name,
+      peaks: [s.peaks],
+      duration: s.duration,
+      waveColor: s.color + '60',
+      progressColor: s.color,
+      cursorColor: '#16140f',
+      cursorWidth: 1,
+      height: 48,
+      barWidth: 1.5,
+      barGap: 0,
+      barRadius: 0.5,
+      normalize: true,
+    },
+    onPlay: () => { mainWs.pause(); stemPlayers.forEach(p => p.pause()); },
+  });
+  stemPlayers.push(ws);
+});
+
+// MINI WAVEFORM IN STICKY TOPBAR (shares audio with mainWs)
+const miniWs = WaveSurfer.create({
+  container: '#ws-mini',
+  media: mainWs.getMediaElement(),
+  peaks: [data.main.peaks],
+  duration: data.main.duration,
+  waveColor: '#a09c92',
+  progressColor: '#16140f',
+  cursorColor: '#7a1b14',
+  cursorWidth: 1.5,
+  height: 32,
+  barWidth: 1.5,
+  barGap: 1,
+  barRadius: 1,
+  normalize: true,
+});
+miniWs.on('ready', () => applySectionGradient());
+miniWs.on('redrawcomplete', () => applySectionGradient());
+setTimeout(() => applySectionGradient(), 120);
+miniWs.on('interaction', () => {
+  if (!mainWs.isPlaying()) {
+    stemPlayers.forEach(p => p.pause());
+    mainWs.play();
+  }
+});
+
+const miniTime = document.getElementById('time-mini');
+const topPlay = document.getElementById('topbar-play');
+function setTopPlaying(p) {
+  topPlay.classList.toggle('playing', p);
+  topPlay.querySelector('.play-icon').style.display = p ? 'none' : '';
+  topPlay.querySelector('.pause-icon').style.display = p ? '' : 'none';
+}
+mainWs.on('play', () => setTopPlaying(true));
+mainWs.on('pause', () => setTopPlaying(false));
+mainWs.on('finish', () => setTopPlaying(false));
+mainWs.on('timeupdate', t => { if (miniTime) miniTime.textContent = fmt(t); });
+topPlay.addEventListener('click', () => {
+  if (mainWs.isPlaying()) mainWs.pause();
+  else { stemPlayers.forEach(p => p.pause()); mainWs.play(); }
+});
+
+// spacebar toggles main play/pause (muscle memory from DAWs / youtube)
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' && e.key !== ' ') return;
+  // don't hijack typing in inputs, textareas, or contenteditable surfaces
+  const t = e.target;
+  if (t && (t.matches('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))) return;
+  e.preventDefault();
+  if (mainWs.isPlaying()) mainWs.pause();
+  else { stemPlayers.forEach(p => p.pause()); mainWs.play(); }
+});
+
+// Sticky mini-waveform: reveal only once the main rainbow waveform has scrolled off-screen
+const topbarWrap = document.querySelector('.topbar-wrap');
+const wsMainEl = document.getElementById('ws-main');
+if (topbarWrap && wsMainEl && 'IntersectionObserver' in window) {
+  const io = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      // when main waveform's bottom passes above the topbar, show the mini bar
+      const out = e.boundingClientRect.bottom < 80;
+      topbarWrap.classList.toggle('with-mini', out);
+    }
+  }, { threshold: 0, rootMargin: '-80px 0px 0px 0px' });
+  io.observe(wsMainEl);
+}
+// keep sticky offsets flush with the actual topbar height (varies as mini-bar toggles)
+if (topbarWrap && 'ResizeObserver' in window) {
+  const syncStickyTop = () => {
+    document.documentElement.style.setProperty('--sticky-top', topbarWrap.offsetHeight + 'px');
+  };
+  syncStickyTop();
+  new ResizeObserver(syncStickyTop).observe(topbarWrap);
+  window.addEventListener('resize', syncStickyTop);
+}
+
+// Sync piano voicings + lead-sheet rows to the main song's playhead (main mix only — not stems/samples)
+const lsRows = Array.from(document.querySelectorAll('.ls-row[data-start]'));
+lsRows.forEach(row => {
+  row.addEventListener('click', (e) => {
+    // chord chips inside the row already have their own click for piano highlight; don't double-handle
+    if (e.target.closest('.chord')) return;
+    const t = parseFloat(row.dataset.start);
+    if (!Number.isFinite(t)) return;
+    stemPlayers.forEach(p => p.pause());
+    mainWs.setTime(t);
+    if (!mainWs.isPlaying()) mainWs.play();
+  });
+});
+let lastLsRow = null;
+function syncToMainTime(t) {
+  if (typeof window.__activateChordAtTime === 'function') window.__activateChordAtTime(t);
+  if (!lsRows.length) return;
+  let match = null;
+  for (const r of lsRows) {
+    const a = parseFloat(r.dataset.start), z = parseFloat(r.dataset.end);
+    if (t >= a && t < z) { match = r; break; }
+    if (a <= t) match = r;
+  }
+  if (match !== lastLsRow) {
+    if (lastLsRow) lastLsRow.classList.remove('active');
+    if (match) match.classList.add('active');
+    lastLsRow = match;
+  }
+}
+mainWs.on('timeupdate', syncToMainTime);
+mainWs.on('seeking', t => syncToMainTime(t));
+
+// QUICK-STATS CHIPS — anchor-like jumps with optional sample-browser side effects
+document.querySelectorAll('.qs-chip').forEach(chip => {
+  chip.addEventListener('click', e => {
+    const target = chip.dataset.target;
+    if (!target) return; // <a> with href handles its own nav
+    e.preventDefault();
+    const sec = document.getElementById(target);
+    if (!sec) return;
+    if (target === 'samples-section') {
+      // apply optional filters
+      if (chip.dataset.sbMode) {
+        SB.mode = chip.dataset.sbMode;
+        if (typeof syncModeButtons === 'function') syncModeButtons();
+      }
+      if (chip.dataset.sbSavedOnly === 'true') {
+        SB.savedOnly = true;
+        const btn = document.getElementById('sb-saved-only');
+        if (btn) btn.dataset.active = 'true';
+      }
+      if (chip.dataset.sbFullscreen === 'true') {
+        if (typeof setSamplesFullscreen === 'function') setSamplesFullscreen(true);
+      } else {
+        if (typeof render === 'function') render();
+        sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    } else {
+      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+});
+// keep the ★ saved count fresh from localStorage
+function updateSavedCount() {
+  try {
+    const s = JSON.parse(localStorage.getItem('cipher:saved:' + (data.slug || '')) || '[]');
+    const el = document.getElementById('qs-saved-count');
+    if (el) el.textContent = String(s.length);
+  } catch (e) {}
+}
+updateSavedCount();
+window.addEventListener('storage', updateSavedCount);
+
+// TAB NAV / SCROLL SPY
+const tabs = Array.from(document.querySelectorAll('.tab'));
+let lastClickTs = 0;
+tabs.forEach(t => t.addEventListener('click', e => {
+  e.preventDefault();
+  const el = document.getElementById(t.dataset.target);
+  if (!el) return;
+  // mark active immediately and suppress scroll-spy for a moment;
+  // content-visibility sections can report wrong height during scrollIntoView
+  tabs.forEach(x => x.classList.toggle('active', x === t));
+  lastClickTs = Date.now();
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}));
+const tabByTarget = new Map(tabs.map(t => [t.dataset.target, t]));
+const sectionEls = Array.from(document.querySelectorAll('section.block[id]'));
+function updateActiveTab() {
+  // suppress spy briefly after a tab click so smooth-scroll doesn't trigger flicker
+  if (Date.now() - lastClickTs < 1500) return;
+  const offset = 140;
+  let current = sectionEls[0]?.id;
+  for (const s of sectionEls) {
+    if (s.getBoundingClientRect().top - offset <= 10) current = s.id;
+    else break;
+  }
+  if (current && tabByTarget.has(current)) {
+    tabs.forEach(t => t.classList.toggle('active', t.dataset.target === current));
+  }
+}
+let raf = null;
+window.addEventListener('scroll', () => {
+  if (raf) return;
+  raf = requestAnimationFrame(() => { updateActiveTab(); raf = null; });
+}, { passive: true });
+updateActiveTab();
+
+// =============================================================
+// SAMPLE BROWSER
+// =============================================================
+const samples = data.samples || [];
+const stemColors = data.stem_colors || {};
+const slug = data.slug || 'song';
+const SAVED_KEY = 'cipher:saved:' + slug;
+
+// merge highlights as a synthesized "highlight" mode for filtering
+// (each sample is its real mode; if it has hl, also count as highlight)
+function effectiveModes(s) {
+  const m = [s.mode];
+  if (s.hl) m.push('highlight');
+  return m;
+}
+
+// state
+const COMPACT_LIMIT = 24;  // top-N samples shown in the report preview before "view full browser"
+// stable per-session random key so 'random' sort doesn't reshuffle on every render
+samples.forEach(s => { s._rand = Math.random(); });
+const SB = {
+  // prefer curated highlights when they exist; otherwise show everything
+  mode: (data.n_highlights || 0) > 0 ? 'highlight' : 'all',
+  stem: 'all',
+  // longest-first by default — easier to preview than score-ranking when you don't yet trust the score
+  sort: 'dur-desc',
+  savedOnly: false,
+  view: 'grid',
+  zoom: 120,
+  selected: null,
+  filtered: [],
+  saved: new Set(),
+  compact: true,             // toggled by "view full browser" button or F key
+};
+try {
+  const s = JSON.parse(localStorage.getItem(SAVED_KEY) || '[]');
+  SB.saved = new Set(s);
+} catch (e) {}
+
+function saveSaved() {
+  localStorage.setItem(SAVED_KEY, JSON.stringify([...SB.saved]));
+}
+
+function applyFilters() {
+  SB.filtered = samples.filter(s => {
+    if (SB.mode !== 'all' && !effectiveModes(s).includes(SB.mode)) return false;
+    if (SB.stem !== 'all' && s.stem !== SB.stem) return false;
+    if (SB.savedOnly && !SB.saved.has(s.file)) return false;
+    return true;
+  });
+  switch (SB.sort) {
+    case 'time': SB.filtered.sort((a, b) => a.start - b.start); break;
+    case 'dur-asc': SB.filtered.sort((a, b) => a.dur - b.dur); break;
+    case 'dur-desc': SB.filtered.sort((a, b) => b.dur - a.dur); break;
+    case 'score': SB.filtered.sort((a, b) => (b.score || 0) - (a.score || 0)); break;
+    case 'stem': SB.filtered.sort((a, b) => a.stem.localeCompare(b.stem) || a.start - b.start); break;
+    case 'random': SB.filtered.sort((a, b) => a._rand - b._rand); break;
+  }
+}
+
+// count tiles in the first row of the current grid by comparing offsetTop;
+// used for ↑/↓ row-jumping in keyboard nav. falls back to 1 (list view).
+function gridColumns() {
+  if (SB.view === 'list') return 1;
+  const tiles = container.querySelectorAll('.sb-tile');
+  if (tiles.length < 2) return 1;
+  const top0 = tiles[0].offsetTop;
+  let n = 0;
+  for (const t of tiles) { if (t.offsetTop === top0) n++; else break; }
+  return Math.max(1, n);
+}
+
+function fmtSec(t) { return Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0'); }
+function fmtDur(d) {
+  if (d < 1) return Math.round(d * 1000) + 'ms';
+  return d.toFixed(2) + 's';
+}
+
+function modeLabel(s) {
+  if (s.mode === 'loop') return 'loop ' + (s.bars || '?') + 'bar';
+  if (s.mode === 'oneshot') return 'oneshot';
+  if (s.mode === 'grid') return 'grid ' + (s.grid || '');
+  if (s.mode === 'highlight') return 'highlight';
+  return s.mode;
+}
+
+const container = document.getElementById('sb-container');
+const countsEl = document.getElementById('sb-counts');
+
+// max duration across all (for relative bar width)
+const maxDur = Math.max(0.5, ...samples.map(s => s.dur));
+
+function tileHtml(s, isSelected) {
+  const stemCol = stemColors[s.stem] || '#888';
+  const bw = Math.max(8, Math.min(100, (s.dur / maxDur) * 100)).toFixed(0) + '%';
+  const saved = SB.saved.has(s.file);
+  const sel = isSelected ? ' selected' : '';
+  const sav = saved ? ' saved' : '';
+  const hlTag = s.hl ? '★' : '';
+  if (SB.view === 'list') {
+    return '<div class="sb-tile' + sel + sav + '" data-file="' + s.file + '" style="--stem-color: ' + stemCol + '; --bar-width: ' + bw + '">'
+      + '<div class="sb-tile-mode">' + modeLabel(s) + '</div>'
+      + '<div class="sb-tile-stem">' + s.stem + '</div>'
+      + '<div class="sb-tile-bar"></div>'
+      + '<div class="sb-tile-time">' + fmtSec(s.start) + '</div>'
+      + '<div class="sb-tile-time">' + fmtDur(s.dur) + '</div>'
+      + '<div class="sb-tile-sub" style="text-align:right">' + hlTag + (saved ? '★' : '') + '</div>'
+      + '</div>';
+  }
+  // grid + gallery share tile shape; gallery is just bigger via --sb-tile
+  return '<div class="sb-tile' + sel + sav + '" data-file="' + s.file + '" style="--stem-color: ' + stemCol + '; --bar-width: ' + bw + '">'
+    + '<div class="sb-tile-meta">'
+    + '<span class="sb-tile-mode">' + modeLabel(s) + '</span>'
+    + '<span class="sb-tile-time">' + fmtSec(s.start) + '</span>'
+    + '</div>'
+    + '<div class="sb-tile-bar"></div>'
+    + '<div class="sb-tile-stem">' + s.stem + '</div>'
+    + '<div class="sb-tile-sub">' + fmtDur(s.dur) + (s.score ? ' · score ' + s.score.toFixed(2) : '') + '</div>'
+    + '</div>';
+}
+
+function render() {
+  applyFilters();
+  container.dataset.view = SB.view;
+  container.style.setProperty('--sb-tile', SB.zoom + 'px');
+  // compact mode shows just the top N picks
+  const shown = SB.compact ? SB.filtered.slice(0, COMPACT_LIMIT) : SB.filtered;
+  if (shown.length === 0) {
+    container.innerHTML = '<div class="sb-empty">no samples match these filters.</div>';
+  } else {
+    container.innerHTML = shown.map(s => tileHtml(s, s.file === SB.selected)).join('');
+  }
+  countsEl.textContent = SB.filtered.length + ' samples · '
+    + (SB.savedOnly ? '♥ saved only · ' : '')
+    + 'mode: ' + SB.mode + ' · stem: ' + SB.stem + ' · sort: ' + SB.sort;
+  // update the compact-mode hint to reflect actual counts
+  const hint = document.querySelector('.sb-compact-hint');
+  if (hint) {
+    hint.textContent = SB.filtered.length > COMPACT_LIMIT
+      ? `showing top ${COMPACT_LIMIT} of ${SB.filtered.length} samples — open the full browser to crate-dig`
+      : `${SB.filtered.length} samples — open the full browser to crate-dig`;
+  }
+  // re-find selected if still in filtered list
+  if (SB.selected && !SB.filtered.find(s => s.file === SB.selected)) {
+    SB.selected = null;
+  }
+}
+
+// toggle between compact-preview and dedicated fullscreen browser
+function setSamplesFullscreen(on) {
+  SB.compact = !on;
+  const sec = document.getElementById('samples-section');
+  sec.classList.toggle('compact', SB.compact);
+  sec.classList.toggle('fullscreen', !SB.compact);
+  document.body.classList.toggle('samples-fullscreen', !SB.compact);
+  if (!SB.compact) {
+    // focus the container so keyboard nav works immediately; keep user's filter/sort (default: highlight + score)
+    container.focus({ preventScroll: true });
+  } else {
+    sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  render();
+}
+
+// shared now-playing wavesurfer
+let npWs = null;
+let npAudio = null;
+let npCurrent = null;
+const npTitle = document.getElementById('sb-np-title');
+const npSub = document.getElementById('sb-np-sub');
+const npPlay = document.getElementById('sb-np-play');
+const npSave = document.getElementById('sb-np-save');
+const npDl = document.getElementById('sb-np-dl');
+
+function selectSample(file) {
+  const s = samples.find(x => x.file === file);
+  if (!s) return;
+  SB.selected = file;
+  // visual update
+  container.querySelectorAll('.sb-tile').forEach(t => t.classList.toggle('selected', t.dataset.file === file));
+  // scroll into view
+  const tile = container.querySelector('.sb-tile.selected');
+  if (tile) tile.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  // update np
+  npTitle.textContent = s.stem + ' · ' + modeLabel(s) + (s.hl ? ' — ' + s.hl.reason : '');
+  npSub.textContent = 'at ' + fmtSec(s.start) + ' · ' + fmtDur(s.dur) + (s.score ? ' · score ' + s.score.toFixed(2) : '') + ' · ' + s.file;
+  npSave.textContent = SB.saved.has(file) ? '★' : '☆';
+  npSave.classList.toggle('saved', SB.saved.has(file));
+  npDl.href = s.url;
+  npDl.download = s.file.split('/').pop();
+  // choke-group: stop previous sample before swapping in the new one
+  if (npAudio) { try { npAudio.pause(); npAudio.src = ''; } catch (e) {} }
+  if (npWs) npWs.destroy();
+  npAudio = new Audio();
+  npAudio.preload = 'none';
+  npAudio.src = s.url;
+  npWs = WaveSurfer.create({
+    container: '#ws-np',
+    media: npAudio,
+    waveColor: (stemColors[s.stem] || '#888') + '90',
+    progressColor: stemColors[s.stem] || '#fff',
+    cursorColor: '#fff',
+    cursorWidth: 1,
+    height: 50,
+    barWidth: 1.5, barGap: 0, barRadius: 0.5,
+    normalize: true,
+  });
+  npWs.on('play', () => setNpPlaying(true));
+  npWs.on('pause', () => setNpPlaying(false));
+  npWs.on('finish', () => setNpPlaying(false));
+  npWs.on('click', () => {
+    if (!npWs.isPlaying()) { mainWs.pause(); stemPlayers.forEach(p => p.pause()); npWs.play(); }
+  });
+  npCurrent = file;
+}
+
+function setNpPlaying(p) {
+  npPlay.classList.toggle('playing', p);
+  npPlay.querySelector('.play-icon').style.display = p ? 'none' : '';
+  npPlay.querySelector('.pause-icon').style.display = p ? '' : 'none';
+}
+
+function togglePlayNp() {
+  if (!npWs) return;
+  if (npWs.isPlaying()) npWs.pause();
+  else { mainWs.pause(); stemPlayers.forEach(p => p.pause()); npWs.play(); }
+}
+
+function toggleSaved(file) {
+  if (!file) return;
+  if (SB.saved.has(file)) SB.saved.delete(file);
+  else SB.saved.add(file);
+  saveSaved();
+  if (typeof updateSavedCount === 'function') updateSavedCount();
+  // update UI
+  const tile = container.querySelector('.sb-tile[data-file="' + CSS.escape(file) + '"]');
+  if (tile) tile.classList.toggle('saved', SB.saved.has(file));
+  if (file === SB.selected) {
+    npSave.textContent = SB.saved.has(file) ? '★' : '☆';
+    npSave.classList.toggle('saved', SB.saved.has(file));
+  }
+  // if filter is "saved only", re-render so unsaved disappear
+  if (SB.savedOnly) render();
+}
+
+// event wiring
+container.addEventListener('click', e => {
+  const tile = e.target.closest('.sb-tile');
+  if (!tile) return;
+  selectSample(tile.dataset.file);
+  setTimeout(togglePlayNp, 30);
+});
+// mode toggle buttons — segmented control, single-select
+function syncModeButtons() {
+  document.querySelectorAll('#sb-mode-toggles .sb-mode-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.mode === SB.mode));
+}
+document.querySelectorAll('#sb-mode-toggles .sb-mode-btn').forEach(b => {
+  b.addEventListener('click', () => { SB.mode = b.dataset.mode; syncModeButtons(); render(); });
+});
+// stem toggle buttons — single-select segmented control, mirrors mode buttons
+function syncStemButtons() {
+  document.querySelectorAll('#sb-stem-toggles .sb-stem-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.stem === SB.stem));
+}
+document.querySelectorAll('#sb-stem-toggles .sb-stem-btn').forEach(b => {
+  b.addEventListener('click', () => { SB.stem = b.dataset.stem; syncStemButtons(); render(); });
+});
+document.getElementById('sb-sort').addEventListener('change', e => { SB.sort = e.target.value; render(); });
+// saved-only is a heart toggle now — currentTarget is the button (click may land on the inner svg)
+document.getElementById('sb-saved-only').addEventListener('click', e => {
+  SB.savedOnly = !SB.savedOnly;
+  e.currentTarget.dataset.active = SB.savedOnly;
+  render();
+});
+// flash a small inline hint near the dl-saved button (auto-fades)
+function flashDlSavedHint(msg) {
+  const btn = document.getElementById('sb-dl-saved');
+  if (!btn) return;
+  let hint = document.getElementById('sb-dl-saved-hint');
+  if (!hint) {
+    hint = document.createElement('span');
+    hint.id = 'sb-dl-saved-hint';
+    hint.style.cssText = 'margin-left:8px;font-size:12px;opacity:.85';
+    btn.insertAdjacentElement('afterend', hint);
+  }
+  hint.textContent = msg;
+  clearTimeout(flashDlSavedHint._t);
+  flashDlSavedHint._t = setTimeout(() => { if (hint) hint.textContent = ''; }, 2500);
+}
+async function downloadAllSaved() {
+  const files = [...SB.saved];
+  if (!files.length) { flashDlSavedHint('no saved samples yet'); return; }
+  flashDlSavedHint('downloading ' + files.length + '…');
+  let ok = 0, fail = 0;
+  for (const f of files) {
+    try {
+      const resp = await fetch('samples/' + f);
+      if (!resp.ok) throw new Error('http ' + resp.status);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = f.split('/').pop();
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      ok++;
+    } catch (err) {
+      fail++;
+      console.warn('download failed', f, err);
+    }
+    // stagger so chromium prompts once and doesn't choke on N parallel fetches
+    await new Promise(r => setTimeout(r, 150));
+  }
+  flashDlSavedHint('downloaded ' + ok + (fail ? ' · ' + fail + ' failed' : ''));
+}
+document.getElementById('sb-dl-saved').addEventListener('click', e => {
+  if (e.shiftKey) {
+    const list = [...SB.saved].join('\n');
+    if (!list) { flashDlSavedHint('no saved samples yet'); return; }
+    navigator.clipboard.writeText(list).then(
+      () => flashDlSavedHint('copied ' + SB.saved.size + ' paths'),
+      () => flashDlSavedHint('clipboard blocked')
+    );
+    return;
+  }
+  downloadAllSaved();
+});
+npPlay.addEventListener('click', togglePlayNp);
+npSave.addEventListener('click', () => toggleSaved(SB.selected));
+
+// fullscreen / compact toggles
+document.querySelectorAll('.sb-fullscreen-open, .sb-viewmore').forEach(b => {
+  b.addEventListener('click', () => setSamplesFullscreen(true));
+});
+document.querySelector('.sb-fullscreen-close').addEventListener('click', () => setSamplesFullscreen(false));
+
+// keyboard navigation when sample browser has focus (or no input focused)
+function isTypingTarget(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || el.isContentEditable;
+}
+document.addEventListener('keydown', e => {
+  if (isTypingTarget(e.target)) return;
+  const key = e.key.toLowerCase();
+  // F is a page-level shortcut — opens/closes the dedicated sample browser from anywhere
+  if (key === 'f') {
+    setSamplesFullscreen(SB.compact);  // compact → fullscreen; fullscreen → compact
+    e.preventDefault();
+    return;
+  }
+  // Esc always closes fullscreen if open
+  if (key === 'escape' && !SB.compact) {
+    setSamplesFullscreen(false);
+    e.preventDefault();
+    return;
+  }
+  // remaining shortcuts only apply when sample browser has focus (or fullscreen is active)
+  const inSb = !SB.compact || document.activeElement === container ||
+               container.contains(document.activeElement) ||
+               document.getElementById('samples-section').contains(document.activeElement);
+  if (!inSb) return;
+  if (key === 's' && SB.selected) { toggleSaved(SB.selected); e.preventDefault(); return; }
+  if (key === 'b') {
+    SB.savedOnly = !SB.savedOnly;
+    document.getElementById('sb-saved-only').dataset.active = SB.savedOnly;
+    render(); e.preventDefault(); return;
+  }
+  if (key === 'd') { downloadAllSaved(); e.preventDefault(); return; }
+  if (key === 'm') {
+    const modes = ['all','highlight','oneshot','loop','grid'];
+    SB.mode = modes[(modes.indexOf(SB.mode) + 1) % modes.length];
+    syncModeButtons();
+    render(); e.preventDefault(); return;
+  }
+  if (key === 't') {
+    const stms = ['all','vocals','drums','bass','guitar','piano','other'];
+    SB.stem = stms[(stms.indexOf(SB.stem) + 1) % stms.length];
+    syncStemButtons();
+    render(); e.preventDefault(); return;
+  }
+  if (key === ' ') { togglePlayNp(); e.preventDefault(); return; }
+  // navigation — in grid view, ↑/↓ jump by a row's worth of tiles; in list/gallery they're ±1
+  const idx = SB.filtered.findIndex(s => s.file === SB.selected);
+  let next = idx;
+  const step = (key === 'arrowup' || key === 'arrowdown') ? gridColumns() : 1;
+  if (key === 'arrowright') next = Math.min(SB.filtered.length - 1, idx + 1);
+  else if (key === 'arrowleft') next = Math.max(0, idx - 1);
+  else if (key === 'arrowdown') next = Math.min(SB.filtered.length - 1, idx + step);
+  else if (key === 'arrowup') next = Math.max(0, idx - step);
+  else if (key === 'home') next = 0;
+  else if (key === 'end') next = SB.filtered.length - 1;
+  else return;
+  e.preventDefault();
+  if (next === -1) next = 0;
+  if (SB.filtered[next]) selectSample(SB.filtered[next].file);
+});
+
+// sync the toolbar with SB defaults so the visible UI matches state on first paint
+syncModeButtons();
+syncStemButtons();
+document.getElementById('sb-sort').value = SB.sort;
+
+// initial render (only if there are samples)
+if (samples.length > 0) {
+  render();
+} else {
+  container.innerHTML = '<div class="sb-empty">no samples chopped yet. run <code class="kbd">./chop.sh ' + slug + '</code> to populate this section.</div>';
+  countsEl.textContent = '0 samples';
+}
+</script>
+<script>
+(function() {
+  const svg = document.getElementById('piano');
+  const chName = document.querySelector('.ch-name');
+  const chNotes = document.getElementById('piano-notes');
+  const WHITE_NOTES = ['C','D','E','F','G','A','B'];
+  const BLACK_NOTES = ['C#','D#','F#','G#','A#'];
+  const W = 50, H = 120, BW = 30, BH = 78;
+  const octaves = 2;
+  let xCursor = 0;
+  for (let o = 0; o < octaves; o++) {
+    for (const n of WHITE_NOTES) {
+      const k = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      k.setAttribute('x', xCursor);
+      k.setAttribute('y', 0);
+      k.setAttribute('width', W);
+      k.setAttribute('height', H);
+      k.setAttribute('class', 'key-white');
+      k.dataset.note = n;
+      k.dataset.oct = o;
+      svg.appendChild(k);
+      const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      t.setAttribute('x', xCursor + W/2);
+      t.setAttribute('y', H - 8);
+      t.setAttribute('text-anchor', 'middle');
+      t.setAttribute('class', 'key-label');
+      t.setAttribute('fill', '#a09c92');
+      t.setAttribute('pointer-events', 'none');
+      t.textContent = n.replace('#', '♯');
+      svg.appendChild(t);
+      xCursor += W;
+    }
+  }
+  const blackOffsets = { 'C#': 1, 'D#': 2, 'F#': 4, 'G#': 5, 'A#': 6 };
+  for (let o = 0; o < octaves; o++) {
+    for (const n of BLACK_NOTES) {
+      const after = blackOffsets[n] - 1;
+      const x = (o * 7 + after) * W + W - BW/2;
+      const k = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      k.setAttribute('x', x);
+      k.setAttribute('y', 0);
+      k.setAttribute('width', BW);
+      k.setAttribute('height', BH);
+      k.setAttribute('class', 'key-black');
+      k.dataset.note = n;
+      k.dataset.oct = o;
+      svg.appendChild(k);
+    }
+  }
+  svg.setAttribute('width', octaves * 7 * W);
+  svg.setAttribute('viewBox', `0 0 ${octaves * 7 * W} ${H}`);
+
+  // simple voicing: light each chord tone exactly once, ascending from the root.
+  // chord notes arrive in root-position order (root, 3rd, 5th, ...); bump octave
+  // whenever the next note's pitch class would otherwise sit below the previous.
+  const PC = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  function simpleVoicing(notes) {
+    const out = [];
+    let lastSemi = -1, oct = 0;
+    for (const n of notes) {
+      let semi = PC.indexOf(n) + oct * 12;
+      if (semi <= lastSemi) { oct++; semi += 12; }
+      if (oct >= octaves) break;
+      out.push({note: n, oct});
+      lastSemi = semi;
+    }
+    return out;
+  }
+
+  function highlight(notes, chord_text) {
+    svg.querySelectorAll('rect').forEach(r => r.classList.remove('lit'));
+    simpleVoicing(notes).forEach(({note, oct}) => {
+      const r = svg.querySelector('rect[data-note="' + note + '"][data-oct="' + oct + '"]');
+      if (r) r.classList.add('lit');
+    });
+    if (chName) chName.textContent = chord_text.replace(/#/g, '♯');
+    if (chNotes) chNotes.textContent = '· notes: ' + notes.map(n => n.replace('#', '♯')).join(', ');
+  }
+
+  function activateChord(c) {
+    document.querySelectorAll('.chord.active').forEach(a => a.classList.remove('active'));
+    if (!c) return;
+    c.classList.add('active');
+    const notes = (c.dataset.notes || '').split(' ').filter(Boolean);
+    highlight(notes, c.dataset.chord || '');
+  }
+
+  document.querySelectorAll('.chord').forEach(c => {
+    c.addEventListener('click', (e) => {
+      e.stopPropagation(); // don't double-fire the parent .ls-row click
+      activateChord(c);
+      const t = parseFloat(c.dataset.start);
+      if (Number.isFinite(t) && typeof mainWs !== 'undefined') {
+        if (typeof stemPlayers !== 'undefined') stemPlayers.forEach(p => p.pause());
+        mainWs.setTime(t);
+        if (!mainWs.isPlaying()) mainWs.play();
+      }
+    });
+  });
+
+  // expose for main-song timeupdate sync (lead-sheet auto-scroll lives on .ls-row, not chord chips)
+  window.__activateChordAtTime = function(t) {
+    const chips = document.querySelectorAll('.chord[data-start]');
+    let match = null;
+    for (const c of chips) {
+      const a = parseFloat(c.dataset.start), z = parseFloat(c.dataset.end);
+      if (t >= a && t < z) { match = c; break; }
+    }
+    if (match && !match.classList.contains('active')) activateChord(match);
+  };
+})();
+</script>
+
+</body></html>
