@@ -1,17 +1,23 @@
 [project]
-name = "2026-05-14-jmb20-analisi"
+name = "cipher"
 version = "0.1.0"
-description = "Add your description here"
-requires-python = ">=3.11"
+description = "Songs → stems → curated samples → a reward model that learns your taste"
+# 3.11 pin is load-bearing: on macOS, basic-pitch on >=3.12 pulls tensorflow-macos,
+# which only ships cp311 wheels; on 3.11 it uses coremltools and needs no tensorflow
+requires-python = ">=3.11,<3.12"
 dependencies = [
     "basic-pitch>=0.4.0",
     "demucs>=4.0.1",
     "imageio-ffmpeg>=0.6.0",
     "librosa>=0.11.0",
     "matplotlib>=3.10.9",
+    "mir-eval>=0.8",
     "pretty-midi>=0.2.11",
     "pyloudnorm>=0.2.0",
     "soundfile>=0.13.1",
     "torchcodec>=0.11.1",
     "yt-dlp>=2026.3.17",
 ]
+
+[dependency-groups]
+dev = ["ruff>=0.14"]
