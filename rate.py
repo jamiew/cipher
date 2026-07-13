@@ -888,6 +888,10 @@ body.song-scoped #tableView td.col-song{display:none}
 .noteInput{padding:4px 8px;border:1px solid var(--rule);border-radius:3px;background:var(--paper);color:var(--ink);font-family:inherit;font-size:12px}
 .noteInput:focus{outline:none;border-color:var(--accent)}
 .feedFooter{text-align:center;color:var(--ink-faint);font-size:11px;padding:20px 0}
+.feedEmpty{text-align:center;color:var(--ink-faint);font-size:13px;padding:48px 0;line-height:2.2}
+.feedEmpty code{background:var(--paper-2);border:1px solid var(--rule);border-radius:3px;padding:2px 6px;margin:0 2px}
+.feedEmpty button{background:var(--paper);color:var(--ink-soft);border:1px solid var(--rule);border-radius:3px;padding:6px 14px;cursor:pointer;font-family:inherit;font-size:12px}
+.feedEmpty button:hover{border-color:var(--accent);color:var(--accent)}
 .flash{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:120px;color:var(--accent);opacity:0;transition:opacity 0.2s;pointer-events:none;z-index:50;text-shadow:0 4px 16px rgba(0,0,0,0.15)}
 .flash.good{color:var(--good)}.flash.bad{color:var(--bad)}
 .flash.show{opacity:0.85}
@@ -1532,10 +1536,38 @@ async function loadMore(replace = false){
   }
   for (const s of additions) buildCard(s, cards.length);
   if (focusIdx === -1 && cards.length) setFocus(cards[0]);
+  renderFeedEmptyState();
   document.getElementById('feedFooter').textContent = additions.length === 0
     ? 'no more samples match filters (or all voted)'
     : 'scroll for more · ↑ good · ↓ bad · ← prev · → next · Space play';
   loading = false;
+}
+
+// visible empty state when filters (often from the URL) match nothing
+function renderFeedEmptyState(){
+  document.getElementById('feedEmpty')?.remove();
+  if (cards.length > 0) return;
+  const div = document.createElement('div');
+  div.id = 'feedEmpty';
+  div.className = 'feedEmpty';
+  const active = Object.entries(settings.filters).filter(([,v]) => v);
+  div.append('no samples match ');
+  if (active.length) {
+    for (const [k,v] of active) {
+      const code = document.createElement('code');
+      code.textContent = k + '=' + v;   // textContent: filter values come from the URL
+      div.append(code, ' ');
+    }
+  } else {
+    div.append('the current filters ');
+  }
+  if (settings.excludeVoted) div.append('(voted samples are hidden — toggle in settings) ');
+  div.append(document.createElement('br'));
+  const btn = document.createElement('button');
+  btn.textContent = 'clear filters';
+  btn.addEventListener('click', clearFilters);
+  div.append(btn);
+  feedEl.appendChild(div);
 }
 
 // auto-load when scrolled near the bottom
