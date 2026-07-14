@@ -648,9 +648,10 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 
     midi_rows = []
     for m in midi_files:
+        pm = None
         try:
-            pm_notes = sum(len(i.notes) for i in pretty_midi.PrettyMIDI(str(m)).instruments)
-            notes_str = f"{pm_notes:,}"
+            pm = pretty_midi.PrettyMIDI(str(m))
+            notes_str = f"{sum(len(i.notes) for i in pm.instruments):,}"
         except Exception:
             notes_str = "?"
         track = m.name.removesuffix(".mid").removesuffix("_basic_pitch").removesuffix("_muscriptor")
@@ -661,6 +662,24 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
             f'<td class="midi-notes">{notes_str}</td>'
             f'<td><a href="midi/{m.name}" download>&#10515; {m.name}</a></td></tr>'
         )
+        # muscriptor output is one multitrack file — surface its labeled instrument
+        # tracks as sub-rows (a DAW splits them apart on import of the same file)
+        if pm is not None and _midi_engine(m.name) == "muscriptor":
+            insts = sorted(pm.instruments, key=lambda i: -len(i.notes))
+            shown = [i for i in insts if len(i.notes) >= 20]
+            for inst in shown:
+                label = "drums" if inst.is_drum else (inst.name or pretty_midi.program_to_instrument_name(inst.program)).lower()
+                midi_rows.append(
+                    f'<tr class="midi-sub"><td class="midi-track">&#8627; {label}</td>'
+                    f'<td class="midi-engine"></td>'
+                    f'<td class="midi-notes">{len(inst.notes):,}</td><td></td></tr>'
+                )
+            hidden = len(insts) - len(shown)
+            if hidden:
+                midi_rows.append(
+                    f'<tr class="midi-sub"><td class="midi-track">&#8627; +{hidden} minor track(s) &lt;20 notes</td>'
+                    f'<td class="midi-engine"></td><td class="midi-notes"></td><td></td></tr>'
+                )
     midi_rows_html = "".join(midi_rows) or '<tr><td colspan="4" class="midi-engine">(no MIDI extracted)</td></tr>'
     # custom stem order: rhythm section first, then leads, then catch-all
     _stem_order = ["drums", "vocals", "bass", "guitar", "piano", "other"]
