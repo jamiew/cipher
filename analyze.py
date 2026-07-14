@@ -311,6 +311,9 @@ def run_muscriptor(y: np.ndarray, sr: int, out_dir: Path, bpm: float) -> Path:
     import torch
     from muscriptor import TranscriptionModel  # lazy: heavy torch model load
 
+    # cpu on purpose: mps measured identical speed (291s vs 295s full song, identical
+    # output) — batch-1 autoregressive decode is dispatch-bound, and cpu is the
+    # only path the authors test. revisit if muscriptor ships fp16-on-mps or batching.
     model = TranscriptionModel.load_model(device="cpu")
     audio = torch.tensor(y, dtype=torch.float32).unsqueeze(0)
     midi_path.write_bytes(model.transcribe_to_midi((audio, sr)))
