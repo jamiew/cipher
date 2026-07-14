@@ -542,6 +542,19 @@
   }
   .card li a:hover { border-bottom-color: var(--accent); color: var(--accent); }
   .card p.dek-sub { margin-top: 0.7rem; font-size: 0.92rem; }
+  .midi-table { width: 100%; border-collapse: collapse; }
+  .midi-table th {
+    font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 0.66rem;
+    text-transform: uppercase; letter-spacing: 0.16em; color: var(--ink-faint);
+    text-align: left; padding: 0 0 0.5rem; border-bottom: 1px solid var(--rule);
+  }
+  .midi-table td { padding: 0.45rem 1rem 0.45rem 0; border-bottom: 1px dotted var(--rule-soft); }
+  .midi-table tr:last-child td { border-bottom: none; }
+  .midi-table .midi-track { font-family: 'Fraunces', Georgia, serif; font-style: italic; font-size: 1rem; }
+  .midi-table .midi-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 0.55rem; vertical-align: 1px; }
+  .midi-table .midi-engine, .midi-table .midi-notes { font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; color: var(--ink-soft); }
+  .midi-table a { font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--rule); }
+  .midi-table a:hover { color: var(--accent); border-bottom-color: var(--accent); }
 
   /* CHORD PROGRESSION ---------------------------------------- */
   /* piano widget sticks to top *while inside* the voicings section so the
@@ -1095,9 +1108,10 @@
       <a class="tab" href="#sec-song" data-target="sec-song"><span class="tab-num">01</span>song</a>
       <a class="tab" href="#sec-stems" data-target="sec-stems"><span class="tab-num">02</span>stems</a>
       <a class="tab" href="#samples-section" data-target="samples-section"><span class="tab-num">03</span>samples</a>
-      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">04</span>chords &amp; lyrics</a>
-      <a class="tab" href="#sec-charts" data-target="sec-charts"><span class="tab-num">05</span>charts</a>
-      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">06</span>data</a>
+      <a class="tab" href="#sec-midi" data-target="sec-midi"><span class="tab-num">04</span>midi</a>
+      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">05</span>chords &amp; lyrics</a>
+      <a class="tab" href="#sec-charts" data-target="sec-charts"><span class="tab-num">06</span>charts</a>
+      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">07</span>data</a>
     </nav>
     <div class="topbar-row">
       <button class="topbar-play" id="topbar-play" aria-label="play"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
@@ -1275,9 +1289,26 @@
   </details><!-- /.sb-legacy -->
 </section>
 
-<section class="block" id="sec-chords">
+<section class="block" id="sec-midi">
   <header class="block-head">
     <span class="num">04</span>
+    <h2 class="display">MIDI</h2>
+    <a class="sec-anchor" href="#sec-midi" aria-label="link to this section">#</a>
+    @@info_info_midi@@
+  </header>
+  <div class="two-col">
+    <div class="card" style="grid-column: 1 / -1;">
+      <table class="midi-table">
+        <thead><tr><th>track</th><th>engine</th><th>notes</th><th></th></tr></thead>
+        <tbody>@@midi_rows@@</tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="sec-chords">
+  <header class="block-head">
+    <span class="num">05</span>
     <h2 class="display">Chords <em>&amp;</em> Lyrics</h2>
     <a class="sec-anchor" href="#sec-chords" aria-label="link to this section">#</a>
     @@info_info_voicings@@
@@ -1294,7 +1325,7 @@
 
 <section class="block" id="sec-charts">
   <header class="block-head">
-    <span class="num">05</span>
+    <span class="num">06</span>
     <h2 class="display">Charts</h2>
     <a class="sec-anchor" href="#sec-charts" aria-label="link to this section">#</a>
   </header>
@@ -1318,16 +1349,15 @@
 
 <section class="block" id="sec-data">
   <header class="block-head">
-    <span class="num">06</span>
-    <h2 class="display">Data <em>&amp;</em> MIDI</h2>
+    <span class="num">07</span>
+    <h2 class="display">Data</h2>
     <a class="sec-anchor" href="#sec-data" aria-label="link to this section">#</a>
-    @@info_info_midi@@
   </header>
   <div class="two-col">
     <div class="card">
       <h3>Source &amp; stems</h3>
       <ul>
-        <li><a href="../../@@src_name@@">@@src_name@@</a> — original</li>
+        <li><a href="@@src_rel_url@@">@@src_name@@</a> — original</li>
 @@stem_link_lis@@      </ul>
     </div>
     <div class="card">
@@ -1337,12 +1367,6 @@
         <li><a href="chords.json">chords.json</a> — chord segments</li>
         <li><a href="beats.txt">beats.txt</a> — beat times</li>
 @@lyric_link_li@@      </ul>
-    </div>
-  </div>
-  <div class="two-col" style="margin-top:1.4rem;">
-    <div class="card" style="grid-column: 1 / -1;">
-      <h3>MIDI transcriptions</h3>
-      <ul>@@midi_links@@</ul>
     </div>
   </div>
 </section>

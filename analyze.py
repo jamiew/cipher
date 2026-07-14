@@ -610,7 +610,30 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     conf = summary["key"]["confidence"]
     alts = ", ".join(f"{a['key']} ({a['score']:.2f})" for a in summary["key"]["alternatives"][1:4])
     midi_files = sorted((out / "midi").glob("*.mid"))
-    midi_links = "".join(f'<li><a href="midi/{m.name}">{m.name}</a></li>' for m in midi_files)
+
+    def _midi_engine(name: str) -> str:
+        if name.endswith("_basic_pitch.mid"):
+            return "basic-pitch"
+        if name.endswith("_muscriptor.mid"):
+            return "muscriptor"
+        return "pyin" if name == "bass.mid" else "midi"
+
+    midi_rows = []
+    for m in midi_files:
+        try:
+            pm_notes = sum(len(i.notes) for i in pretty_midi.PrettyMIDI(str(m)).instruments)
+            notes_str = f"{pm_notes:,}"
+        except Exception:
+            notes_str = "?"
+        track = m.name.removesuffix(".mid").removesuffix("_basic_pitch").removesuffix("_muscriptor")
+        color = stem_colors.get(f"{track}.wav", "#a09c92")
+        midi_rows.append(
+            f'<tr><td class="midi-track"><span class="midi-dot" style="background:{color}"></span>{track}</td>'
+            f'<td class="midi-engine">{_midi_engine(m.name)}</td>'
+            f'<td class="midi-notes">{notes_str}</td>'
+            f'<td><a href="midi/{m.name}" download>&#10515; {m.name}</a></td></tr>'
+        )
+    midi_rows_html = "".join(midi_rows) or '<tr><td colspan="4" class="midi-engine">(no MIDI extracted)</td></tr>'
     # custom stem order: rhythm section first, then leads, then catch-all
     _stem_order = ["drums", "vocals", "bass", "guitar", "piano", "other"]
     stem_files = sorted(
@@ -857,9 +880,10 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         "@@info_info_tempo@@": str(_info(info_tempo)),
         "@@info_info_midi@@": str(_info(info_midi)),
         "@@src_name@@": str(src.name),
+        "@@src_rel_url@@": os.path.relpath(src, start=out).replace(os.sep, "/"),
         "@@stem_link_lis@@": str(stem_link_lis),
         "@@lyric_link_li@@": str(lyric_link_li),
-        "@@midi_links@@": str(midi_links),
+        "@@midi_rows@@": midi_rows_html,
         "@@ws_data_json@@": str(ws_data_json),
     }
     html = (Path(__file__).parent / "report_template.html").read_text()
