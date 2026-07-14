@@ -20,7 +20,7 @@
 
 1. **Retrain the reward model** — rate fresh pairs, press `T`; unquarantine the `.stale` files once retrained.
 2. **Re-chop the corpus** so all 14 songs pick up the vocal onset snap (`./chop.sh --all`).
-3. **MuScriptor trial** — per-stem basic-pitch shipped (all 14 songs backfilled at real tempo). Next: trial MuScriptor (Kyutai/Mirelo, labeled per-instrument MIDI from the full mix) as a replacement for both basic-pitch and the pyin bass path. Blocked on one-time HF auth: accept the license at https://huggingface.co/MuScriptor/muscriptor-medium then `uvx hf auth login`; trial command: `uvx muscriptor transcribe <song.wav> -o test.mid --auralize check.wav`.
+3. **MuScriptor: shipped.** Runs in the analyze pipeline after basic-pitch, producing `mix_muscriptor.mid` — labeled per-instrument tracks (incl. drums) from the full mix at the detected tempo, ~3.7x realtime on CPU. Trial verdict vs basic-pitch: complementary, keep both (muscriptor gets drums + instrument names; basic-pitch is per-stem and 10x faster). Weights are a gated one-time HF download (`run_muscriptor` docstring has the steps; `HF_HUB_DISABLE_XET=1` is set automatically — the xet backend 401s on gated repos). Possible next: use the labeled note events for chop metadata / phrase alignment (PLAN §virtual-samples).
 
 ### Recently shipped (2026-07-13)
 
