@@ -716,7 +716,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 
     ws_data = {
         "main": {
-            "url": f"../../{src.name}",
+            # relative to the report dir; src usually lives in media/
+            "url": os.path.relpath(src, start=out).replace(os.sep, "/"),
             "peaks": main_peaks,
             "duration": duration,
         },
@@ -876,16 +877,22 @@ def render_report_from_cache(out: Path) -> str | None:
     if not summary_path.exists():
         return None
     summary = json.loads(summary_path.read_text())
+    root = Path(__file__).parent
+    # prefer the repo-local copy even when the cached absolute path (pre-move
+    # dropbox etc.) still exists — the report's audio URLs are relative to the
+    # served root, so an external src produces relpaths the server can't serve
     src = Path(summary["input"])
-    if not src.exists():
-        root = Path(__file__).parent
-        src = next((c for c in (root / "media" / src.name, root / src.name) if c.exists()), None)
-        if src is None:
+    if not src.is_relative_to(root) or not src.exists():
+        local = next((c for c in (root / "media" / src.name, root / src.name) if c.exists()), None)
+        if local is not None:
+            src = local
+            summary["input"] = str(src)  # keep the report's reanalyze form pointing at the live copy
+        elif not src.exists():
             return None
-        summary["input"] = str(src)  # keep the report's reanalyze form pointing at the live copy
-    # same fallback for stems_dir — survives a repo move where the cached absolute path is stale
-    if not Path(summary["stems_dir"]).is_dir():
-        candidate = Path(__file__).parent / "analysis" / "stems" / "htdemucs_6s" / src.stem
+    # same preference for stems_dir
+    sd = Path(summary["stems_dir"])
+    if not sd.is_relative_to(root) or not sd.is_dir():
+        candidate = root / "analysis" / "stems" / "htdemucs_6s" / src.stem
         if candidate.is_dir():
             summary["stems_dir"] = str(candidate)
     chords_path = out / "chords.json"

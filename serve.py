@@ -1144,7 +1144,49 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             return
+        # media seeking needs 206 partial responses; stdlib http.server ignores
+        # Range, which makes <audio> seeks (section buttons, waveform clicks)
+        # snap to the buffered edge instead of the target time
+        if "Range" in self.headers:
+            fs_path = Path(self.translate_path(self.path.split("?", 1)[0]))
+            if fs_path.is_file() and self._serve_range(fs_path):
+                return
         super().do_GET()
+
+    def _serve_range(self, path: Path) -> bool:
+        """Serve a single-byte-range request with a 206. Returns False on unparseable Range."""
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", "").strip())
+        if not m or (not m.group(1) and not m.group(2)):
+            return False
+        size = path.stat().st_size
+        if m.group(1):
+            start = int(m.group(1))
+            end = int(m.group(2)) if m.group(2) else size - 1
+        else:  # suffix form: bytes=-N (last N bytes)
+            start = max(0, size - int(m.group(2)))
+            end = size - 1
+        if start >= size:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.end_headers()
+            return True
+        end = min(end, size - 1)
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(str(path)))
+        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        self.end_headers()
+        with path.open("rb") as f:
+            f.seek(start)
+            remaining = end - start + 1
+            while remaining > 0:
+                chunk = f.read(min(65536, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+        return True
 
     def _serve_report_with_hmr(self) -> bool:
         rel = self.path.lstrip("/").split("?", 1)[0]
