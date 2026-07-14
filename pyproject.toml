@@ -12,6 +12,7 @@ dependencies = [
     "librosa>=0.11.0",
     "matplotlib>=3.10.9",
     "mir-eval>=0.8",
+    "muscriptor>=0.2.1",
     "pretty-midi>=0.2.11",
     "pyloudnorm>=0.2.0",
     "soundfile>=0.13.1",

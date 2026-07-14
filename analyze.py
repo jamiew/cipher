@@ -297,6 +297,31 @@ def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
     return written
 
 
+def run_muscriptor(y: np.ndarray, sr: int, out_dir: Path, bpm: float) -> Path:
+    """Multi-instrument transcription of the full mix into labeled MIDI tracks
+    (incl. drums, which basic-pitch can't do). CPU, ~0.5x realtime. Weights are
+    a gated one-time HF download: accept the license at
+    https://huggingface.co/MuScriptor/muscriptor-medium then `uvx hf auth login`."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    midi_path = out_dir / "mix_muscriptor.mid"
+    if midi_path.exists():
+        print(f"  [skip] muscriptor MIDI already at {midi_path}")
+        return midi_path
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")  # xet CAS 401s on gated repos
+    import torch
+    from muscriptor import TranscriptionModel  # lazy: heavy torch model load
+
+    model = TranscriptionModel.load_model(device="cpu")
+    audio = torch.tensor(y, dtype=torch.float32).unsqueeze(0)
+    midi_path.write_bytes(model.transcribe_to_midi((audio, sr)))
+    # muscriptor stamps 120bpm; rewrite tempo (notes are seconds-based, timing survives)
+    pm = pretty_midi.PrettyMIDI(str(midi_path))
+    restamped = pretty_midi.PrettyMIDI(initial_tempo=bpm)
+    restamped.instruments = pm.instruments
+    restamped.write(str(midi_path))
+    return midi_path
+
+
 def _merge_short_chords(chords: list[dict], min_dur: float = 0.4) -> list[dict]:
     """Merge consecutive same-chord segments and absorb short flickers into neighbors."""
     if not chords:
@@ -1132,6 +1157,11 @@ def main(input_path: str, chop_mode: str = "all"):
         print(f"  basic-pitch: {', '.join(m.name for m in bp_midis) or 'no pitched stems'}")
     except Exception as e:
         print(f"  [warn] basic-pitch failed: {e}")
+    try:
+        ms_midi = run_muscriptor(y, sr, out / "midi", tempo_info["bpm"])
+        print(f"  muscriptor: {ms_midi.name}")
+    except Exception as e:
+        print(f"  [warn] muscriptor failed (gated weights? see run_muscriptor docstring): {e}")
 
     # 6. lyrics via whisperkit on isolated vocals
     print("\n[+] vocals → lyrics (whisperkit)…")
