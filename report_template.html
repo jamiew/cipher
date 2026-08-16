@@ -521,6 +521,7 @@
     background: var(--paper-2);
     border: 1px solid var(--rule);
     padding: 1.4rem 1.6rem 1.6rem;
+    min-width: 0;
   }
   .card h3 {
     font-family: 'JetBrains Mono', monospace;
@@ -1082,6 +1083,7 @@
     .stat:nth-child(odd) { border-right: 1px solid var(--rule); }
     .stat:nth-child(even) { border-right: none; }
     .two-col, .stems-grid { grid-template-columns: 1fr; }
+    .card { max-width: 100%; overflow-x: auto; padding: 1.1rem 1rem 1.2rem; }
     .stem { grid-template-columns: 1fr; gap: 0.4rem; }
     .block-head { flex-wrap: wrap; gap: 0.5rem 1rem; }
     .topbar { padding: 0.35rem 1rem 0.4rem; }

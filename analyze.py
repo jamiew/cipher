@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -18,6 +19,8 @@ import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import pretty_midi
+
+from telemetry import emit
 
 matplotlib.use("Agg")
 plt.rcParams.update({
@@ -121,7 +124,8 @@ def run_demucs(input_path: Path, stems_dir: Path) -> Path:
         print(f"  [skip] stems already at {expected}")
         return expected
     subprocess.run(
-        ["uv", "run", "demucs", "-n", "htdemucs_6s", "-o", str(stems_dir), str(input_path)],
+        [sys.executable, str(Path(__file__).with_name("demucs_compat.py")),
+         "-n", "htdemucs_6s", "-o", str(stems_dir), str(input_path)],
         check=True,
     )
     return expected
@@ -1117,9 +1121,11 @@ def _ensure_cover(src: Path, out_dir: Path, key: str, bpm: float) -> Path | None
     return target_svg
 
 
-def main(input_path: str, chop_mode: str = "all"):
+def main(input_path: str, chop_mode: str = "curated"):
+    emit("starting", 1, "Preparing analysis", source=input_path)
     # if it's a URL, download first
     if input_path.startswith(("http://", "https://")):
+        emit("download", 3, "Downloading the YouTube audio")
         print(f"→ downloading: {input_path}")
         src = download_youtube(input_path, Path.cwd() / "media")
         print(f"→ saved: {src.name}")
@@ -1137,18 +1143,21 @@ def main(input_path: str, chop_mode: str = "all"):
     print(f"→ output:    {out}/")
 
     # 1. stems
+    emit("stems", 10, "Separating 6 stems with Demucs", slug=slug)
     print("\n[1/5] demucs stem separation…")
     stems_root = (Path("analysis") / "stems").resolve()
     stem_dir = run_demucs(src, stems_root)
     bass_wav = stem_dir / "bass.wav"
 
     # 2. load audio once for librosa analysis
+    emit("audio", 46, "Reading and measuring the source audio")
     print("\n[2/5] loading audio for analysis…")
     y, sr = load_audio(src, sr=SR, mono=True)
     duration = float(librosa.get_duration(y=y, sr=sr))
     print(f"  duration: {duration:.1f}s, sr: {sr}")
 
     # 3. key + tempo + beats
+    emit("music", 52, "Detecting key, tempo and beats")
     print("\n[3/5] key, tempo, beats…")
     key_info = detect_key(y, sr)
     tempo_info = detect_tempo_and_beats(y, sr)
@@ -1162,12 +1171,14 @@ def main(input_path: str, chop_mode: str = "all"):
         print(f"  cover: {cover.name}")
 
     # 4. chord progression
+    emit("chords", 59, "Detecting the chord progression")
     print("\n[4/5] chord progression…")
     chords = detect_chords(y, sr)
     (out / "chords.json").write_text(json.dumps(chords, indent=2))
     print(f"  {len(chords)} chord segments")
 
     # 5. MIDI: bass (pyin) + full (basic pitch)
+    emit("midi", 65, "Transcribing MIDI")
     print("\n[5/5] MIDI transcription…")
     if bass_wav.exists():
         n_notes = bass_to_midi(bass_wav, out / "midi" / "bass.mid", bpm=tempo_info["bpm"])
@@ -1186,6 +1197,7 @@ def main(input_path: str, chop_mode: str = "all"):
         print(f"  [warn] muscriptor failed (gated weights? see run_muscriptor docstring): {e}")
 
     # 6. lyrics via whisperkit on isolated vocals
+    emit("lyrics", 76, "Transcribing isolated vocals")
     print("\n[+] vocals → lyrics (whisperkit)…")
     lyrics = None
     vocals_wav = stem_dir / "vocals.wav"
@@ -1216,9 +1228,8 @@ def main(input_path: str, chop_mode: str = "all"):
 
     # auto-chop samples from stems
     if chop_mode != "none":
+        emit("samples", 84, "Extracting a small set of clear samples", mode=chop_mode)
         print(f"\n[+] chopping samples from stems (mode={chop_mode})…")
-        all_modes = {"grid", "oneshots", "loops", "highlights"}
-        modes = all_modes if chop_mode in ("all", "highlights") else {chop_mode}
         try:
             # provenance: thread sections through so each sample carries its section label
             try:
@@ -1226,22 +1237,41 @@ def main(input_path: str, chop_mode: str = "all"):
             except Exception:
                 sections = []
             chop_analysis = {**summary, "sections": sections}
-            idx = chop_stems(stem_dir, out / "samples", tempo_info["beats"], modes, analysis=chop_analysis)
+            samples_dir = out / "samples"
+            if chop_mode == "curated":
+                # The old default generated thousands of raw grid slices. Curated mode
+                # keeps repeating musical phrases, strong drum hits and vocal phrases.
+                shutil.rmtree(samples_dir, ignore_errors=True)
+                idx = chop_stems(
+                    stem_dir, samples_dir, tempo_info["beats"], set(),
+                    analysis=chop_analysis, strategy="musical",
+                )
+            else:
+                all_modes = {"grid", "oneshots", "loops", "highlights"}
+                modes = all_modes if chop_mode in ("all", "highlights") else {chop_mode}
+                idx = chop_stems(
+                    stem_dir, samples_dir, tempo_info["beats"], modes,
+                    analysis=chop_analysis,
+                )
             print(f"  index: {idx}")
         except Exception as e:
+            if chop_mode == "curated":
+                raise RuntimeError(f"curated sample extraction failed: {e}") from e
             print(f"  [warn] chop_stems failed: {e}")
 
         # strategy manifests (eval/samples-*) are what /rate feeds on — without
         # this step a freshly analyzed song shows an empty rating view
-        print("\n[+] curated strategy samples (evaluate_chops)…")
-        try:
-            subprocess.run(["uv", "run", "python", "evaluate_chops.py", str(out)],
-                           check=True, cwd=Path(__file__).parent)
-            # drop the rate catalog cache so the new song appears on next /rate load
-            (Path(__file__).parent / "analysis" / "_rate" / "samples.json").unlink(missing_ok=True)
-        except Exception as e:
-            print(f"  [warn] evaluate_chops failed: {e}")
+        if chop_mode != "curated":
+            print("\n[+] curated strategy samples (evaluate_chops)…")
+            try:
+                subprocess.run([sys.executable, "evaluate_chops.py", str(out)],
+                               check=True, cwd=Path(__file__).parent)
+            except Exception as e:
+                print(f"  [warn] evaluate_chops failed: {e}")
+        # Drop the rate catalog cache so this song appears on the next load.
+        (Path(__file__).parent / "analysis" / "_rate" / "samples.json").unlink(missing_ok=True)
 
+    emit("report", 96, "Rendering the analysis report")
     print("\n[+] rendering HTML report…")
     render_report(out, src, y, sr, summary, chords, tempo_info["beats"], lyrics, cover)
 
@@ -1267,11 +1297,17 @@ def main(input_path: str, chop_mode: str = "all"):
         print(link("🎵 midi:", m))
     if (out / "lyrics.json").exists():
         print(link("🎤 lyrics:", out / "lyrics.json"))
+    emit("complete", 100, "Analysis complete", slug=slug, report=str(out / "report.html"))
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("input", help="audio file or youtube URL")
-    ap.add_argument("--chop-mode", default="all", choices=["all", "grid", "oneshots", "loops", "highlights", "none"])
+    ap.add_argument("--chop-mode", default="curated",
+                    choices=["curated", "all", "grid", "oneshots", "loops", "highlights", "none"])
     args = ap.parse_args()
-    main(args.input, args.chop_mode)
+    try:
+        main(args.input, args.chop_mode)
+    except BaseException as exc:
+        emit("failed", 100, "Analysis failed", error=str(exc), error_type=type(exc).__name__)
+        raise

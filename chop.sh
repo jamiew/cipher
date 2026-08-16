@@ -2,7 +2,7 @@
 # chop stems from a previously-analyzed song into a sample library.
 #
 # usage:
-#   ./chop.sh <slug-or-analysis-dir> [--mode all|grid|oneshots|loops|highlights]
+#   ./chop.sh <slug-or-analysis-dir> [--mode curated|all|grid|oneshots|loops|highlights]
 #   ./chop.sh --all [--mode ...]            chop every song under analysis/
 #
 # examples:
@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-MODE="all"
+MODE="curated"
 ALL=false
 TARGETS=()
 while [[ $# -gt 0 ]]; do
@@ -36,7 +36,7 @@ if [[ "$ALL" == "true" ]]; then
 fi
 
 if [[ ${#TARGETS[@]} -eq 0 ]]; then
-  echo "usage: ./chop.sh <slug-or-analysis-dir> [--mode all|grid|oneshots|loops|highlights]"
+  echo "usage: ./chop.sh <slug-or-analysis-dir> [--mode curated|all|grid|oneshots|loops|highlights]"
   echo "       ./chop.sh --all [--mode ...]"
   exit 1
 fi

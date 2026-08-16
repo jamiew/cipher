@@ -1000,7 +1000,12 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: se
             out["mfcc_mean"] = [round(float(x), 3) for x in fp.tolist()]
         clean.append(out)
     index_path = out_dir / "index.json"
-    index_path.write_text(json.dumps({"n_samples": len(clean), "samples": clean, "timings": timings}, indent=2))
+    index_path.write_text(json.dumps({
+        "n_samples": len(clean),
+        "strategy": strategy,
+        "samples": clean,
+        "timings": timings,
+    }, indent=2))
     return index_path
 
 
@@ -1010,13 +1015,18 @@ def _cli():
     ap.add_argument("stem_dir", help="dir with bass.wav, drums.wav, etc. (a demucs output folder)")
     ap.add_argument("beats_txt", help="path to beats.txt (one float per line)")
     ap.add_argument("out_dir", help="dir to write samples/ tree into")
-    ap.add_argument("--mode", default="all", choices=["all", "grid", "oneshots", "loops", "highlights"])
+    ap.add_argument("--mode", default="curated",
+                    choices=["curated", "all", "grid", "oneshots", "loops", "highlights"])
     ap.add_argument("--strategy", default=None, choices=["phrase", "onset-snap", "musical"],
                     help="curated slicing strategy; replaces grid/oneshots/loops emission")
     ap.add_argument("--analysis-json", default=None, help="path to analysis.json — populates bpm/key/sections on every sample")
     args = ap.parse_args()
     beats = [float(x) for x in Path(args.beats_txt).read_text().split() if x.strip()]
-    if args.mode == "all":
+    strategy = args.strategy
+    if args.mode == "curated":
+        modes = set()
+        strategy = strategy or "musical"
+    elif args.mode == "all":
         modes = {"grid", "oneshots", "loops", "highlights"}
     elif args.mode == "highlights":
         # highlights needs the other modes' outputs; run them all
@@ -1027,7 +1037,7 @@ def _cli():
     if args.analysis_json:
         analysis = json.loads(Path(args.analysis_json).read_text())
     idx = chop_stems(Path(args.stem_dir), Path(args.out_dir), beats, modes,
-                     analysis=analysis, strategy=args.strategy)
+                     analysis=analysis, strategy=strategy)
     print(f"wrote {idx}")
 
 

@@ -29,9 +29,9 @@ from chop import (
 
 # --- caps per strategy ---------------------------------------------------------------------------
 
-DRUM_ONESHOT_CAP = 32         # max drum oneshots per song
-NONDRUM_PHRASE_CAP_PER_LEN = 6  # per stem, per bar length (1/2/4)
-VOCAL_PHRASE_CAP = 16         # vocal phrases per song
+DRUM_ONESHOT_CAP = 16         # strongest drum hits across the song
+NONDRUM_PHRASE_CAP_PER_LEN = 2  # only the clearest repeated 1/2/4-bar phrases
+VOCAL_PHRASE_CAP = 8          # strongest complete vocal phrases
 
 # acceptance gates
 MIN_RMS_DBFS = -32.0          # phrases quieter than this are silent-room-tone, drop

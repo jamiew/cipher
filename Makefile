@@ -29,9 +29,11 @@ serve:
 
 test:
 	uv run python rate.test.py
+	uv run python pipeline.test.py
 
 check:
 	uv run ruff check .
 	uv run python rate.test.py
+	uv run python pipeline.test.py
 
 all: analyze chop serve

@@ -83,9 +83,12 @@ def _categorize(stem: str, mode: str, bars, dur_sec: float) -> str:
 
 
 def discover_samples(force: bool = False, include_raw: bool = False) -> list[dict]:
-    """Walk analysis/*/eval/samples-*/index.json and build a flat catalog of rateable samples.
-    By default skips the legacy raw `samples/` dirs — they have 4-8k samples per song without
-    full audio stats, which swamp the rating pool. Pass include_raw=True to include them."""
+    """Build a flat catalog from curated outputs and legacy strategy evaluations.
+
+    New analyses keep one small musical strategy in ``samples/``. Older analyses
+    keep their strategy experiments under ``eval/``. Raw grid outputs stay out of
+    the rating pool unless explicitly requested.
+    """
     if not force and SAMPLES_PATH.exists():
         return json.loads(SAMPLES_PATH.read_text())
 
@@ -94,16 +97,30 @@ def discover_samples(force: bool = False, include_raw: bool = False) -> list[dic
     for song_dir in sorted(analysis_root.iterdir()):
         if not song_dir.is_dir() or song_dir.name == "_rate":
             continue
-        # focus on strategy outputs by default — they're already curated
-        candidates = list((song_dir / "eval").glob("samples-*")) if (song_dir / "eval").exists() else []
-        if include_raw and (song_dir / "samples").exists():
-            candidates.append(song_dir / "samples")
+        candidates = []
+        primary = song_dir / "samples"
+        primary_idx = primary / "index.json"
+        primary_strategy = None
+        if primary_idx.exists():
+            try:
+                primary_strategy = json.loads(primary_idx.read_text()).get("strategy")
+            except (OSError, json.JSONDecodeError):
+                pass
+        if primary_strategy or include_raw:
+            candidates.append(primary)
+        # A curated primary replaces the older A/B strategy set for that song.
+        if not primary_strategy and (song_dir / "eval").exists():
+            candidates.extend((song_dir / "eval").glob("samples-*"))
         for samples_dir in candidates:
             idx = samples_dir / "index.json"
             if not idx.exists():
                 continue
-            strategy = samples_dir.name.replace("samples-", "") if samples_dir.name.startswith("samples-") else "raw"
             manifest = json.loads(idx.read_text())
+            strategy = (
+                samples_dir.name.replace("samples-", "")
+                if samples_dir.name.startswith("samples-")
+                else manifest.get("strategy") or "raw"
+            )
             for s in manifest.get("samples", []):
                 sid = f"{song_dir.name}|{strategy}|{s['file']}"
                 wav_path = samples_dir / s["file"]

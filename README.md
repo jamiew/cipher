@@ -5,8 +5,8 @@ A pipeline that turns full songs into a curated, rateable sample library — and
 ```
 audio file
   → analyze.py        (Demucs 6-stem split + beats/key/sections/chords/lyrics)
-  → chop.py           (raw chops: grid + oneshots + loops + highlights)
-  → chop_strategies   (curated chops: phrase / onset-snap / musical — ~50/song)
+  → chop_strategies   (curated repeating phrases + strong hits — ~20–35/song)
+  → chop.py           (optional raw grid / oneshot / loop experiments)
   → evaluate_chops.py (per-strategy metrics + side-by-side HTML A/B/C review)
   → rate.py + /rate   (pairwise rating game → BT skill → ridge-regressed reward model)
 ```
@@ -17,12 +17,15 @@ See `PLAN.md` for the full architecture, design rationale, and roadmap.
 
 ```bash
 # analyze a song (chops + highlights are produced automatically)
-./analyze.sh path/to/audio.mp3
+./analyze.sh path/to/audio.mp3                 # curated samples by default
 ./analyze.sh "https://www.youtube.com/watch?v=..."   # downloads into media/ first
 
 # evaluate the three curated strategies on an already-analyzed song
 uv run python evaluate_chops.py analysis/<song-slug>
 open  analysis/<song-slug>/eval/review.html
+
+# replace old raw sample corpora with the current curated strategy
+uv run python refresh_samples.py --all
 
 # serve the reports + rating UI (also: make serve)
 ./serve.sh
@@ -34,8 +37,8 @@ open  analysis/<song-slug>/eval/review.html
 | Path                                 | What                                                  |
 |--------------------------------------|--------------------------------------------------------|
 | `analyze.py` / `analyze.sh`          | Top-level analyzer (stems, beats, key, lyrics, …)      |
-| `chop.py` / `chop.sh`                | Raw chopping pipeline (grid / oneshots / loops)        |
-| `chop_strategies.py`                 | Curated strategies (phrase / onset-snap / musical)     |
+| `chop.py` / `chop.sh`                | Optional raw chopping experiments                       |
+| `chop_strategies.py`                 | Small curated sample set used by new analyses            |
 | `evaluate_chops.py`                  | Side-by-side metrics + HTML review                     |
 | `rate.py` + `serve.py`               | Rating UI + Bradley-Terry + ridge-regressed reward     |
 | `rate.test.py`                       | Smoke tests on the rating math (`make test`)           |

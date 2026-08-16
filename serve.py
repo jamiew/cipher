@@ -2,6 +2,7 @@
 analyzed songs and a form to kick off a new analysis from a youtube URL."""
 
 import http.server
+import html
 import json
 import os
 import re
@@ -12,9 +13,10 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 from analyze import FAVICON_SVG
+from job_store import ACTIVE_STATUSES, job_path, load_jobs, save_job
 
 ROOT = Path(__file__).parent.resolve()
 JOBS_DIR = ROOT / ".jobs"
@@ -24,30 +26,45 @@ JOBS_INDEX = JOBS_DIR / "jobs.json"
 JOBS_LOCK = threading.Lock()
 
 
-def _persist_jobs() -> None:
-    """Write JOBS to .jobs/jobs.json so they survive a server restart.
-    Called whenever a job changes state. Best-effort — failures shouldn't break the request."""
+def _persist_job(job: dict) -> None:
+    """Atomically persist one job without contending with other runners."""
     try:
-        with JOBS_LOCK:
-            JOBS_INDEX.write_text(json.dumps(list(JOBS.values()), indent=2, default=str))
+        save_job(JOBS_DIR, job)
     except Exception as e:
         print(f"  [jobs] persist failed: {e}", file=sys.stderr)
 
 
-def _load_jobs() -> None:
-    """Restore JOBS from disk on server start. Any 'running' jobs from a previous
-    run are marked as 'orphaned' since their subprocess is gone with the old server."""
-    if not JOBS_INDEX.exists():
-        return
+def _refresh_jobs() -> list[dict]:
+    """Refresh the in-memory view from durable per-job records."""
     try:
-        for j in json.loads(JOBS_INDEX.read_text()):
-            if j.get("status") == "running":
-                j["status"] = "orphaned"
-                j["ended"] = j.get("ended") or time.time()
-            JOBS[j["id"]] = j
-        print(f"  [jobs] restored {len(JOBS)} job(s) from {JOBS_INDEX.relative_to(ROOT)}")
+        jobs = load_jobs(JOBS_DIR, JOBS_INDEX)
+        with JOBS_LOCK:
+            JOBS.clear()
+            JOBS.update((job["id"], job) for job in jobs)
+        return jobs
     except Exception as e:
-        print(f"  [jobs] failed to restore: {e}", file=sys.stderr)
+        print(f"  [jobs] refresh failed: {e}", file=sys.stderr)
+        return list(JOBS.values())
+
+
+def _load_jobs() -> None:
+    jobs = _refresh_jobs()
+    if jobs:
+        print(f"  [jobs] restored {len(jobs)} durable job(s)")
+
+
+def _source_key(src: str) -> str:
+    """Stable identity for duplicate protection, ignoring YouTube tracking data."""
+    if not re.match(r"^https?://", src):
+        return f"file:{Path(src).resolve()}"
+    parts = urlsplit(src)
+    host = parts.netloc.lower().removeprefix("www.")
+    query = parse_qs(parts.query)
+    if host in {"youtube.com", "m.youtube.com"} and query.get("v"):
+        return f"youtube:{query['v'][0]}"
+    if host == "youtu.be" and parts.path.strip("/"):
+        return f"youtube:{parts.path.strip('/').split('/')[0]}"
+    return f"url:{parts.scheme.lower()}://{host}{parts.path}?{parts.query}"
 
 
 def _tail(path: Path, n: int = 12) -> str:
@@ -174,8 +191,8 @@ def render_job_log(job: dict) -> str:
     elapsed = int((job.get("ended") or time.time()) - job["started"])
     status = job["status"]
     badge_color = {
-        "running": "var(--gold)", "done": "#3a7a47",
-        "error": "var(--accent)", "orphaned": "var(--ink-faint)",
+        "queued": "var(--gold)", "running": "var(--gold)", "done": "#3a7a47",
+        "error": "var(--accent)", "interrupted": "var(--ink-faint)",
     }.get(status, "var(--ink-faint)")
     rc = job.get("rc")
     rc_html = f' · rc={rc}' if rc is not None else ''
@@ -192,13 +209,13 @@ def render_job_log(job: dict) -> str:
   pre {{ margin:0; padding:1.2rem 1.5rem; white-space:pre-wrap; word-wrap:break-word; }}
 </style></head><body>
 <header>
-  <h1><span class="badge">{status}</span> &nbsp; {job['url']}</h1>
+  <h1><span class="badge">{html.escape(status)}</span> &nbsp; {html.escape(str(job['url']))}</h1>
   <div class="meta">job <code>{job['id']}</code>{pid_html} · {elapsed}s{rc_html} · log: <code>{Path(job['log']).relative_to(ROOT) if Path(job['log']).is_relative_to(ROOT) else job['log']}</code> · <a href="/">← home</a></div>
 </header>
 <pre id="log">loading…</pre>
 <script>
 const jid = {json.dumps(job['id'])};
-const running = {json.dumps(status == 'running')};
+const running = {json.dumps(status in ACTIVE_STATUSES)};
 const el = document.getElementById('log');
 async function refresh() {{
   try {{
@@ -209,20 +226,40 @@ async function refresh() {{
   }} catch (e) {{ /* ignore */ }}
 }}
 refresh();
-if (running) setInterval(refresh, 2000);
+if (running) {{
+  setInterval(refresh, 2000);
+  setTimeout(() => location.reload(), 5000);
+}}
 </script>
 </body></html>"""
 
 
 def render_homepage(port: int = 8765) -> str:
     songs = list_songs()
-    active_jobs = [j for j in JOBS.values() if j["status"] == "running"]
-    done_recent = [j for j in JOBS.values() if j["status"] != "running"][-5:]
+    jobs = _refresh_jobs()
+    active_jobs = [j for j in jobs if j.get("status") in ACTIVE_STATUSES]
+    # Keep the latest result for each source. A successful retry should replace
+    # its earlier failures instead of leaving a wall of duplicate rows.
+    seen_sources = {
+        j.get("source_key") or _source_key(j.get("src", j.get("url", "")))
+        for j in active_jobs
+    }
+    done_recent = []
+    for job in reversed(jobs):
+        if job.get("status") in ACTIVE_STATUSES:
+            continue
+        source = job.get("source_key") or _source_key(job.get("src", job.get("url", "")))
+        if source in seen_sources:
+            continue
+        seen_sources.add(source)
+        done_recent.append(job)
+        if len(done_recent) == 5:
+            break
 
     song_cards = ""
     for s in songs:
         cover_html = (
-            f'<img src="{s["cover"]}" alt="" loading="lazy">'
+            f'<img src="{html.escape(s["cover"], quote=True)}" alt="" loading="lazy">'
             if s["cover"]
             else '<div class="placeholder">♪</div>'
         )
@@ -235,20 +272,21 @@ def render_homepage(port: int = 8765) -> str:
         # `input` may be missing on legacy entries; in that case skip the button
         reanalyze_html = ""
         if s.get("input"):
+            confirm = html.escape(json.dumps(f"Re-analyze {s['title']}? This replaces its sample set."), quote=True)
             reanalyze_html = (
                 f'<form class="reanalyze" method="POST" action="/analyze" '
-                f'onsubmit="return confirm(\'Re-analyze {s["title"].replace(chr(39), chr(92)+chr(39))}? This will re-run demucs + librosa on the existing audio (a few minutes).\');">'
-                f'<input type="hidden" name="src" value="{s["input"]}">'
+                f'onsubmit="return confirm({confirm});">'
+                f'<input type="hidden" name="src" value="{html.escape(s["input"], quote=True)}">'
                 f'<button type="submit" title="re-analyze (re-runs demucs + chops)">↻</button>'
                 f'</form>'
             )
         song_cards += f"""
     <div class="song-card">
-      <a class="song-link" href="{s['report']}">
+      <a class="song-link" href="{html.escape(s['report'], quote=True)}">
         <div class="cover">{cover_html}</div>
         <div class="meta">
-          <div class="title">{s['title']}</div>
-          <div class="stats"><span>{_sharp(s['key'])}</span><span>{s['bpm']:.0f} bpm</span><span>{_fmt_mss(s['duration'])}</span></div>
+          <div class="title">{html.escape(s['title'])}</div>
+          <div class="stats"><span>{html.escape(_sharp(s['key']))}</span><span>{s['bpm']:.0f} bpm</span><span>{_fmt_mss(s['duration'])}</span></div>
           <div class="badges">{badges}</div>
         </div>
       </a>
@@ -259,8 +297,8 @@ def render_homepage(port: int = 8765) -> str:
     if active_jobs or done_recent:
         rows = []
         # icon + class per status
-        status_icon = {"running": "⌛", "done": "✓", "error": "✗", "orphaned": "⚠"}
-        status_cls = {"running": "running", "done": "ok", "error": "err", "orphaned": "orphan"}
+        status_icon = {"queued": "·", "running": "◌", "done": "✓", "error": "✗", "interrupted": "!"}
+        status_cls = {"queued": "running", "running": "running", "done": "ok", "error": "err", "interrupted": "orphan"}
 
         def render_row(j: dict) -> str:
             elapsed = int((j.get("ended") or time.time()) - j["started"])
@@ -268,20 +306,25 @@ def render_homepage(port: int = 8765) -> str:
             cls = status_cls.get(j["status"], "")
             rc = j.get("rc")
             rc_html = f" · rc={rc}" if rc is not None else ""
+            progress = int(j.get("progress", 0) or 0)
+            stage = html.escape(str(j.get("message") or j.get("stage") or j["status"]))
+            progress_html = (
+                f'<div class="job-progress"><span style="width:{progress}%"></span></div>'
+                f'<div class="job-stage">{stage}</div>'
+            ) if j["status"] in ACTIVE_STATUSES else ""
             # show last few log lines for non-success jobs (and for running jobs) so the user
             # can see what's actually happening without opening a separate page
             tail_html = ""
-            if j["status"] in ("running", "error", "orphaned"):
+            if j["status"] in ("queued", "running", "error", "interrupted"):
                 tail = _tail(Path(j["log"]), 4)
                 if tail:
-                    # html-escape the bare-minimum chars so we don't break the table
-                    safe = (tail.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+                    safe = html.escape(tail)
                     tail_html = f'<div class="job-tail"><pre>{safe}</pre></div>'
             return (
                 f'<tr class="job {cls}">'
                 f'<td>{icon}</td>'
-                f'<td><code>{j["url"]}</code>{tail_html}</td>'
-                f'<td>{j["status"]} ({elapsed}s){rc_html}</td>'
+                f'<td><code>{html.escape(str(j["url"]))}</code>{progress_html}{tail_html}</td>'
+                f'<td>{html.escape(j["status"])} ({elapsed}s){rc_html}</td>'
                 f'<td><a href="/jobs/{j["id"]}" class="job-log-link">log</a></td>'
                 f'</tr>'
             )
@@ -316,13 +359,12 @@ def render_homepage(port: int = 8765) -> str:
   .wrap{{max-width:1240px;margin:0 auto;padding:2rem 2.5rem 6rem}}
 
   /* MASTHEAD */
-  .mast{{position:relative;border-top:1px solid var(--ink);padding-top:1.2rem;margin-bottom:1.6rem;min-height:360px}}
+  .mast{{position:relative;border-top:1px solid var(--ink);padding-top:1rem;margin-bottom:1.2rem;min-height:210px;overflow:hidden}}
   .mast-meta{{position:relative;z-index:2;display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.2em;color:var(--ink-soft)}}
   .mast-meta strong{{color:var(--ink);font-weight:500}}
-  h1.title{{position:relative;z-index:2;display:inline-block;font-family:'Fraunces',Georgia,serif;font-weight:380;font-variation-settings:"opsz" 144,"SOFT" 100;font-size:clamp(2.4rem,5.5vw,4rem);line-height:0.96;letter-spacing:-0.022em;margin:0.5rem 0 0}}
+  h1.title{{position:relative;z-index:2;display:inline-block;font-family:'Fraunces',Georgia,serif;font-weight:380;font-variation-settings:"opsz" 144,"SOFT" 100;font-size:clamp(3rem,6vw,5rem);line-height:0.96;letter-spacing:-0.035em;margin:0.65rem 0 0}}
   h1.title em{{font-style:italic;color:var(--accent);font-weight:320}}
-  .mast-art{{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}}
-  @media (max-width:720px){{.mast-art{{display:none}}.mast{{min-height:0}}}}
+  .mast-art{{position:absolute;right:0;top:2.5rem;width:min(58%,640px);height:150px;pointer-events:none;z-index:1}}
   .dek{{font-family:'Fraunces',Georgia,serif;font-style:italic;font-weight:350;font-size:1.15rem;color:var(--ink-soft);margin:0 0 2rem;max-width:60ch}}
 
   /* SUBMIT FORM */
@@ -349,6 +391,9 @@ def render_homepage(port: int = 8765) -> str:
   .jobs code{{background:var(--paper-2);padding:1px 6px;border-radius:3px}}
   .jobs .job-tail{{margin-top:0.4rem}}
   .jobs .job-tail pre{{margin:0;padding:0.5rem 0.7rem;background:var(--paper-3);border-left:2px solid var(--rule);font-size:0.7rem;color:var(--ink-soft);white-space:pre-wrap;word-wrap:break-word;max-height:6rem;overflow:auto;border-radius:2px}}
+  .jobs .job-progress{{width:min(30rem,100%);height:3px;margin-top:0.55rem;background:var(--rule-soft);overflow:hidden}}
+  .jobs .job-progress span{{display:block;height:100%;background:var(--gold);transition:width 0.3s}}
+  .jobs .job-stage{{margin-top:0.25rem;color:var(--ink-soft);font-size:0.7rem}}
   .jobs .job-log-link{{color:var(--accent);text-decoration:none;border-bottom:1px dotted var(--accent)}}
   .jobs .job-log-link:hover{{color:var(--ink)}}
 
@@ -377,6 +422,35 @@ def render_homepage(port: int = 8765) -> str:
   .badge{{font-family:'JetBrains Mono',monospace;font-size:0.6rem;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink-faint);border:1px solid var(--rule);padding:1px 6px;border-radius:2px}}
 
   .empty{{text-align:center;padding:3rem;font-family:'Fraunces',Georgia,serif;font-style:italic;color:var(--ink-soft);font-size:1.1rem}}
+  @media (max-width:720px){{
+    html,body{{font-size:15px}}
+    .wrap{{padding:1rem 1rem 4rem}}
+    .mast{{min-height:145px;margin-bottom:0.5rem}}
+    .mast-meta{{font-size:0.63rem;letter-spacing:0.13em}}
+    .mast-meta span:last-child{{display:none}}
+    h1.title{{font-size:3.5rem;margin-top:0.7rem}}
+    .mast-art{{display:block;top:2.6rem;right:-2.5rem;width:70%;height:90px;opacity:0.7}}
+    .new-form{{margin:0.75rem 0 2rem;padding:1rem}}
+    .new-form .row{{flex-direction:column;gap:0.55rem}}
+    .new-form input[type=url]{{min-width:0;width:100%;font-size:1rem;padding:0.7rem 0.75rem}}
+    .new-form button{{min-height:46px;padding:0 1rem}}
+    .new-form .hint{{font-size:0.82rem}}
+    .jobs table,.jobs tbody{{display:block}}
+    .jobs tr{{display:grid;grid-template-columns:1.4rem 1fr auto;align-items:start;border-bottom:1px solid var(--rule-soft);padding:0.65rem 0}}
+    .jobs td{{display:block;border:0;padding:0.1rem 0.25rem;min-width:0}}
+    .jobs td:nth-child(3){{grid-column:2;font-size:0.68rem;color:var(--ink-soft)}}
+    .jobs td:nth-child(4){{grid-column:3;grid-row:1}}
+    .jobs code{{display:block;overflow-wrap:anywhere;white-space:normal}}
+    .jobs .job-tail pre{{max-height:5rem}}
+    .jobs .job-tail{{display:none}}
+    .lib-head{{margin-top:2.2rem}}
+    .lib-head h2{{font-size:1.8rem}}
+    .lib-count{{display:none}}
+    .songs{{grid-template-columns:1fr;gap:1rem}}
+    .song-link{{display:grid;grid-template-columns:7.5rem 1fr}}
+    .cover{{aspect-ratio:1/1}}
+    .meta{{padding:0.85rem}}
+  }}
 </style>
 </head><body>
 <div class="wrap">
@@ -396,7 +470,7 @@ def render_homepage(port: int = 8765) -> str:
     <input type="url" name="url" placeholder="https://www.youtube.com/watch?v=..." required autofocus>
     <button type="submit">Run analysis</button>
   </div>
-  <div class="hint">runs <code>./analyze.sh &lt;url&gt;</code> in the background. takes 2–8 min depending on chop mode. refresh the page to see progress.</div>
+  <div class="hint">runs safely in the background and keeps a small set of clear, repeated phrases and strong hits. you can restart this server without losing the job.</div>
 </form>
 
 {jobs_html}
@@ -416,40 +490,14 @@ def render_homepage(port: int = 8765) -> str:
   if (hasRunning) setTimeout(() => location.reload(), 5000);
 </script>
 <script>
-// harmonograph flock — multiple coupled-pendulum figures drawing in parallel
+// Compact signal loops. Three clean paths replace the old full-width flock.
 (() => {{
   const canvas = document.querySelector('.mast-art');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const PAPER = '#fbfaf7';
-  // richer palette — warm earth + a few bolder accents, all muted to keep it classy
-  const INK_PALETTE = [
-    'rgba(22,20,15,0.38)',     // ink black
-    'rgba(122,27,20,0.50)',    // oxblood
-    'rgba(200,149,41,0.55)',   // ochre
-    'rgba(46,86,71,0.50)',     // forest
-    'rgba(64,76,128,0.50)',    // indigo
-    'rgba(168,82,46,0.52)',    // rust
-    'rgba(110,60,128,0.48)',   // plum
-    'rgba(36,98,112,0.50)',    // teal
-  ];
+  const colours = ['#7a1b14', '#c89529', '#16140f'];
   let W = 0, H = 0, dpr = 1;
-  // logo bbox in canvas coords — birds burst out from this region
-  let LOGO = {{ x: 60, y: 80, w: 200, h: 60 }};
-  const titleEl = document.querySelector('h1.title');
-
-  function recomputeLogo() {{
-    if (!titleEl) return;
-    const cr = canvas.getBoundingClientRect();
-    const tr = titleEl.getBoundingClientRect();
-    LOGO = {{
-      x: tr.left - cr.left,
-      y: tr.top - cr.top,
-      w: tr.width,
-      h: tr.height,
-    }};
-  }}
 
   function resize() {{
     dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
@@ -458,222 +506,50 @@ def render_homepage(port: int = 8765) -> str:
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = PAPER;
-    ctx.fillRect(0, 0, W, H);
-    recomputeLogo();
-  }}
-  resize();
-  window.addEventListener('resize', () => {{ resize(); flock = makeFlock(); }});
-
-  const RATIOS = [[2,3],[3,4],[3,5],[4,5],[5,6],[5,7],[2,5]];
-  function rand(a,b) {{ return a + Math.random() * (b - a); }}
-  function pick(arr) {{ return arr[(Math.random() * arr.length) | 0]; }}
-
-  // a bird: 3-oscillator harmonograph (more curls than 2) + per-bird tempo
-  // and modulation LFOs so each one moves and breathes a little differently
-  function makeFig(baseRatio, baseFreq) {{
-    const [p, q] = baseRatio;
-    const c = pick(INK_PALETTE);
-    return {{
-      // primary — defines gross shape
-      fx1: baseFreq * p * (1 + rand(-0.02, 0.02)),
-      fy1: baseFreq * q * (1 + rand(-0.02, 0.02)),
-      px1: rand(0, Math.PI*2), py1: rand(0, Math.PI*2),
-      // secondary — alternate harmonic, mid amplitude
-      fx2: baseFreq * (p + (Math.random() < 0.5 ? 1 : -1)) * (1 + rand(-0.03, 0.03)),
-      fy2: baseFreq * (q + (Math.random() < 0.5 ? 1 : -1)) * (1 + rand(-0.03, 0.03)),
-      px2: rand(0, Math.PI*2), py2: rand(0, Math.PI*2),
-      // tertiary — higher freq small amplitude, adds curls and wiggles
-      fx3: baseFreq * (p * 2 + rand(-0.5, 0.5)),
-      fy3: baseFreq * (q * 2 + rand(-0.5, 0.5)),
-      px3: rand(0, Math.PI*2), py3: rand(0, Math.PI*2),
-      d1: rand(0.004, 0.010),
-      d2: rand(0.008, 0.018),
-      d3: rand(0.015, 0.030),
-      stroke: c, shadow: c,
-      lineWidth: rand(0.7, 1.5),
-      tempo: rand(0.45, 1.85),  // wider per-bird speed spread for more variation
-      aF: rand(0.05, 0.13), aP: rand(0, Math.PI*2),
-      wF: rand(0.03, 0.07), wP: rand(0, Math.PI*2),
-      gF: rand(0.02, 0.05), gP: rand(0, Math.PI*2),
-      // per-bird baseline opacity — some birds are bold, some are whispers,
-      // multiplied with the per-frame LFO to keep things breathing
-      baseAlpha: rand(0.22, 0.95),
-      // birth: every bird starts at the exact same logo-center pixel,
-      // then exponentially settles into its natural harmonograph trajectory.
-      // each bird's natural curve pulls in its own direction, so they burst
-      // outward from a single dot without us picking angles.
-      jitterFx: 0, jitterFy: 0,
-      birthRate: rand(0.45, 0.95),  // higher = settle into natural curve faster
-    }};
   }}
 
-  function makeFlock() {{
-    const ratio = pick(RATIOS);
-    const base = rand(1.4, 2.2);
-    const n = 9;  // bigger flock — busier first paint, more variation overall
-    const birds = [];
-    for (let i = 0; i < n; i++) birds.push(makeFig(ratio, base));
-    // wandering origin: independent slow LFOs per axis so the figure roams
-    const drift = {{
-      oxF1: rand(0.04, 0.09), oxP1: rand(0, Math.PI*2), oxA1: rand(0.14, 0.26),
-      oxF2: rand(0.02, 0.05), oxP2: rand(0, Math.PI*2), oxA2: rand(0.06, 0.14),
-      oyF1: rand(0.03, 0.07), oyP1: rand(0, Math.PI*2), oyA1: rand(0.10, 0.20),
-      oyF2: rand(0.05, 0.10), oyP2: rand(0, Math.PI*2), oyA2: rand(0.04, 0.10),
-    }};
-    return {{
-      birds, drift, t: 0,
-      lifeMs: rand(45000, 65000),
-      phase: 'draw', fadeStart: 0,
-    }};
+  function point(loop, u, t) {{
+    const phase = loop * 0.72;
+    return [
+      W * 0.52 + Math.sin(u * 2 + t + phase) * W * (0.29 - loop * 0.025)
+        + Math.sin(u * 5 - t * 0.35) * W * 0.025,
+      H * 0.50 + Math.sin(u * 3 - t * 0.7 + phase) * H * (0.31 - loop * 0.025),
+    ];
   }}
 
-  function pt(f, t) {{
-    const tt = t * f.tempo;
-    const A = Math.exp(-f.d1 * tt);
-    const B = Math.exp(-f.d2 * tt) * 0.55;
-    const C = Math.exp(-f.d3 * tt) * 0.22;
-    const x = A * Math.sin(f.fx1 * tt + f.px1)
-            + B * Math.sin(f.fx2 * tt + f.px2)
-            + C * Math.sin(f.fx3 * tt + f.px3);
-    const y = A * Math.sin(f.fy1 * tt + f.py1)
-            + B * Math.sin(f.fy2 * tt + f.py2)
-            + C * Math.sin(f.fy3 * tt + f.py3);
-    return [x, y];
-  }}
-
-  // stretched horizontally (sx > sy) and drifting per LFOs — figure roams
-  // across the masthead. excursion can leave the canvas occasionally, which
-  // is intentional (looks ~70% contained, not boxed-in).
-  function viewAt(t) {{
-    const sx = W * 0.34;
-    const sy = Math.min(H * 0.40, W * 0.17);
-    const d = flock.drift;
-    const ox = W * 0.5 + W * (d.oxA1 * Math.sin(t * d.oxF1 + d.oxP1)
-                            + d.oxA2 * Math.sin(t * d.oxF2 + d.oxP2));
-    const oy = H * 0.55 + H * (d.oyA1 * Math.sin(t * d.oyF1 + d.oyP1)
-                             + d.oyA2 * Math.sin(t * d.oyF2 + d.oyP2));
-    return {{ ox, oy, sx, sy }};
-  }}
-
-  // project a bird's curve coord to a screen point at curve-time t.
-  // at t=0 each bird sits at the logo bbox (with small jitter so they don't all
-  // stack on one pixel); as t grows the birth weight decays exponentially and
-  // the bird settles into its natural harmonograph trajectory. since each bird
-  // has unique oscillator frequencies, they burst outward in different directions.
-  function projectAt(f, t, v) {{
-    const [x, y] = pt(f, t);
-    const natX = v.ox + x * v.sx;
-    const natY = v.oy + y * v.sy;
-    const k = Math.exp(-f.birthRate * t);  // 1 at birth → 0 once settled
-    const logoX = LOGO.x + LOGO.w * (0.5 + f.jitterFx);
-    const logoY = LOGO.y + LOGO.h * (0.5 + f.jitterFy);
-    return [natX + (logoX - natX) * k, natY + (logoY - natY) * k];
-  }}
-
-  let flock = makeFlock();
-  let last = performance.now();
-
-  const PACE = 0.40;
-
-  // small head-start so canvas isn't empty on load. kept short so it doesn't
-  // dump a wad of curve onto the page before the user even sees it.
-  function prerender(seconds) {{
+  function draw(now = 9000) {{
+    const t = reduced ? 1.1 : now * 0.00009;
+    ctx.clearRect(0, 0, W, H);
     ctx.lineCap = 'round';
-    const dt = 0.04;
-    for (const f of flock.birds) {{
-      ctx.strokeStyle = f.stroke;
-      ctx.lineWidth = f.lineWidth;
+    ctx.lineJoin = 'round';
+    for (let loop = 0; loop < 3; loop++) {{
       ctx.beginPath();
-      let first = true;
-      for (let tt = 0; tt <= seconds; tt += dt) {{
-        const v = viewAt(tt);
-        const [px, py] = projectAt(f, tt, v);
-        if (first) {{ ctx.moveTo(px, py); first = false; }}
-        else ctx.lineTo(px, py);
+      for (let step = 0; step <= 150; step++) {{
+        const u = step / 150 * Math.PI * 2;
+        const [x, y] = point(loop, u, t);
+        if (step === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
       }}
+      ctx.globalAlpha = 0.26 + loop * 0.12;
+      ctx.strokeStyle = colours[loop];
+      ctx.lineWidth = 1 + loop * 0.35;
       ctx.stroke();
-    }}
-    flock.t = seconds;
-  }}
-  // no prerender — every bird starts as a single dot at the logo and the burst
-  // happens entirely in real-time so there are no pre-drawn lines on load
 
-  function step(now) {{
-    const rawDt = Math.min(0.05, (now - last) / 1000);
-    last = now;
-    // global tempo LFO — speeds up and slows down ~every 60s
-    const tempoLfo = 0.55 + 0.55 * (0.5 + 0.5 * Math.sin(flock.t * 0.10));
-    const dt = rawDt * PACE * tempoLfo;
-
-    if (flock.phase === 'draw') {{
-      // continuous fade so tails clear; rate breathes via a slow LFO. higher
-      // values here = ghost-trails actually disappear instead of asymptoting
-      const tt = flock.t;
-      const fadeAlpha = 0.0060 + 0.0050 * (0.5 + 0.5 * Math.sin(tt * 0.07));
-      ctx.fillStyle = 'rgba(251,250,247,' + fadeAlpha.toFixed(4) + ')';
-      ctx.fillRect(0, 0, W, H);
-
-      const t = flock.t;
-      const steps = 5;
-      const sdt = dt / steps;
-      ctx.lineCap = 'round';
-      for (const f of flock.birds) {{
-        const aLfo = 0.5 + 0.5 * Math.sin(tt * f.aF + f.aP);
-        const wLfo = 0.5 + 0.5 * Math.sin(tt * f.wF + f.wP);
-        const gLfo = Math.max(0, Math.sin(tt * f.gF + f.gP) - 0.55) / 0.45;
-        ctx.globalAlpha = f.baseAlpha * (0.45 + 0.55 * aLfo);
-        ctx.strokeStyle = f.stroke;
-        ctx.lineWidth = f.lineWidth * (0.7 + 0.9 * wLfo);
-        if (gLfo > 0) {{ ctx.shadowColor = f.shadow; ctx.shadowBlur = 10 * gLfo; }}
-        else ctx.shadowBlur = 0;
-        ctx.beginPath();
-        const v0 = viewAt(t);
-        const [px0, py0] = projectAt(f, t, v0);
-        ctx.moveTo(px0, py0);
-        for (let i = 1; i <= steps; i++) {{
-          const tn = t + i * sdt;
-          const v = viewAt(tn);
-          const [pxn, pyn] = projectAt(f, tn, v);
-          ctx.lineTo(pxn, pyn);
-        }}
-        ctx.stroke();
-      }}
-      ctx.globalAlpha = 1;
-      ctx.shadowBlur = 0;
-      flock.t += dt;
-      if (flock.t * 1000 > flock.lifeMs) {{ flock.phase = 'fade'; flock.fadeStart = now; }}
-    }} else {{
-      const k = Math.min(1, (now - flock.fadeStart) / 2300);
-      ctx.fillStyle = 'rgba(251,250,247,' + (0.040 + k * 0.080).toFixed(3) + ')';
-      ctx.fillRect(0, 0, W, H);
-      if (k >= 1) {{
-        ctx.fillStyle = PAPER;
-        ctx.fillRect(0, 0, W, H);
-        flock = makeFlock();
-      }}
-    }}
-    raf = requestAnimationFrame(step);
-  }}
-
-  let raf;
-  if (reduced) {{
-    for (const f of flock.birds) {{
-      ctx.strokeStyle = f.stroke;
-      ctx.lineWidth = f.lineWidth;
+      const markerU = (t * (1.4 + loop * 0.18) + loop * 1.7) % (Math.PI * 2);
+      const [mx, my] = point(loop, markerU, t);
+      ctx.globalAlpha = 0.82;
+      ctx.fillStyle = colours[loop];
       ctx.beginPath();
-      let first = true;
-      for (let tt = 0; tt < 18; tt += 0.02) {{
-        const v = viewAt(tt);
-        const [px, py] = projectAt(f, tt, v);
-        if (first) {{ ctx.moveTo(px, py); first = false; }}
-        else ctx.lineTo(px, py);
-      }}
-      ctx.stroke();
+      ctx.arc(mx, my, 2.2 + loop * 0.35, 0, Math.PI * 2);
+      ctx.fill();
     }}
-  }} else {{
-    raf = requestAnimationFrame(step);
+    ctx.globalAlpha = 1;
+    if (!reduced) requestAnimationFrame(draw);
   }}
+
+  resize();
+  window.addEventListener('resize', () => {{ resize(); if (reduced) draw(); }});
+  draw();
 }})();
 </script>
 </body></html>"""
@@ -689,7 +565,17 @@ def _aggregate_samples() -> dict:
             data = json.loads(idx_path.read_text())
         except Exception:
             continue
-        for e in data.get("samples", []):
+        samples = data.get("samples", [])
+        # Old analyses retain their large raw corpus on disk. Show only their
+        # curated highlights here. New analyses already have a small strategy set.
+        if not data.get("strategy"):
+            highlights_path = idx_path.parent / "highlights" / "highlights.json"
+            if highlights_path.exists():
+                try:
+                    samples = json.loads(highlights_path.read_text()).get("picks", samples)
+                except (OSError, json.JSONDecodeError):
+                    pass
+        for e in samples:
             row = dict(e)
             row["song_slug"] = song_slug
             row["audio_url"] = f"/analysis/{song_slug}/samples/{e['file']}"
@@ -918,16 +804,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(html.encode("utf-8"))
             return
         if self.path.startswith("/api/status"):
+            jobs = _refresh_jobs()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps(list(JOBS.values())).encode())
+            self.wfile.write(json.dumps(jobs).encode())
             return
         # plain-text log tail for a single job — used by the /jobs/<jid> viewer
         # and curl-able directly. ?n=N caps the line count (default 200).
         m = re.match(r"^/api/jobs/([0-9a-f]{6,16})/log", self.path)
         if m:
             jid = m.group(1)
+            _refresh_jobs()
             job = JOBS.get(jid)
             if not job:
                 self.send_error(404, "no such job")
@@ -951,6 +839,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         m = re.match(r"^/jobs/([0-9a-f]{6,16})$", self.path)
         if m:
             jid = m.group(1)
+            _refresh_jobs()
             job = JOBS.get(jid)
             if not job:
                 self.send_error(404, "no such job")
@@ -1316,54 +1205,44 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not src or (not is_url and not Path(src).is_file()):
             self.send_error(400, "src must be an http(s) URL or an existing audio file path")
             return
+        source_key = _source_key(src)
+        for existing in _refresh_jobs():
+            if existing.get("status") in ACTIVE_STATUSES and existing.get("source_key") == source_key:
+                self.send_response(303)
+                self.send_header("Location", f"/jobs/{existing['id']}")
+                self.end_headers()
+                return
+
         jid = uuid.uuid4().hex[:8]
         log_path = JOBS_DIR / f"{jid}.log"
+        events_path = JOBS_DIR / f"{jid}.events.jsonl"
         # store a short label for the jobs table — file basename for local re-analyses
         label = src if is_url else Path(src).name
         job = {
             "id": jid, "url": label, "src": src, "is_url": is_url,
-            "status": "running", "log": str(log_path),
-            "started": time.time(), "pid": None, "rc": None,
+            "source_key": source_key,
+            "status": "queued", "log": str(log_path), "events": str(events_path),
+            "stage": "queued", "progress": 0,
+            "started": time.time(), "pid": None, "child_pid": None, "rc": None,
         }
-        JOBS[jid] = job
-        _persist_jobs()
-        print(f"  [job {jid}] start  · {label}  · log → {log_path.relative_to(ROOT)}")
-
-        def run():
-            try:
-                with log_path.open("wb") as lf:
-                    # echo command + start time at the top of the log so it's self-describing
-                    header = (
-                        f"# job {jid}\n# started {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
-                        f"# cmd: ./analyze.sh {src} --chop-mode highlights\n\n"
-                    )
-                    lf.write(header.encode())
-                    lf.flush()
-                    # `highlights` runs grid+oneshots+loops+curation so the report has
-                    # scored loops and a curated "highlights" tab — without it the samples
-                    # browser shows unscored oneshots only and looks empty per stem
-                    proc = subprocess.Popen(
-                        ["./analyze.sh", src, "--chop-mode", "highlights"],
-                        cwd=str(ROOT),
-                        stdout=lf, stderr=subprocess.STDOUT,
-                    )
-                    job["pid"] = proc.pid
-                    _persist_jobs()
-                    rc = proc.wait()
-                job["rc"] = rc
-                job["status"] = "done" if rc == 0 else "error"
-            except Exception as e:
-                job["status"] = "error"
-                job["error"] = str(e)
-                print(f"  [job {jid}] crashed · {e}", file=sys.stderr)
-            job["ended"] = time.time()
-            elapsed = int(job["ended"] - job["started"])
-            print(f"  [job {jid}] {job['status']:7s} · {label}  · {elapsed}s  · rc={job.get('rc')}")
-            _persist_jobs()
-
-        threading.Thread(target=run, daemon=True).start()
+        _persist_job(job)
+        print(f"  [job {jid}] queued · {label} · log → {log_path.relative_to(ROOT)}")
+        try:
+            subprocess.Popen(
+                [sys.executable, str(ROOT / "job_runner.py"), str(job_path(JOBS_DIR, jid))],
+                cwd=ROOT,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except Exception as e:
+            job.update({
+                "status": "error", "error": f"Could not start the job runner: {e}",
+                "ended": time.time(),
+            })
+            _persist_job(job)
         self.send_response(303)
-        self.send_header("Location", "/")
+        self.send_header("Location", f"/jobs/{jid}")
         self.end_headers()
 
 
