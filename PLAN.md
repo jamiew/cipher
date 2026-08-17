@@ -2,25 +2,25 @@
 
 > See `README.md` for the elevator-pitch / quickstart.
 
-## Current state — 2026-07-13 (after modernization pass)
+## Current state, 16 August 2026
 
-**Corpus**: 14 songs analyzed; all 14 have strategy outputs (`eval/samples-{phrase,onset-snap,musical}/index.json`). Source media lives in `media/` (yt-dlp downloads land there).
+The live corpus uses one curated `musical` sample set per song. It favours clear drum hits, vocal phrases and repeating musical phrases.
 
 **Eval harness**: `evaluate_chops.py` computes `mir_eval` onset precision/recall/F1 per (strategy, stem), cached per source-stem wav. Precision surfaces in `review.html` summary table.
 
 **Vocal onset gap: fixed.** Vocal phrase starts now snap to spectral-flux onsets within 250ms (`_vocal_phrases`) and record `onset_align_ms`. Measured: confused 0.562 → 0.75, jolene 0.812 → 0.938. Other stems remain 1.00 by construction. Re-run `evaluate_chops.py` per song to refresh metrics.
 
-**Reward model**: `ratings.json` is back (journal + `.bak` + backup-on-write shipped in `rate.py`); `reward_model.npz` / `training_summary.json` still quarantined as `.stale` — rate fresh pairs and press `T` to retrain. The first-rating duplication bug in `_append_entry` is fixed and the journal was purged of pre-isolation test fixtures.
+The rating journal remains the source of truth. Stable sample IDs and an alias map recover ratings after re-chops where there is a confident match. Training uses both single votes and pairwise choices.
 
-**Rating UI**: feed / lanes / table / pads view modes (`M` cycles), vote counts, tweak + loop toggles — the July UI wave. Phase 1 of the virtual-samples plan (tweak handles + reason tags) shipped earlier.
+The rating UI supports feed, lanes, table and pad views. It now has a practical mobile layout and loads 4 feed items at a time.
 
-**Working slash command**: `/self-improve` runs the full eval+diagnose+ship+journal loop. State persists to `.claude/skills/self-improve/journal.md`.
+Jobs use quick, standard or full profiles. Standard omits MuScriptor. Basic Pitch batches stems to reduce model starts.
 
 ### Next-run priorities (live)
 
-1. **Retrain the reward model** — rate fresh pairs, press `T`; unquarantine the `.stale` files once retrained.
-2. **Re-chop the corpus** so all 14 songs pick up the vocal onset snap (`./chop.sh --all`).
-3. **MuScriptor: shipped.** Runs in the analyze pipeline after basic-pitch, producing `mix_muscriptor.mid` — labeled per-instrument tracks (incl. drums) from the full mix at the detected tempo, ~3.7x realtime on CPU. Trial verdict vs basic-pitch: complementary, keep both (muscriptor gets drums + instrument names; basic-pitch is per-stem and 10x faster). Weights are a gated one-time HF download (`run_muscriptor` docstring has the steps; `HF_HUB_DISABLE_XET=1` is set automatically — the xet backend 401s on gated repos). Possible next: use the labeled note events for chop metadata / phrase alignment (PLAN §virtual-samples).
+1. Move the remaining large inline HTML into static assets.
+2. Add source-level caches for key, chord and beat analysis.
+3. Consider FLAC for archived stems after measuring decode costs.
 
 ### Recently shipped (2026-07-13)
 

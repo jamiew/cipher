@@ -22,6 +22,7 @@ def main(job_file: str) -> int:
     job = json.loads(path.read_text(encoding="utf-8"))
     log_path = Path(job["log"])
     events_path = Path(job["events"])
+    profile = job.get("profile", "standard")
 
     job.update({"status": "running", "pid": os.getpid(), "stage": "starting"})
     save_job(jobs_dir, job)
@@ -38,9 +39,9 @@ def main(job_file: str) -> int:
             log.write(f"# job {job['id']}\n")
             log.write(f"# started {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
             log.write(f"# source {job['src']}\n")
-            log.write("# mode curated\n\n")
+            log.write(f"# mode curated · profile {profile}\n\n")
             proc = subprocess.Popen(
-                ["./analyze.sh", job["src"], "--chop-mode", "curated"],
+                ["./analyze.sh", job["src"], "--chop-mode", "curated", "--profile", profile],
                 cwd=ROOT,
                 stdout=log,
                 stderr=subprocess.STDOUT,

@@ -16,9 +16,18 @@ dependencies = [
     "pretty-midi>=0.2.11",
     "pyloudnorm>=0.2.0",
     "soundfile>=0.13.1",
-    "torchcodec>=0.11.1",
     "yt-dlp>=2026.3.17",
 ]
 
 [dependency-groups]
-dev = ["ruff>=0.14"]
+dev = ["pytest>=9.0", "ruff>=0.14"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = ["analysis", "media"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+python_files = ["test_*.py"]
+testpaths = ["."]

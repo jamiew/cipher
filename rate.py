@@ -11,7 +11,8 @@ Storage:
   bt_scores.json  — solved BT skill per sample_id (rebuilt from ratings.json)
   reward_model.npz — numpy weights for the ridge regressor on features (optional)
 
-Sample IDs are stable: f"{song_slug}|{strategy}|{relative_path}".
+Sample IDs use song, stem, sample kind and a 100ms source-time bucket. A saved
+alias map reconnects older path-based IDs after sample rebuilds.
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ from pathlib import Path
 
 import numpy as np
 
+from sample_ids import apply_aliases, build_alias_map, legacy_sample_id, stable_sample_id
+
 ROOT = Path(__file__).parent.resolve()
 RATE_DIR = ROOT / "analysis" / "_rate"
 RATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -34,6 +37,7 @@ RATINGS_PATH = RATE_DIR / "ratings.json"
 SAMPLES_PATH = RATE_DIR / "samples.json"
 BT_PATH = RATE_DIR / "bt_scores.json"
 MODEL_PATH = RATE_DIR / "reward_model.npz"
+SAMPLE_ID_MAP_PATH = RATE_DIR / "sample_id_map.json"
 
 _lock = threading.Lock()
 
@@ -90,7 +94,9 @@ def discover_samples(force: bool = False, include_raw: bool = False) -> list[dic
     the rating pool unless explicitly requested.
     """
     if not force and SAMPLES_PATH.exists():
-        return json.loads(SAMPLES_PATH.read_text())
+        cached = json.loads(SAMPLES_PATH.read_text())
+        if all("|v2|" in sample.get("id", "") for sample in cached):
+            return cached
 
     out: list[dict] = []
     analysis_root = ROOT / "analysis"
@@ -122,7 +128,8 @@ def discover_samples(force: bool = False, include_raw: bool = False) -> list[dic
                 else manifest.get("strategy") or "raw"
             )
             for s in manifest.get("samples", []):
-                sid = f"{song_dir.name}|{strategy}|{s['file']}"
+                sid = stable_sample_id(song_dir.name, s)
+                old_id = legacy_sample_id(song_dir.name, strategy, s["file"])
                 wav_path = samples_dir / s["file"]
                 if not wav_path.exists():
                     continue
@@ -135,6 +142,7 @@ def discover_samples(force: bool = False, include_raw: bool = False) -> list[dic
                 dur_sec = float(s.get("dur_sec", 0.0) or 0.0)
                 out.append({
                     "id": sid,
+                    "legacy_id": old_id,
                     "song": song_dir.name,
                     "strategy": strategy,
                     "stem": stem,
@@ -143,6 +151,7 @@ def discover_samples(force: bool = False, include_raw: bool = False) -> list[dic
                     "category": _categorize(stem, mode, bars, dur_sec),
                     "wav_url": "/" + str(wav_path.relative_to(ROOT)),
                     "rel_path": s["file"],
+                    "start_sec": float(s.get("start_sec", 0.0) or 0.0),
                     "mfcc_mean": s.get("mfcc_mean"),
                     "features": {
                         "dur_sec": s.get("dur_sec", 0.0),
@@ -157,6 +166,8 @@ def discover_samples(force: bool = False, include_raw: bool = False) -> list[dic
                     },
                 })
     SAMPLES_PATH.write_text(json.dumps(out, indent=2))
+    aliases, health = build_alias_map(_load_ratings_raw(), out)
+    SAMPLE_ID_MAP_PATH.write_text(json.dumps({"version": 2, "health": health, "aliases": aliases}, indent=2))
     return out
 
 
@@ -171,7 +182,7 @@ RATINGS_BAK_PATH = RATE_DIR / "ratings.json.bak"
 RATINGS_JOURNAL_PATH = RATE_DIR / "ratings.journal.jsonl"
 
 
-def load_ratings() -> list[dict]:
+def _load_ratings_raw() -> list[dict]:
     """Read ratings.json. If primary is missing or corrupt, fall back to .bak, then
     rebuild from the append-only journal as last resort. Never raises on user data."""
     for path in (RATINGS_PATH, RATINGS_BAK_PATH):
@@ -195,6 +206,26 @@ def load_ratings() -> list[dict]:
             print(f"  [rate] recovered {len(out)} entries from journal")
             return out
     return []
+
+
+def load_ratings() -> list[dict]:
+    """Load ratings and resolve legacy sample IDs through the saved alias map."""
+    ratings = _load_ratings_raw()
+    if not SAMPLE_ID_MAP_PATH.exists():
+        return ratings
+    try:
+        aliases = json.loads(SAMPLE_ID_MAP_PATH.read_text()).get("aliases", {})
+    except (OSError, json.JSONDecodeError):
+        return ratings
+    return apply_aliases(ratings, aliases)
+
+
+def rating_health() -> dict:
+    """Describe how much saved feedback still resolves to the current catalog."""
+    discover_samples()
+    if not SAMPLE_ID_MAP_PATH.exists():
+        return {"referenced": 0, "resolved": 0, "unresolved": 0}
+    return json.loads(SAMPLE_ID_MAP_PATH.read_text()).get("health", {})
 
 
 def _append_entry(entry: dict) -> None:
@@ -447,12 +478,10 @@ def vote_counts() -> dict:
     return {"n_up": n_up, "n_down": n_down, "by_stem": by_stem, "ups": ups, "downs": downs}
 
 
-def pick_sample(stem_filter: str | None = None, strategy_filter: str | None = None,
-                song_filter: str | None = None, category_filter: str | None = None,
-                exclude_voted: bool = True) -> dict | None:
-    """Pick one sample for the single-sample UI. Honors filters and (by default) excludes
-    samples already thumbs-voted on. If a reward model exists, uses softmax(score) to focus
-    on the predicted-top region; else uniform random."""
+def filtered_samples(stem_filter: str | None = None, strategy_filter: str | None = None,
+                     song_filter: str | None = None, category_filter: str | None = None,
+                     exclude_voted: bool = True) -> list[dict]:
+    """Return the current catalog after applying the shared UI filters."""
     samples = discover_samples()
     if stem_filter:
         samples = [s for s in samples if s["stem"] == stem_filter]
@@ -465,6 +494,25 @@ def pick_sample(stem_filter: str | None = None, strategy_filter: str | None = No
     if exclude_voted:
         skip = voted_ids()
         samples = [s for s in samples if s["id"] not in skip]
+    return samples
+
+
+def list_samples(limit: int = 100, **filters) -> list[dict]:
+    """Return one unique shuffled batch for dense browser views."""
+    samples = list(filtered_samples(**filters))
+    random.shuffle(samples)
+    return samples[:max(1, min(500, limit))]
+
+
+def pick_sample(stem_filter: str | None = None, strategy_filter: str | None = None,
+                song_filter: str | None = None, category_filter: str | None = None,
+                exclude_voted: bool = True) -> dict | None:
+    """Pick one sample, favouring predicted high scorers when a model exists."""
+    samples = filtered_samples(
+        stem_filter=stem_filter, strategy_filter=strategy_filter,
+        song_filter=song_filter, category_filter=category_filter,
+        exclude_voted=exclude_voted,
+    )
     if not samples:
         return None
     model = _load_model()
@@ -603,23 +651,41 @@ def _feat_vec(sample: dict) -> np.ndarray:
     return np.array(vec + stem_oh + list(mfcc[:N_MFCC]), dtype=np.float32)
 
 
-def train_reward(min_ratings: int = 50) -> dict:
-    """Solve BT → fit ridge regression on features → skill. Returns summary."""
+def train_reward(min_ratings: int = 20) -> dict:
+    """Fit a reward model from both thumbs votes and pair comparisons."""
     ratings = load_ratings()
-    if len(ratings) < min_ratings:
-        return {"status": "insufficient_data", "n_ratings": len(ratings), "need": min_ratings}
     scores = update_bt()
     samples = {s["id"]: s for s in discover_samples()}
 
-    X, y, ids = [], [], []
-    for sid, sk in scores.items():
-        s = samples.get(sid)
-        if s is None:
+    targets: dict[str, list[float]] = {}
+    usable_signals = 0
+    for rating in ratings:
+        if rating.get("kind") != "single":
             continue
-        X.append(_feat_vec(s))
-        y.append(sk)
+        sid = rating.get("sample_id")
+        if sid not in samples or rating.get("vote") not in ("up", "down"):
+            continue
+        targets.setdefault(sid, []).append(1.0 if rating["vote"] == "up" else -1.0)
+        usable_signals += 1
+    for sid, score in scores.items():
+        if sid in samples:
+            targets.setdefault(sid, []).append(float(score))
+            usable_signals += 1
+
+    if usable_signals < min_ratings:
+        return {
+            "status": "insufficient_data",
+            "n_ratings": len(ratings),
+            "n_usable_signals": usable_signals,
+            "need": min_ratings,
+        }
+
+    X, y, ids = [], [], []
+    for sid, values in targets.items():
+        X.append(_feat_vec(samples[sid]))
+        y.append(float(np.mean(values)))
         ids.append(sid)
-    if len(X) < 10:
+    if len(X) < 8:
         return {"status": "not_enough_rated_samples", "n": len(X)}
     X = np.stack(X)
     y = np.array(y, dtype=np.float32)
@@ -648,6 +714,7 @@ def train_reward(min_ratings: int = 50) -> dict:
     summary = {
         "status": "trained",
         "n_ratings": len(ratings),
+        "n_usable_signals": usable_signals,
         "n_rated_samples": len(X),
         "n_all_samples": len(all_samples),
         "fit_residual_rms": float(np.sqrt(np.mean((Xb @ w - y) ** 2))),
@@ -685,18 +752,18 @@ def _softmax(x: np.ndarray) -> np.ndarray:
 
 
 RATING_HTML = r"""<!doctype html>
-<html><head><title>Cipher — Rate Samples</title>
-<meta charset="utf-8">
+<html lang="en"><head><title>Cipher — Rate Samples</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{
   --paper:#fbfaf7; --paper-2:#f4f2ec; --paper-3:#ebe8e0;
-  --ink:#16140f; --ink-soft:#56524a; --ink-faint:#a09c92;
+  --ink:#16140f; --ink-soft:#56524a; --ink-faint:#706c63;
   --rule:#d4d0c4; --rule-soft:#e4e0d4;
   --accent:#7a1b14; --accent-2:#b8431e; --gold:#c89529; --gold-soft:#f4dc92;
   --good:#2d7a3e; --bad:#7a1b14;
   /* stem palette — matches analyze.py's stem_colors so the embed harmonizes with the surrounding song report */
-  --stem-vocals:#e35d6a; --stem-drums:#6c757d; --stem-bass:#8b5cf6;
-  --stem-guitar:#f59e0b; --stem-piano:#10b981; --stem-other:#5b8def;
+  --stem-vocals:#ad3040; --stem-drums:#545b62; --stem-bass:#6132bf;
+  --stem-guitar:#8a5200; --stem-piano:#087452; --stem-other:#35649e;
 }
 *{box-sizing:border-box}
 body{font:14px/1.5 'JetBrains Mono', ui-monospace, monospace;background:var(--paper);color:var(--ink);margin:0;padding:0;min-height:100vh}
@@ -818,8 +885,8 @@ body.song-scoped #tableView td.col-song{display:none}
 .pad{display:flex;align-items:center;justify-content:flex-start;gap:6px;padding:8px 10px;background:var(--paper);color:var(--ink);border:1px solid var(--rule);border-radius:5px;cursor:pointer;font-family:inherit;font-size:11px;text-align:left;transition:all 0.1s}
 .pad:hover{border-color:var(--accent);color:var(--accent)}
 .pad.on{background:var(--accent);color:var(--paper);border-color:var(--accent)}
-.pad .num{font-size:9px;opacity:0.55;font-variant-numeric:tabular-nums;margin-left:auto}
-.pad.on .num{opacity:0.75}
+.pad .num{font-size:9px;color:var(--ink-soft);font-variant-numeric:tabular-nums;margin-left:auto}
+.pad.on .num{color:var(--paper)}
 .pad.good:hover{border-color:var(--good);color:var(--good);background:rgba(45,122,62,0.06)}
 .pad.bad:hover{border-color:var(--bad);color:var(--bad);background:rgba(122,27,20,0.06)}
 .pad-separator{height:1px;background:var(--rule-soft);margin:4px 2px}
@@ -854,6 +921,7 @@ body.song-scoped #tableView td.col-song{display:none}
 .pill.stem.s-guitar{color:var(--stem-guitar)}
 .pill.stem.s-piano{color:var(--stem-piano)}
 .pill.stem.s-other{color:var(--stem-other)}
+.pill.stem[class*="s-"]{color:var(--ink)}
 .pill.stem::before{content:"●";margin-right:5px;color:currentColor;font-size:7px;vertical-align:1px}
 /* left-rail stem pads tint when active */
 .stem-pad[data-stem=vocals].on{background:var(--stem-vocals);border-color:var(--stem-vocals)}
@@ -933,6 +1001,33 @@ body.song-scoped #tableView td.col-song{display:none}
 .helpkeys{margin-top:18px;font-size:10px;color:var(--ink-faint);line-height:1.7}
 /* tweak region cursor in wavesurfer */
 .tweaking [part="region"]{cursor:ew-resize}
+@media (max-width:700px){
+  header{padding:7px 8px;gap:6px;align-items:center}
+  header h1{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  .readout,.kbd{display:none}
+  .modeTabs{order:1;overflow-x:auto;max-width:100%}
+  .modeTab{padding:7px 10px}
+  .hdrbtns{order:2;width:100%;overflow-x:auto;flex-wrap:nowrap}
+  .hdrbtns button{min-height:38px;white-space:nowrap}
+  .shell{display:block;padding:8px 8px 120px}
+  #leftRail{position:sticky;top:88px;z-index:4;display:flex;flex-direction:row;overflow-x:auto;padding:6px;border-radius:6px;margin-bottom:8px;background:var(--paper)}
+  #leftRail .rail-h,#leftRail .pad-separator{display:none}
+  #leftRail .pad{flex:0 0 auto;min-height:38px;padding:6px 10px}
+  #rightRail{position:fixed;z-index:12;left:0;right:0;top:auto;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);gap:5px;border-radius:0;padding:7px 8px max(7px,env(safe-area-inset-bottom));box-shadow:0 -5px 18px #0002}
+  #rightRail .rail-h,#rightRail .pad-separator,#rightRail .pad{display:none}
+  #rightRail .pad[data-action="up"],#rightRail .pad[data-action="down"],#rightRail .pad[data-action="prev"],#rightRail .pad[data-action="next"]{display:flex;min-height:44px;justify-content:center}
+  .card{padding:10px;min-height:46px}
+  .card.focus{padding:13px}
+  .cardHead .song{white-space:normal}
+  .player{gap:7px}
+  .timeReadout{min-width:55px}
+  .panel,.panel.wide{width:100%;padding:16px}
+  #tableView>div{overflow-x:auto;padding:10px 8px!important}
+  #tableBody{min-width:720px}
+  .padsGrid{grid-template-columns:repeat(2,1fr);gap:7px}
+  #padsView{padding:10px 8px 100px}
+  .feedFooter{display:none}
+}
 </style></head>
 <body>
 <header>
@@ -952,9 +1047,10 @@ body.song-scoped #tableView td.col-song{display:none}
     <button id="helpBtn" title="keyboard shortcuts (?)">? <span class="kbd">?</span></button>
   </div>
 </header>
+<main aria-label="Sample rating">
 <div id="feedView" class="view on">
 <div class="shell">
-  <aside class="rail" id="leftRail">
+  <aside class="rail" id="leftRail" aria-label="Sample filters">
     <div class="rail-h">stem</div>
     <button class="pad stem-pad" data-stem="">all <span class="num"></span></button>
     <button class="pad stem-pad" data-stem="drums">drums <span class="num"></span></button>
@@ -976,9 +1072,9 @@ body.song-scoped #tableView td.col-song{display:none}
     <button class="pad cat-pad" data-cat="loop">loop</button>
   </aside>
 
-  <main class="feed" id="feed"></main>
+  <div class="feed" id="feed"></div>
 
-  <aside class="rail" id="rightRail">
+  <aside class="rail" id="rightRail" aria-label="Sample actions">
     <div class="rail-h">vote</div>
     <button class="pad good" data-action="up" title="vote good (↑)">↑ good <span class="num">W</span></button>
     <button class="pad bad" data-action="down" title="vote bad (↓)">↓ bad <span class="num">X</span></button>
@@ -1039,10 +1135,10 @@ body.song-scoped #tableView td.col-song{display:none}
 
 <div class="panel" id="filtersPanel">
   <h2>filters <button class="closebtn" data-close>×</button></h2>
-  <div class="filterRow"><label>stem</label><select id="fStem"></select></div>
-  <div class="filterRow"><label>category</label><select id="fCategory"></select></div>
-  <div class="filterRow"><label>strategy</label><select id="fStrategy"></select></div>
-  <div class="filterRow"><label>song</label><select id="fSong"></select></div>
+  <div class="filterRow"><label for="fStem">stem</label><select id="fStem" aria-label="Stem"></select></div>
+  <div class="filterRow"><label for="fCategory">category</label><select id="fCategory" aria-label="Category"></select></div>
+  <div class="filterRow"><label for="fStrategy">strategy</label><select id="fStrategy" aria-label="Strategy"></select></div>
+  <div class="filterRow"><label for="fSong">song</label><select id="fSong" aria-label="Song"></select></div>
   <div class="filterRow"><label></label><button class="actbtn" id="clearFiltersBtn">clear all (Shift+F)</button></div>
   <div class="filterRow"><label></label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="excludeVotedCb" checked> hide already-voted</label></div>
   <p class="muted" style="margin-top:14px;font-size:10px">changing a filter reloads the feed from the top</p>
@@ -1083,6 +1179,7 @@ body.song-scoped #tableView td.col-song{display:none}
     <tr><td><span class="kbd">Esc</span></td><td>cancel tag row / close panel</td></tr>
   </table>
 </div>
+</main>
 
 <script type="module">
 import WaveSurfer from 'https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.esm.js';
@@ -1094,7 +1191,7 @@ const DEFAULTS = {
   autoplay: true, volume: 0.9, playbackRate: 1.0,
   gapMs: 200, autoAdvance: true,
   requireTags: false,        // false: vote immediately; true: pop chip row first
-  pageSize: 12,
+  pageSize: 4,
   filters: {stem:'', category:'', strategy:'', song:''},
   excludeVoted: true,
 };
@@ -1676,9 +1773,9 @@ function renderSettings(){
   for (const r of rows) {
     const v = settings[r.k];
     let input='', valStr='';
-    if (r.type === 'range') { input = `<input type="range" data-k="${r.k}" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}">`; valStr = (typeof v==='number')?(Number.isInteger(v)?v:v.toFixed(2)):v; }
-    else if (r.type === 'bool') { input = `<input type="checkbox" data-k="${r.k}" ${v?'checked':''}>`; valStr = v?'on':'off'; }
-    else if (r.type === 'select') { input = `<select data-k="${r.k}">${r.opts.map(o => `<option value="${o}" ${o===v?'selected':''}>${o}</option>`).join('')}</select>`; valStr = v; }
+    if (r.type === 'range') { input = `<input type="range" aria-label="${r.label}" data-k="${r.k}" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}">`; valStr = (typeof v==='number')?(Number.isInteger(v)?v:v.toFixed(2)):v; }
+    else if (r.type === 'bool') { input = `<input type="checkbox" aria-label="${r.label}" data-k="${r.k}" ${v?'checked':''}>`; valStr = v?'on':'off'; }
+    else if (r.type === 'select') { input = `<select aria-label="${r.label}" data-k="${r.k}">${r.opts.map(o => `<option value="${o}" ${o===v?'selected':''}>${o}</option>`).join('')}</select>`; valStr = v; }
     html += `<div class="row"><label>${r.label}</label>${input}<span class="val" id="val_${r.k}">${valStr}</span></div>`;
   }
   html += `<div class="row"><label></label><button class="actbtn" id="resetSetBtn">reset to defaults</button><span></span></div>`;
@@ -1916,14 +2013,11 @@ async function populateLane(stem){
   for (const [k,v] of Object.entries(settings.filters)) if (v && k !== 'stem') qs.set(k, v);
   qs.set('stem', stem);
   qs.set('exclude_voted', settings.excludeVoted ? '1' : '0');
-  const seen = new Set();
+  qs.set('limit', LANE_LIMIT);
+  const response = await fetch('/api/rate/samples?' + qs.toString());
+  const batch = await response.json();
   let added = 0;
-  for (let i = 0; i < LANE_LIMIT * 2 && added < LANE_LIMIT; i++) {
-    const r = await fetch('/api/rate/sample?' + qs.toString() + '&_t=' + Date.now() + i);
-    const s = await r.json();
-    if (!s) break;
-    if (seen.has(s.id)) continue;
-    seen.add(s.id);
+  for (const s of batch) {
     buildLaneCard(stem, s);
     added++;
   }
@@ -2050,14 +2144,12 @@ async function renderPads(){
   if (settings.filters.strategy) qs.set('strategy', settings.filters.strategy);
   if (settings.filters.song) qs.set('song', settings.filters.song);
   qs.set('exclude_voted', settings.excludeVoted ? '1' : '0');
-  const seen = new Set();
+  qs.set('limit', 100);
+  const response = await fetch('/api/rate/samples?' + qs.toString());
+  const batch = await response.json();
   let filled = 0;
-  for (let attempt = 0; attempt < 200 && filled < 16; attempt++) {
-    const r = await fetch('/api/rate/sample?' + qs.toString() + '&_t=' + Date.now() + attempt);
-    const s = await r.json();
-    if (!s) break;
-    if (seen.has(s.id)) continue;
-    seen.add(s.id);
+  for (const s of batch) {
+    if (filled >= 16) break;
     // duration cap per stem keeps pad triggers feeling percussive
     if ((s.features?.dur_sec || 0) > sel.maxDur) continue;
     bindPad(filled, s);
@@ -2134,16 +2226,9 @@ async function renderTable(){
   const qs = new URLSearchParams();
   for (const [k,v] of Object.entries(settings.filters)) if (v) qs.set(k, v);
   qs.set('exclude_voted', settings.excludeVoted ? '1' : '0');
-  const seen = new Set();
-  tableRows = [];
-  for (let i = 0; i < 150; i++) {
-    const r = await fetch('/api/rate/sample?' + qs.toString() + '&_t=' + Date.now() + i);
-    const s = await r.json();
-    if (!s) break;
-    if (seen.has(s.id)) continue;
-    seen.add(s.id);
-    tableRows.push(s);
-  }
+  qs.set('limit', 150);
+  const response = await fetch('/api/rate/samples?' + qs.toString());
+  tableRows = await response.json();
   paintTable();
 }
 function paintTable(){
@@ -2301,15 +2386,15 @@ def standings() -> dict:
 
 
 FAVORITES_HTML = r"""<!doctype html>
-<html><head><title>Cipher — Favorites</title>
-<meta charset="utf-8">
+<html lang="en"><head><title>Cipher — Favorites</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{
   --paper:#fbfaf7; --paper-2:#f4f2ec; --paper-3:#ebe8e0;
-  --ink:#16140f; --ink-soft:#56524a; --ink-faint:#a09c92;
+  --ink:#16140f; --ink-soft:#56524a; --ink-faint:#706c63;
   --rule:#d4d0c4; --rule-soft:#e4e0d4;
   --accent:#7a1b14; --accent-2:#b8431e; --gold:#c89529; --gold-soft:#f4dc92;
-  --good:#2d7a3e;
+  --good:#1f6b33;
 }
 *{box-sizing:border-box}
 body{font:13px/1.5 'JetBrains Mono', ui-monospace, monospace;background:var(--paper);color:var(--ink);margin:0;padding:0}
@@ -2331,8 +2416,12 @@ td.num{font-variant-numeric:tabular-nums;text-align:right;color:var(--ink-soft)}
 tr:hover td{background:var(--paper-2)}
 .stem{display:inline-block;padding:2px 7px;border-radius:10px;font-size:10px;font-weight:600;background:var(--paper-2);border:1px solid var(--rule)}
 .stem-drums{color:#c33}.stem-bass{color:#06c}.stem-vocals{color:#639}
-.stem-guitar{color:#c60}.stem-piano{color:#393}.stem-other{color:#666}
+.stem-guitar{color:#8a5200}.stem-piano{color:#087452}.stem-other{color:#4f5963}
 audio{height:28px;vertical-align:middle}
+.preview{min-width:40px;min-height:36px;border:1px solid var(--rule);border-radius:999px;background:var(--paper);color:var(--accent);cursor:pointer}
+#fav-playerbar{position:fixed;left:10px;right:10px;bottom:10px;z-index:8;display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--ink);color:var(--paper);border-radius:7px;box-shadow:0 4px 18px #0004}
+#fav-playerbar audio{width:min(520px,70vw)}
+#fav-now{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .song{font-size:11px;color:var(--ink-soft);max-width:240px;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:middle}
 .dl{font-size:11px;color:var(--accent);text-decoration:none;padding:4px 8px;border:1px solid var(--rule);border-radius:3px}
 .dl:hover{background:var(--accent);color:var(--paper);border-color:var(--accent)}
@@ -2341,7 +2430,7 @@ audio{height:28px;vertical-align:middle}
 .filters select, .filters input{background:var(--paper);border:1px solid var(--rule);padding:4px 6px;font-family:inherit;font-size:12px;border-radius:3px}
 .score{font-weight:600;color:var(--good)}
 .score.neg{color:var(--accent)}
-.muted{opacity:.65}
+.muted{color:var(--ink-soft)}
 .stemstrip{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
 .stempill{background:var(--paper);border:1px solid var(--rule);padding:5px 11px;border-radius:14px;font-family:inherit;font-size:11px;cursor:pointer;color:var(--ink-soft);text-transform:lowercase;transition:all 0.1s}
 .stempill b{font-weight:600;color:var(--ink);margin-left:4px;font-variant-numeric:tabular-nums}
@@ -2354,6 +2443,20 @@ tbody tr.focused td{background:var(--gold-soft);box-shadow:inset 2px 0 0 var(--g
 tbody tr.focused:hover td{background:var(--gold-soft)}
 tbody tr td b{color:var(--good)}
 tbody tr td i{color:var(--accent);font-style:normal;font-weight:600}
+#content{max-width:100%;overflow-x:auto}
+@media (max-width:700px){
+  header{padding:10px;align-items:flex-start;gap:8px;flex-wrap:wrap}
+  .actions{width:100%;overflow-x:auto}
+  .actions a{white-space:nowrap;min-height:42px}
+  main{padding:12px 8px}
+  .filters{align-items:stretch}
+  .filters label{min-height:38px}
+  .filters label{min-width:0}
+  .filters label:nth-child(2){width:100%}
+  .filters label:nth-child(2) select{width:calc(100% - 34px);max-width:none}
+  .khint{display:none}
+  table{min-width:850px}
+}
 </style></head>
 <body>
 <header>
@@ -2373,6 +2476,7 @@ tbody tr td i{color:var(--accent);font-style:normal;font-weight:600}
   </div>
   <div id="content"></div>
 </main>
+<footer id="fav-playerbar"><span id="fav-now">Choose a favorite</span><audio id="fav-player" controls preload="none"></audio></footer>
 <script>
 let rows = [];
 const STATE_KEY = 'cipher.favorites.v1';
@@ -2428,7 +2532,7 @@ function render(){
   }
   const hdr = [
     ['bt_score','BT score'], ['stem','stem'], ['n_up','👍'], ['n_win','wins'],
-    ['n_down','👎'], ['dur_sec','dur'], ['rel_path','file'], [null,'preview'], [null,'']
+    ['n_down','👎'], ['dur_sec','dur'], ['rel_path','file'], [null,'preview'], [null,'download']
   ];
   let html = '<table><thead><tr>';
   for (const [k, label] of hdr) {
@@ -2450,7 +2554,7 @@ function render(){
       <td class="num">${r.n_down?`<i>${r.n_down}</i>`:'<span style="color:var(--ink-faint)">0</span>'}</td>
       <td class="num">${fmt(dur, 2)}s</td>
       <td><div class="song" title="${r.song}">${r.rel_path}</div><div class="song muted">${r.song}</div></td>
-      <td><audio controls preload="none" src="${r.wav_url}"></audio></td>
+      <td><button class="preview" type="button" aria-label="play ${r.rel_path}">▶</button></td>
       <td><a class="dl" href="${r.wav_url}" download title="download">↓</a></td>
     </tr>`;
   });
@@ -2459,17 +2563,10 @@ function render(){
   // wire row interactions
   document.querySelectorAll('tbody tr').forEach(tr => {
     tr.addEventListener('click', e => {
-      if (e.target.closest('audio') || e.target.closest('a.dl')) return;
+      if (e.target.closest('a.dl')) return;
       focusIdx = Number(tr.dataset.i);
       playRow(focusIdx);
       updateFocus();
-    });
-  });
-  // exclusive playback: pause everyone else when one starts
-  document.querySelectorAll('audio').forEach(a => {
-    a.addEventListener('play', () => {
-      if (currentAudio && currentAudio !== a) currentAudio.pause();
-      currentAudio = a;
     });
   });
 }
@@ -2483,10 +2580,14 @@ function updateFocus(){
 function playRow(i){
   const tr = document.querySelectorAll('tbody tr')[i];
   if (!tr) return;
-  const a = tr.querySelector('audio');
-  if (!a) return;
-  if (currentAudio && currentAudio !== a) { currentAudio.pause(); }
-  a.currentTime = 0;
+  const a = document.getElementById('fav-player');
+  if (a.dataset.url === tr.dataset.url && !a.paused) {
+    a.pause();
+    return;
+  }
+  a.src = tr.dataset.url;
+  a.dataset.url = tr.dataset.url;
+  document.getElementById('fav-now').textContent = tr.querySelector('.song')?.textContent || 'Favorite';
   a.play().catch(()=>{});
   currentAudio = a;
 }

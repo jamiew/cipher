@@ -13,10 +13,10 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
-from analyze import FAVICON_SVG
 from job_store import ACTIVE_STATUSES, job_path, load_jobs, save_job
+from ui_common import FAVICON_SVG
 
 ROOT = Path(__file__).parent.resolve()
 JOBS_DIR = ROOT / ".jobs"
@@ -24,6 +24,9 @@ JOBS_DIR.mkdir(exist_ok=True)
 JOBS: dict[str, dict] = {}
 JOBS_INDEX = JOBS_DIR / "jobs.json"
 JOBS_LOCK = threading.Lock()
+MAX_REQUEST_BYTES = 64 * 1024
+YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
+PUBLIC_ROOTS = (ROOT / "analysis", ROOT / "media")
 
 
 def _persist_job(job: dict) -> None:
@@ -65,6 +68,20 @@ def _source_key(src: str) -> str:
     if host == "youtu.be" and parts.path.strip("/"):
         return f"youtube:{parts.path.strip('/').split('/')[0]}"
     return f"url:{parts.scheme.lower()}://{host}{parts.path}?{parts.query}"
+
+
+def _validated_web_source(src: str) -> tuple[str, bool]:
+    """Validate browser-submitted sources and return the canonical value and URL flag."""
+    parts = urlsplit(src)
+    if parts.scheme in {"http", "https"}:
+        if (parts.hostname or "").lower() not in YOUTUBE_HOSTS:
+            raise ValueError("Only YouTube URLs are accepted in the web interface.")
+        return src, True
+    path = Path(src).expanduser().resolve()
+    media_root = (ROOT / "media").resolve()
+    if not path.is_file() or not path.is_relative_to(media_root):
+        raise ValueError("Local web analyses must use an existing file inside media/.")
+    return str(path), False
 
 
 def _tail(path: Path, n: int = 12) -> str:
@@ -219,7 +236,7 @@ const running = {json.dumps(status in ACTIVE_STATUSES)};
 const el = document.getElementById('log');
 async function refresh() {{
   try {{
-    const r = await fetch('/api/jobs/' + jid + '/log?n=2000', {{ cache: 'no-store' }});
+    const r = await fetch('/api/jobs/' + jid + '/log?n=300', {{ cache: 'no-store' }});
     const t = await r.text();
     el.textContent = t || '(log empty)';
     window.scrollTo(0, document.body.scrollHeight);
@@ -343,13 +360,10 @@ def render_homepage(port: int = 8765) -> str:
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Cipher · music analysis library</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,{FAVICON_SVG}">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..900,0..100;1,9..144,300..900,0..100&family=Instrument+Sans:ital,wght@0,400..700&family=JetBrains+Mono:wght@300..600&display=swap">
 <style>
   :root {{
     --paper:#fbfaf7; --paper-2:#f4f2ec; --paper-3:#ebe8e0;
-    --ink:#16140f; --ink-soft:#56524a; --ink-faint:#a09c92;
+    --ink:#16140f; --ink-soft:#56524a; --ink-faint:#706c63;
     --rule:#d4d0c4; --rule-soft:#e4e0d4;
     --accent:#7a1b14; --gold:#c89529;
   }}
@@ -372,6 +386,7 @@ def render_homepage(port: int = 8765) -> str:
   .new-form h2{{margin:0 0 0.5rem;font-family:'JetBrains Mono',monospace;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.2em;color:var(--accent);font-weight:500}}
   .new-form .row{{display:flex;gap:0.7rem;align-items:stretch}}
   .new-form input[type=url]{{flex:1;font-family:'Fraunces',Georgia,serif;font-style:italic;font-size:1.15rem;padding:0.55rem 0.9rem;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:3px}}
+  .new-form select{{font:0.78rem 'JetBrains Mono',ui-monospace,monospace;padding:0 0.7rem;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:3px}}
   .new-form input[type=url]:focus{{outline:none;border-color:var(--accent)}}
   .new-form button{{font-family:'JetBrains Mono',monospace;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.16em;background:var(--ink);color:var(--paper);border:none;padding:0 1.4rem;cursor:pointer;border-radius:3px;transition:background 0.12s}}
   .new-form button:hover{{background:var(--accent)}}
@@ -422,6 +437,9 @@ def render_homepage(port: int = 8765) -> str:
   .badge{{font-family:'JetBrains Mono',monospace;font-size:0.6rem;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink-faint);border:1px solid var(--rule);padding:1px 6px;border-radius:2px}}
 
   .empty{{text-align:center;padding:3rem;font-family:'Fraunces',Georgia,serif;font-style:italic;color:var(--ink-soft);font-size:1.1rem}}
+  .site-nav{{display:flex;gap:0.55rem;margin:0 0 1rem;flex-wrap:wrap}}
+  .site-nav a{{color:var(--accent);text-decoration:none;border:1px solid var(--rule);border-radius:999px;padding:0.3rem 0.75rem;font-size:0.78rem}}
+  .site-nav a:hover{{border-color:var(--accent);background:var(--paper-2)}}
   @media (max-width:720px){{
     html,body{{font-size:15px}}
     .wrap{{padding:1rem 1rem 4rem}}
@@ -433,6 +451,7 @@ def render_homepage(port: int = 8765) -> str:
     .new-form{{margin:0.75rem 0 2rem;padding:1rem}}
     .new-form .row{{flex-direction:column;gap:0.55rem}}
     .new-form input[type=url]{{min-width:0;width:100%;font-size:1rem;padding:0.7rem 0.75rem}}
+    .new-form select{{min-height:44px}}
     .new-form button{{min-height:46px;padding:0 1rem}}
     .new-form .hint{{font-size:0.82rem}}
     .jobs table,.jobs tbody{{display:block}}
@@ -464,13 +483,25 @@ def render_homepage(port: int = 8765) -> str:
   <canvas class="mast-art" aria-hidden="true"></canvas>
 </header>
 
+<nav class="site-nav" aria-label="Main navigation">
+  <a href="/samples">Browse samples</a>
+  <a href="/rate">Rate samples</a>
+  <a href="/rate/favorites">Favorites</a>
+</nav>
+
+<main>
 <form class="new-form" method="POST" action="/analyze">
   <h2>Analyze a new song</h2>
   <div class="row">
     <input type="url" name="url" placeholder="https://www.youtube.com/watch?v=..." required autofocus>
+    <select name="profile" aria-label="Analysis profile">
+      <option value="standard">Standard</option>
+      <option value="quick">Quick</option>
+      <option value="full">Full</option>
+    </select>
     <button type="submit">Run analysis</button>
   </div>
-  <div class="hint">runs safely in the background and keeps a small set of clear, repeated phrases and strong hits. you can restart this server without losing the job.</div>
+  <div class="hint">Standard adds lyrics and stem MIDI. Quick skips them. Full also runs the slower MuScriptor model. Jobs survive a server restart.</div>
 </form>
 
 {jobs_html}
@@ -482,6 +513,7 @@ def render_homepage(port: int = 8765) -> str:
 
 {empty}
 <div class="songs">{song_cards}</div>
+</main>
 
 </div>
 <script>
@@ -591,9 +623,9 @@ def render_samples_browser() -> str:
     """Self-contained HTML page: fetches /api/samples on load, renders a filterable table
     with audio previews. All JS is inline so there's no build step."""
     return """<!doctype html>
-<html><head><meta charset="utf-8"><title>samples — cross-song browser</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Samples · Cipher</title>
 <style>
-  body { font: 13px/1.4 -apple-system, sans-serif; margin: 0; padding: 16px; background: #fafafa; color: #222; }
+  body { font: 13px/1.4 system-ui, sans-serif; margin: 0; padding: 16px 16px 76px; background: #fafafa; color: #222; overflow-x:hidden; }
   h1 { font-size: 16px; margin: 0 0 12px; }
   .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 12px; background: #fff; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 12px; position: sticky; top: 0; z-index: 10; }
   .filters label { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: #555; }
@@ -603,10 +635,14 @@ def render_samples_browser() -> str:
   th { background: #f0f0f0; cursor: pointer; user-select: none; position: sticky; top: 60px; z-index: 5; }
   th.sorted { color: #06f; }
   td.num { font-variant-numeric: tabular-nums; text-align: right; }
-  audio { height: 24px; vertical-align: middle; }
+  .preview { min-width:42px; min-height:36px; border:1px solid #aaa; background:#fff; border-radius:999px; cursor:pointer; }
+  .preview.playing { background:#7a1b14; color:#fff; border-color:#7a1b14; }
+  #playerbar { position:fixed; left:12px; right:12px; bottom:10px; z-index:30; display:flex; gap:10px; align-items:center; padding:8px 12px; background:#16140f; color:#fff; border-radius:8px; box-shadow:0 4px 18px #0004; }
+  #playerbar audio { width:min(520px,70vw); height:34px; }
+  #now { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1; }
   .score-bar { display: inline-block; height: 10px; background: linear-gradient(90deg, #fc6, #6c6); border-radius: 2px; vertical-align: middle; margin-right: 4px; }
   tr:hover td { background: #f7f9ff; }
-  .count { color: #888; font-size: 11px; }
+  .count { color: #595959; font-size: 11px; }
   .stem-drums { color: #c33; } .stem-bass { color: #06c; } .stem-vocals { color: #639; }
   .stem-guitar { color: #c60; } .stem-piano { color: #393; } .stem-other { color: #666; }
   .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px solid #ccc; border-radius: 3px; background: #fff; color: #555; text-decoration: none; cursor: pointer; font-size: 12px; }
@@ -616,9 +652,27 @@ def render_samples_browser() -> str:
   .info-pop .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
   .info-pop .kv b { font-weight: 500; color: #666; }
   .info-pop .kv span { color: #222; word-break: break-word; }
+  @media (max-width: 700px) {
+    body { padding:10px 8px 76px; }
+    .filters { position:static; gap:8px; padding:10px; }
+    .filters label { min-height:36px; min-width:0; }
+    .filters select { max-width:210px; }
+    .filters label:first-child { width:100%; }
+    .filters label:first-child select { width:calc(100% - 38px); max-width:none; }
+    table { table-layout:fixed; }
+    th,td { padding:6px 4px; overflow:hidden; text-overflow:ellipsis; }
+    th { top:0; }
+    th:nth-child(n+9),td:nth-child(n+9),th:nth-child(3),td:nth-child(3),th:nth-child(16),td:nth-child(16) { display:none; }
+    th:nth-child(1),td:nth-child(1) { width:50px; }
+    th:nth-child(2),td:nth-child(2) { width:34px; }
+    th:nth-child(4),td:nth-child(4) { width:30%; }
+    .score-bar { display:none; }
+    #playerbar audio { width:56vw; }
+  }
 </style></head>
 <body>
-<h1>samples <span class="count" id="count"></span></h1>
+<main>
+<h1><a href="/" style="color:inherit">Cipher</a> · samples <span class="count" id="count"></span></h1>
 <div class="filters">
   <label>song <select id="f-song"><option value="">all</option></select></label>
   <label>stem <select id="f-stem"><option value="">all</option></select></label>
@@ -636,30 +690,32 @@ def render_samples_browser() -> str:
     <option value="dur_sec">duration</option>
     <option value="bpm">bpm</option>
   </select></label>
-  <label>limit <input id="f-limit" type="number" value="200" min="10" max="5000" style="width: 60px"></label>
+  <label>limit <input id="f-limit" type="number" value="40" min="10" max="200" style="width: 60px"></label>
 </div>
 <table id="t">
   <thead><tr>
-    <th data-k="audio">▶</th>
-    <th data-k="dl" title="download">⬇</th>
-    <th data-k="info" title="full metadata">ⓘ</th>
-    <th data-k="song_slug">song</th>
-    <th data-k="stem">stem</th>
-    <th data-k="mode">mode</th>
-    <th data-k="score" class="num">score</th>
-    <th data-k="dur_sec" class="num">len</th>
-    <th data-k="bpm" class="num">bpm</th>
-    <th data-k="key">key</th>
-    <th data-k="section">sec</th>
-    <th data-k="transient_quality" class="num">tq</th>
-    <th data-k="tail_quality" class="num">tail</th>
-    <th data-k="novelty" class="num">nov</th>
-    <th data-k="dup">dup</th>
-    <th data-k="file">file</th>
+    <th scope="col" data-k="audio">▶</th>
+    <th scope="col" data-k="dl" title="download">⬇</th>
+    <th scope="col" data-k="info" title="full metadata">ⓘ</th>
+    <th scope="col" data-k="song_slug">song</th>
+    <th scope="col" data-k="stem">stem</th>
+    <th scope="col" data-k="mode">mode</th>
+    <th scope="col" data-k="score" class="num">score</th>
+    <th scope="col" data-k="dur_sec" class="num">len</th>
+    <th scope="col" data-k="bpm" class="num">bpm</th>
+    <th scope="col" data-k="key">key</th>
+    <th scope="col" data-k="section">sec</th>
+    <th scope="col" data-k="transient_quality" class="num">tq</th>
+    <th scope="col" data-k="tail_quality" class="num">tail</th>
+    <th scope="col" data-k="novelty" class="num">nov</th>
+    <th scope="col" data-k="dup">dup</th>
+    <th scope="col" data-k="file">file</th>
   </tr></thead>
   <tbody id="tb"></tbody>
 </table>
 <div id="info-pop" class="info-pop" style="display:none"></div>
+</main>
+<footer id="playerbar"><span id="now">Choose a sample</span><audio id="player" controls preload="none"></audio></footer>
 <script>
 let DATA = null;
 async function load() {
@@ -685,7 +741,7 @@ function refresh() {
   const exem = document.getElementById('f-exemplars').checked;
   const db = document.getElementById('f-downbeats').checked;
   const sortK = document.getElementById('f-sort').value;
-  const limit = parseInt(document.getElementById('f-limit').value) || 200;
+  const limit = parseInt(document.getElementById('f-limit').value) || 40;
   let rows = DATA.samples.filter(r => {
     if (song && r.song_slug !== song) return false;
     if (stem && r.stem !== stem) return false;
@@ -712,7 +768,7 @@ function refresh() {
     const base = (r.file||'').split('/').pop();
     const dlName = `${r.song_slug}_${r.stem||'x'}_${r.mode||'x'}_${base}`;
     tr.innerHTML = `
-      <td><audio controls preload="none" src="${r.audio_url}"></audio></td>
+      <td><button class="preview" data-src="${r.audio_url}" data-name="${r.song_slug} · ${r.stem || ''}" aria-label="play ${r.song_slug} ${r.stem || ''}">▶</button></td>
       <td><a class="icon-btn" href="${r.audio_url}" download="${dlName}" title="download ${dlName}">⬇</a></td>
       <td><button class="icon-btn" data-i="${r._i}" title="show all metadata">ⓘ</button></td>
       <td title="${r.song_slug}">${r.song_slug.slice(0,32)}</td>
@@ -763,9 +819,27 @@ function showInfo(idx, anchor) {
   pop.style.top = Math.min(rect.bottom + 4, window.innerHeight - 100) + 'px';
 }
 document.addEventListener('click', e => {
+  const preview = e.target.closest('button.preview');
+  if (preview) {
+    const player = document.getElementById('player');
+    document.querySelectorAll('.preview.playing').forEach(b => b.classList.remove('playing'));
+    if (player.dataset.src === preview.dataset.src && !player.paused) {
+      player.pause();
+      return;
+    }
+    player.src = preview.dataset.src;
+    player.dataset.src = preview.dataset.src;
+    document.getElementById('now').textContent = preview.dataset.name;
+    preview.classList.add('playing');
+    player.play().catch(() => {});
+    return;
+  }
   const btn = e.target.closest('button[data-i]');
   if (btn) { showInfo(parseInt(btn.dataset.i), btn); e.stopPropagation(); return; }
   if (!pop.contains(e.target)) pop.style.display = 'none';
+});
+document.getElementById('player').addEventListener('ended', () => {
+  document.querySelectorAll('.preview.playing').forEach(b => b.classList.remove('playing'));
 });
 document.querySelectorAll('.filters select, .filters input').forEach(el => {
   el.addEventListener('input', refresh);
@@ -783,6 +857,53 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         # quieter than default
         sys.stderr.write(f"  {self.address_string()} - {fmt % args}\n")
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; "
+            "connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; "
+            "frame-ancestors 'self'",
+        )
+        super().end_headers()
+
+    def do_HEAD(self):
+        self.send_error(405, "HEAD is not supported")
+
+    def _same_origin(self) -> bool:
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        expected = {
+            f"http://127.0.0.1:{self.server.server_port}",
+            f"http://localhost:{self.server.server_port}",
+        }
+        return origin.rstrip("/") in expected
+
+    def _read_json_body(self, length: int) -> dict | None:
+        try:
+            value = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self.send_error(400, "Request body must be valid JSON")
+            return None
+        if not isinstance(value, dict):
+            self.send_error(400, "Request body must be a JSON object")
+            return None
+        return value
+
+    def _safe_static_path(self) -> Path | None:
+        path = (ROOT / unquote(urlsplit(self.path).path).lstrip("/")).resolve()
+        if path.is_relative_to((ROOT / "analysis" / "_rate").resolve()):
+            return None
+        if any(path.is_relative_to(root.resolve()) for root in PUBLIC_ROOTS):
+            return path
+        return None
 
     def handle_one_request(self):
         # client disconnects mid-response (browser navigated away, HMR reload, devtools panel closed)
@@ -803,12 +924,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(html.encode("utf-8"))
             return
-        if self.path.startswith("/api/status"):
+        if self.path.split("?", 1)[0] == "/api/status":
             jobs = _refresh_jobs()
+            public_jobs = [
+                {key: value for key, value in job.items()
+                 if key not in {"src", "log", "events", "traceback"}}
+                for job in jobs
+            ]
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps(jobs).encode())
+            self.wfile.write(json.dumps(public_jobs).encode())
             return
         # plain-text log tail for a single job — used by the /jobs/<jid> viewer
         # and curl-able directly. ?n=N caps the line count (default 200).
@@ -967,6 +1093,32 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if self.path.split("?", 1)[0] == "/api/rate/samples":
+            rate = _rate_module()
+            qs = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
+
+            def f(key):
+                value = qs.get(key, [""])[0]
+                return value or None
+
+            try:
+                limit = int(qs.get("limit", ["100"])[0])
+            except ValueError:
+                limit = 100
+            samples = rate.list_samples(
+                limit=limit,
+                stem_filter=f("stem"), category_filter=f("category"),
+                strategy_filter=f("strategy"), song_filter=f("song"),
+                exclude_voted=(qs.get("exclude_voted", ["1"])[0] != "0"),
+            )
+            body = json.dumps(samples).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/api/rate/vote-counts":
             rate = _rate_module()
             body = json.dumps(rate.vote_counts()).encode()
@@ -995,6 +1147,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/api/rate/health":
+            rate = _rate_module()
+            body = json.dumps(rate.rating_health()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
             return
@@ -1036,10 +1198,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # media seeking needs 206 partial responses; stdlib http.server ignores
         # Range, which makes <audio> seeks (section buttons, waveform clicks)
         # snap to the buffered edge instead of the target time
-        if "Range" in self.headers:
-            fs_path = Path(self.translate_path(self.path.split("?", 1)[0]))
+        fs_path = self._safe_static_path()
+        if "Range" in self.headers and fs_path is not None:
             if fs_path.is_file() and self._serve_range(fs_path):
                 return
+        if fs_path is None:
+            self.send_error(404)
+            return
         super().do_GET()
 
     def _serve_range(self, path: Path) -> bool:
@@ -1078,9 +1243,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return True
 
     def _serve_report_with_hmr(self) -> bool:
-        rel = self.path.lstrip("/").split("?", 1)[0]
-        report_path = ROOT / rel
-        if not report_path.exists():
+        report_path = self._safe_static_path()
+        if report_path is None or report_path.name != "report.html" or not report_path.is_file():
             return False
         try:
             html = report_path.read_text()
@@ -1098,10 +1262,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def _maybe_regenerate_report(self):
         try:
-            rel = self.path.lstrip("/").split("?", 1)[0]
-            report_path = ROOT / rel
-            if not report_path.exists():
+            report_path = self._safe_static_path()
+            if report_path is None or report_path.name != "report.html" or not report_path.is_file():
                 return
+            rel = report_path.relative_to(ROOT)
             src_mt = _report_sources_mtime()
             rep_mt = report_path.stat().st_mtime
             if src_mt <= rep_mt:
@@ -1125,10 +1289,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             print(f"  [hmr] regenerate failed: {e}")
 
     def do_POST(self):
+        if not self._same_origin():
+            self.send_error(403, "Cross-origin requests are not allowed")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_error(400, "Invalid Content-Length")
+            return
+        if length < 0 or length > MAX_REQUEST_BYTES:
+            self.send_error(413, "Request body is too large")
+            return
         if self.path == "/api/rate/submit":
             rate = _rate_module()
-            length = int(self.headers.get("Content-Length", "0"))
-            data = json.loads(self.rfile.read(length).decode("utf-8"))
+            data = self._read_json_body(length)
+            if data is None:
+                return
             try:
                 entry = rate.save_rating(
                     data["a_id"], data["b_id"], data["winner"],
@@ -1146,8 +1322,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/api/rate/vote":
             rate = _rate_module()
-            length = int(self.headers.get("Content-Length", "0"))
-            data = json.loads(self.rfile.read(length).decode("utf-8"))
+            data = self._read_json_body(length)
+            if data is None:
+                return
             try:
                 entry = rate.save_vote(
                     data["sample_id"], data["vote"],
@@ -1165,8 +1342,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/api/rate/tweak":
             rate = _rate_module()
-            length = int(self.headers.get("Content-Length", "0"))
-            data = json.loads(self.rfile.read(length).decode("utf-8"))
+            data = self._read_json_body(length)
+            if data is None:
+                return
             try:
                 entry = rate.save_tweak(
                     data["sample_id"],
@@ -1195,15 +1373,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path != "/analyze":
             self.send_error(404)
             return
-        length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length).decode("utf-8", errors="replace")
         params = parse_qs(body)
         # accept either `src` (new, used by re-analyze) or `url` (existing form field)
         src = (params.get("src", [""])[0] or params.get("url", [""])[0]).strip()
-        is_url = bool(re.match(r"^https?://", src))
-        # for re-analysis we pass an absolute local file path; require it to exist
-        if not src or (not is_url and not Path(src).is_file()):
-            self.send_error(400, "src must be an http(s) URL or an existing audio file path")
+        profile = params.get("profile", ["standard"])[0]
+        if profile not in {"quick", "standard", "full"}:
+            self.send_error(400, "Unknown analysis profile")
+            return
+        try:
+            src, is_url = _validated_web_source(src)
+        except ValueError as exc:
+            self.send_error(400, str(exc))
             return
         source_key = _source_key(src)
         for existing in _refresh_jobs():
@@ -1220,6 +1401,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         label = src if is_url else Path(src).name
         job = {
             "id": jid, "url": label, "src": src, "is_url": is_url,
+            "profile": profile,
             "source_key": source_key,
             "status": "queued", "log": str(log_path), "events": str(events_path),
             "stage": "queued", "progress": 0,

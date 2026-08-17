@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import argparse
-
+import runtime_env  # noqa: F401  # configure caches before third-party imports
 import imageio_ffmpeg
 import librosa
 
@@ -20,7 +20,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pretty_midi
 
+from fs_utils import atomic_build_directory
 from telemetry import emit
+from ui_common import FAVICON_SVG
 
 matplotlib.use("Agg")
 plt.rcParams.update({
@@ -42,6 +44,18 @@ plt.rcParams.update({
 os.environ["PATH"] = os.path.dirname(imageio_ffmpeg.get_ffmpeg_exe()) + os.pathsep + os.environ["PATH"]
 
 SR = 22050  # librosa default; fine for analysis
+STEM_NAMES = ("drums", "bass", "vocals", "guitar", "piano", "other")
+PIPELINE_CACHE_VERSION = 2
+
+
+def _source_signature(path: Path) -> dict:
+    stat = path.stat()
+    return {"path": str(path.resolve()), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+
+
+def _complete_stem_cache(path: Path) -> bool:
+    return all((path / f"{stem}.wav").is_file() and (path / f"{stem}.wav").stat().st_size > 44
+               for stem in STEM_NAMES)
 
 
 def load_audio(path, sr: int = SR, mono: bool = True):
@@ -62,20 +76,6 @@ def load_audio(path, sr: int = SR, mono: bool = True):
     if not mono and channels == 2:
         y = y.reshape(-1, 2).T
     return y, sr
-
-# tiny cream-on-red waveform mark — inlined as a data URI in each report's <head>
-FAVICON_SVG = (
-    "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E"
-    "%3Crect width='64' height='64' rx='12' fill='%237a1b14'/%3E"
-    "%3Cg fill='%23fbfaf7'%3E"
-    "%3Crect x='10' y='28' width='4' height='8' rx='2'/%3E"
-    "%3Crect x='18' y='22' width='4' height='20' rx='2'/%3E"
-    "%3Crect x='26' y='14' width='4' height='36' rx='2'/%3E"
-    "%3Crect x='34' y='20' width='4' height='24' rx='2'/%3E"
-    "%3Crect x='42' y='10' width='4' height='44' rx='2'/%3E"
-    "%3Crect x='50' y='26' width='4' height='12' rx='2'/%3E"
-    "%3C/g%3E%3C/svg%3E"
-)
 
 PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -120,14 +120,30 @@ def run_demucs(input_path: Path, stems_dir: Path) -> Path:
     """Run Demucs htdemucs_6s. Returns path to the song's stem folder."""
     stems_dir.mkdir(parents=True, exist_ok=True)
     expected = stems_dir / "htdemucs_6s" / input_path.stem
-    if expected.exists() and any(expected.glob("*.wav")):
-        print(f"  [skip] stems already at {expected}")
-        return expected
+    manifest_path = expected / ".cipher-source.json"
+    signature = _source_signature(input_path)
+    if _complete_stem_cache(expected):
+        cached_signature = None
+        if manifest_path.exists():
+            try:
+                cached_signature = json.loads(manifest_path.read_text()).get("source")
+            except (OSError, json.JSONDecodeError):
+                pass
+        if cached_signature in (None, signature):
+            if cached_signature is None:
+                manifest_path.write_text(json.dumps({"source": signature, "model": "htdemucs_6s"}, indent=2))
+            print(f"  [skip] complete stem cache at {expected}")
+            return expected
+    if expected.exists():
+        shutil.rmtree(expected)
     subprocess.run(
         [sys.executable, str(Path(__file__).with_name("demucs_compat.py")),
          "-n", "htdemucs_6s", "-o", str(stems_dir), str(input_path)],
         check=True,
     )
+    if not _complete_stem_cache(expected):
+        raise RuntimeError(f"Demucs did not produce all {len(STEM_NAMES)} stems at {expected}")
+    manifest_path.write_text(json.dumps({"source": signature, "model": "htdemucs_6s"}, indent=2))
     return expected
 
 
@@ -279,6 +295,7 @@ def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
     """Polyphonic transcription of each pitched Demucs stem to MIDI."""
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
+    missing: list[tuple[str, Path, Path]] = []
     for stem in PITCHED_STEMS:
         wav = stem_dir / f"{stem}.wav"
         if not wav.exists():
@@ -287,17 +304,23 @@ def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
         if midi_path.exists():
             written.append(midi_path)
             continue
-        cmd = ["uv", "run", "basic-pitch", "--model-serialization", "coreml",
-               "--midi-tempo", f"{bpm:.2f}"]
-        if stem == "bass":
-            # bound to bass range so octave-error harmonics don't survive
-            cmd += ["--minimum-frequency", "30", "--maximum-frequency", "400"]
-        cmd += [str(out_dir), str(wav)]
+        missing.append((stem, wav, midi_path))
+
+    executable = Path(sys.executable).with_name("basic-pitch")
+    groups = [
+        ([item for item in missing if item[0] == "bass"], ["--minimum-frequency", "30", "--maximum-frequency", "400"]),
+        ([item for item in missing if item[0] != "bass"], []),
+    ]
+    for group, extra in groups:
+        if not group:
+            continue
+        cmd = [str(executable), "--model-serialization", "coreml", "--midi-tempo", f"{bpm:.2f}", *extra,
+               str(out_dir), *(str(item[1]) for item in group)]
         subprocess.run(cmd, check=True)
-        if not midi_path.exists():
-            # basic-pitch exits 0 even when prediction fails for a file
-            raise RuntimeError(f"basic-pitch produced no MIDI for {wav.name}")
-        written.append(midi_path)
+        for stem, wav, midi_path in group:
+            if not midi_path.exists():
+                raise RuntimeError(f"basic-pitch produced no MIDI for {wav.name}")
+            written.append(midi_path)
     return written
 
 
@@ -787,6 +810,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     n_highlights_count = sum(1 for s in sample_data if s.get("hl"))
     n_loops_count = sum(1 for s in sample_data if s.get("mode") == "loop")
     n_oneshots_count = sum(1 for s in sample_data if s.get("mode") == "oneshot")
+    n_vocal_phrases_count = sum(1 for s in sample_data if s.get("mode") == "vocal_phrase")
+    n_musical_phrases_count = sum(1 for s in sample_data if s.get("mode") == "phrase")
 
     ws_data = {
         "main": {
@@ -909,6 +934,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         "@@n_highlights_count@@": str(n_highlights_count),
         "@@n_loops_count@@": str(n_loops_count),
         "@@n_oneshots_count@@": str(n_oneshots_count),
+        "@@n_vocal_phrases_count@@": str(n_vocal_phrases_count),
+        "@@n_musical_phrases_count@@": str(n_musical_phrases_count),
         "@@len_sections@@": str(len(sections)),
         "@@info_info_shape@@": str(_info(info_shape)),
         "@@sections_html@@": str(sections_html),
@@ -1121,8 +1148,10 @@ def _ensure_cover(src: Path, out_dir: Path, key: str, bpm: float) -> Path | None
     return target_svg
 
 
-def main(input_path: str, chop_mode: str = "curated"):
-    emit("starting", 1, "Preparing analysis", source=input_path)
+def main(input_path: str, chop_mode: str = "curated", profile: str = "standard"):
+    if profile not in {"quick", "standard", "full"}:
+        raise ValueError(f"Unknown analysis profile: {profile}")
+    emit("starting", 1, "Preparing analysis", source=input_path, profile=profile)
     # if it's a URL, download first
     if input_path.startswith(("http://", "https://")):
         emit("download", 3, "Downloading the YouTube audio")
@@ -1185,23 +1214,31 @@ def main(input_path: str, chop_mode: str = "curated"):
         print(f"  bass.mid: {n_notes} notes")
     else:
         print(f"  [skip] no bass stem at {bass_wav}")
-    try:
-        bp_midis = run_basic_pitch(stem_dir, out / "midi", tempo_info["bpm"])
-        print(f"  basic-pitch: {', '.join(m.name for m in bp_midis) or 'no pitched stems'}")
-    except Exception as e:
-        print(f"  [warn] basic-pitch failed: {e}")
-    try:
-        ms_midi = run_muscriptor(y, sr, out / "midi", tempo_info["bpm"])
-        print(f"  muscriptor: {ms_midi.name}")
-    except Exception as e:
-        print(f"  [warn] muscriptor failed (gated weights? see run_muscriptor docstring): {e}")
+    if profile != "quick":
+        try:
+            bp_midis = run_basic_pitch(stem_dir, out / "midi", tempo_info["bpm"])
+            print(f"  basic-pitch: {', '.join(m.name for m in bp_midis) or 'no pitched stems'}")
+        except Exception as e:
+            print(f"  [warn] basic-pitch failed: {e}")
+    else:
+        print("  [skip] basic-pitch disabled by quick profile")
+    if profile == "full":
+        try:
+            ms_midi = run_muscriptor(y, sr, out / "midi", tempo_info["bpm"])
+            print(f"  muscriptor: {ms_midi.name}")
+        except Exception as e:
+            print(f"  [warn] muscriptor failed (gated weights? see run_muscriptor docstring): {e}")
+    else:
+        print(f"  [skip] muscriptor disabled by {profile} profile")
 
     # 6. lyrics via whisperkit on isolated vocals
     emit("lyrics", 76, "Transcribing isolated vocals")
     print("\n[+] vocals → lyrics (whisperkit)…")
     lyrics = None
     vocals_wav = stem_dir / "vocals.wav"
-    if vocals_wav.exists():
+    if profile == "quick":
+        print("  [skip] lyrics disabled by quick profile")
+    elif vocals_wav.exists():
         try:
             lyrics = transcribe_vocals(vocals_wav, out / "lyrics")
             if lyrics is None:
@@ -1223,6 +1260,9 @@ def main(input_path: str, chop_mode: str = "curated"):
         "n_beats": len(tempo_info["beats"]),
         "n_chord_segments": len(chords),
         "stems_dir": str(stem_dir),
+        "profile": profile,
+        "pipeline_version": PIPELINE_CACHE_VERSION,
+        "source": _source_signature(src),
     }
     (out / "analysis.json").write_text(json.dumps(summary, indent=2))
 
@@ -1241,10 +1281,12 @@ def main(input_path: str, chop_mode: str = "curated"):
             if chop_mode == "curated":
                 # The old default generated thousands of raw grid slices. Curated mode
                 # keeps repeating musical phrases, strong drum hits and vocal phrases.
-                shutil.rmtree(samples_dir, ignore_errors=True)
-                idx = chop_stems(
-                    stem_dir, samples_dir, tempo_info["beats"], set(),
-                    analysis=chop_analysis, strategy="musical",
+                idx = atomic_build_directory(
+                    samples_dir,
+                    lambda staging: chop_stems(
+                        stem_dir, staging, tempo_info["beats"], set(),
+                        analysis=chop_analysis, strategy="musical",
+                    ),
                 )
             else:
                 all_modes = {"grid", "oneshots", "loops", "highlights"}
@@ -1305,9 +1347,13 @@ if __name__ == "__main__":
     ap.add_argument("input", help="audio file or youtube URL")
     ap.add_argument("--chop-mode", default="curated",
                     choices=["curated", "all", "grid", "oneshots", "loops", "highlights", "none"])
+    ap.add_argument(
+        "--profile", default="standard", choices=["quick", "standard", "full"],
+        help="quick skips lyrics and polyphonic MIDI; full also runs MuScriptor",
+    )
     args = ap.parse_args()
     try:
-        main(args.input, args.chop_mode)
+        main(args.input, args.chop_mode, args.profile)
     except BaseException as exc:
         emit("failed", 100, "Analysis failed", error=str(exc), error_type=type(exc).__name__)
         raise

@@ -1,9 +1,6 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>@@src_stem@@ — analysis</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>@@src_stem@@ — analysis</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,@@favicon_svg@@">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..900,0..100;1,9..144,300..900,0..100&family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=JetBrains+Mono:wght@300..600&display=swap">
 <style>
   :root {
     --paper:      #fbfaf7;
@@ -11,7 +8,7 @@
     --paper-3:    #ebe8e0;
     --ink:        #16140f;
     --ink-soft:   #56524a;
-    --ink-faint:  #a09c92;
+    --ink-faint:  #706c63;
     --rule:       #d4d0c4;
     --rule-soft:  #e4e0d4;
     --accent:     #7a1b14;
@@ -1105,7 +1102,7 @@
   }
 </style>
 </head><body>
-<div class="topbar-wrap">
+<header class="topbar-wrap">
   <div class="topbar">
     <nav class="topbar-tabs">
       <a class="topbar-brand" href="../../" title="back to all songs"><span class="topbar-brand-dot"></span>Cipher</a>
@@ -1124,9 +1121,9 @@
       <div class="topbar-time"><span id="time-mini">0:00</span></div>
     </div>
   </div>
-</div>
+</header>
 
-<div class="wrap">
+<main class="wrap" aria-label="Song analysis">
 
 <header class="mast">
   <form class="mast-reanalyze" method="POST" action="/analyze" onsubmit="return confirm('Re-analyze this song? Re-runs demucs + librosa on the existing audio (a few minutes).');">
@@ -1157,9 +1154,9 @@
 <div class="quick-stats" role="navigation" aria-label="jump to data">
   <a class="qs-chip" href="#sec-stems"><span class="qs-n">@@n_stems_count@@</span><span class="qs-l">stems</span></a>
   <button class="qs-chip" data-target="samples-section"><span class="qs-n">@@n_samples_count@@</span><span class="qs-l">samples</span></button>
-  <button class="qs-chip" data-target="samples-section" data-sb-mode="highlight"><span class="qs-n">@@n_highlights_count@@</span><span class="qs-l">highlights</span></button>
-  <button class="qs-chip" data-target="samples-section" data-sb-mode="loop"><span class="qs-n">@@n_loops_count@@</span><span class="qs-l">loops</span></button>
-  <button class="qs-chip" data-target="samples-section" data-sb-mode="oneshot"><span class="qs-n">@@n_oneshots_count@@</span><span class="qs-l">oneshots</span></button>
+  <button class="qs-chip" data-target="samples-section" data-sb-mode="oneshot"><span class="qs-n">@@n_oneshots_count@@</span><span class="qs-l">drum hits</span></button>
+  <button class="qs-chip" data-target="samples-section" data-sb-mode="vocal_phrase"><span class="qs-n">@@n_vocal_phrases_count@@</span><span class="qs-l">vocal phrases</span></button>
+  <button class="qs-chip" data-target="samples-section" data-sb-mode="phrase"><span class="qs-n">@@n_musical_phrases_count@@</span><span class="qs-l">musical phrases</span></button>
   <button class="qs-chip" data-target="samples-section" data-sb-saved-only="true" data-sb-fullscreen="true"><span class="qs-n" id="qs-saved-count">0</span><span class="qs-l">★ saved</span></button>
   <a class="qs-chip" href="#sec-song"><span class="qs-n">@@len_sections@@</span><span class="qs-l">sections</span></a>
   <a class="qs-chip" href="#sec-chords"><span class="qs-n">@@len_merged@@</span><span class="qs-l">chords</span></a>
@@ -1172,7 +1169,7 @@
     <a class="sec-anchor" href="#sec-song" aria-label="link to this section">#</a>
     @@info_info_shape@@
   </header>
-  <div class="sect-btns-row" aria-label="song sections">@@sections_html@@</div>
+  <div class="sect-btns-row" role="group" aria-label="song sections">@@sections_html@@</div>
   <div class="ws-main-wrap">
     <button class="ws-play ws-play-main" data-target="main" aria-label="play"><svg viewBox="0 0 16 16" width="16" height="16"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
     <div class="ws-main-inner">
@@ -1303,7 +1300,7 @@
   <div class="two-col">
     <div class="card" style="grid-column: 1 / -1;">
       <table class="midi-table">
-        <thead><tr><th>track</th><th>engine</th><th>notes</th><th></th></tr></thead>
+        <thead><tr><th>track</th><th>engine</th><th>notes</th><th>download</th></tr></thead>
         <tbody>@@midi_rows@@</tbody>
       </table>
     </div>
@@ -1335,19 +1332,19 @@
   </header>
   <div class="charts-sub" id="sec-chordmap">
     <h3 class="charts-sub-h">Chord map <em>— labels over time</em> @@info_info_chords@@</h3>
-    <div class="plot"><img src="plots/chords.png"></div>
+    <div class="plot"><img src="plots/chords.png" alt="Chord labels plotted across the song"></div>
   </div>
   <div class="charts-sub" id="sec-chromagram">
     <h3 class="charts-sub-h">Chromagram <em>— pitch class energy</em> @@info_info_chroma@@</h3>
-    <div class="plot"><img src="plots/chromagram.png"></div>
+    <div class="plot"><img src="plots/chromagram.png" alt="Chromagram showing pitch-class energy across the song"></div>
   </div>
   <div class="charts-sub" id="sec-loudness">
     <h3 class="charts-sub-h">Loudness &amp; Brightness @@info_info_energy@@</h3>
-    <div class="plot"><img src="plots/energy.png"></div>
+    <div class="plot"><img src="plots/energy.png" alt="Loudness and brightness plotted across the song"></div>
   </div>
   <div class="charts-sub" id="sec-tempogram">
     <h3 class="charts-sub-h">Tempogram <em>— rhythmic structure</em> @@info_info_tempo@@</h3>
-    <div class="plot"><img src="plots/tempogram.png"></div>
+    <div class="plot"><img src="plots/tempogram.png" alt="Tempogram showing rhythmic energy across the song"></div>
   </div>
 </section>
 
@@ -1382,7 +1379,7 @@
   <span>Lyrics · WhisperKit</span>
 </footer>
 
-</div>
+</main>
 
 <script id="ws-data" type="application/json">@@ws_data_json@@</script>
 <script type="module">

@@ -18,6 +18,8 @@ All strategies share these rules:
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import librosa
 
@@ -46,6 +48,15 @@ VOCAL_MAX_PHRASE_MS = 2000
 
 
 # --- shared primitives --------------------------------------------------------------------------
+
+
+def _keep_first(entries: list[dict], limit: int) -> list[dict]:
+    """Keep the selected entries and remove rejected WAVs from the build tree."""
+    for entry in entries[limit:]:
+        file_name = entry.get("file")
+        if file_name:
+            Path(file_name).unlink(missing_ok=True)
+    return entries[:limit]
 
 
 def _detect_onsets(y: np.ndarray, sr: int) -> np.ndarray:
@@ -392,7 +403,7 @@ def _vocal_phrases(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx
         entries.append(entry)
     # cap by loudness × duration (favor long, loud phrases — these are usually melodic lines)
     entries.sort(key=lambda e: -(e["dur_sec"] * (e.get("rms_dbfs", -60) + 60)))
-    return entries[:VOCAL_PHRASE_CAP]
+    return _keep_first(entries, VOCAL_PHRASE_CAP)
 
 
 # --- top-level dispatch -------------------------------------------------------------------------

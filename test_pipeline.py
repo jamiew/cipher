@@ -1,4 +1,4 @@
-"""Fast regression checks for durable jobs and local telemetry."""
+"""Fast regression checks for durable jobs, output swaps and telemetry."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ import time
 import traceback
 from pathlib import Path
 
+from chop_strategies import _keep_first
+from fs_utils import atomic_build_directory
 from job_store import load_jobs, save_job
 from telemetry import emit
 
@@ -68,6 +70,39 @@ def test_latest_event_enriches_job():
         assert loaded["stage"] == "samples"
         assert loaded["progress"] == 84
         assert json.loads(events.read_text())["message"] == "Extracting curated samples"
+
+
+def test_failed_directory_build_keeps_previous_output():
+    with tempfile.TemporaryDirectory() as value:
+        target = Path(value) / "samples"
+        target.mkdir()
+        (target / "index.json").write_text("old")
+
+        def fail(staging: Path):
+            (staging / "index.json").write_text("partial")
+            raise RuntimeError("failed")
+
+        try:
+            atomic_build_directory(target, fail)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("build should fail")
+        assert (target / "index.json").read_text() == "old"
+        assert not list(target.parent.glob(".samples.*"))
+
+
+def test_curated_selection_removes_rejected_wavs():
+    with tempfile.TemporaryDirectory() as value:
+        files = [Path(value) / f"{index}.wav" for index in range(5)]
+        for file_name in files:
+            file_name.write_bytes(b"wav")
+
+        kept = _keep_first([{"file": str(file_name)} for file_name in files], 2)
+
+        assert [entry["file"] for entry in kept] == [str(file_name) for file_name in files[:2]]
+        assert all(file_name.exists() for file_name in files[:2])
+        assert not any(file_name.exists() for file_name in files[2:])
 
 
 if __name__ == "__main__":

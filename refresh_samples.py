@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from chop import chop_stems
+from fs_utils import atomic_build_directory
 
 
 ROOT = Path(__file__).parent.resolve()
@@ -51,11 +52,13 @@ def refresh(song_dir: Path) -> dict:
     evaluation = song_dir / "eval"
     before = _tree_bytes(samples) + _tree_bytes(evaluation)
 
-    shutil.rmtree(samples, ignore_errors=True)
-    shutil.rmtree(evaluation, ignore_errors=True)
-    index = chop_stems(
-        stems, samples, beats, set(), analysis=analysis, strategy="musical"
+    index = atomic_build_directory(
+        samples,
+        lambda staging: chop_stems(
+            stems, staging, beats, set(), analysis=analysis, strategy="musical"
+        ),
     )
+    shutil.rmtree(evaluation, ignore_errors=True)
     manifest = json.loads(index.read_text())
     # Reports embed their sample manifest. Rebuild them after replacing files so
     # links and counts cannot point at deleted raw slices.

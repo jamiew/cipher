@@ -1,8 +1,9 @@
-"""Smoke tests for rate.py — Bradley-Terry solver, ridge regression, sample discovery."""
+"""Regression tests for ratings, reward training and stable sample identities."""
 
 import numpy as np
 
 import rate
+from sample_ids import apply_aliases, build_alias_map, stable_sample_id
 
 
 def test_bt_solver_recovers_synthetic_ordering():
@@ -129,6 +130,39 @@ def test_bt_skips_tweak_entries(tmp_path, monkeypatch):
     ]
     scores = rate.solve_bt(ratings)
     assert "A" in scores and "B" in scores  # only the pair counted
+
+
+def test_stable_sample_id_ignores_file_rename_and_small_trim():
+    first = {"stem": "bass", "mode": "phrase", "bars": 2, "start_sec": 12.31, "file": "old.wav"}
+    second = {"stem": "bass", "mode": "phrase", "bars": 2, "start_sec": 12.34, "file": "new.wav"}
+    assert stable_sample_id("song", first) == stable_sample_id("song", second)
+
+
+def test_legacy_rating_maps_to_nearby_current_sample():
+    sample = {
+        "id": "song|v2|drums|oneshot|127",
+        "legacy_id": "song|musical|drums/oneshots/new_t12.710_200ms.wav",
+        "song": "song", "stem": "drums", "mode": "oneshot", "bars": None,
+        "start_sec": 12.71,
+    }
+    old_id = "song|phrase|drums/oneshots/old_t12.680_220ms.wav"
+    aliases, health = build_alias_map([{"kind": "single", "sample_id": old_id}], [sample])
+    mapped = apply_aliases([{"kind": "single", "sample_id": old_id}], aliases)
+    assert mapped[0]["sample_id"] == sample["id"]
+    assert mapped[0]["legacy_sample_id"] == old_id
+    assert health["resolved"] == 1
+
+
+def test_list_samples_returns_one_unique_bounded_batch(monkeypatch):
+    samples = [
+        {"id": str(i), "stem": "drums", "strategy": "musical", "song": "song", "category": "hit"}
+        for i in range(12)
+    ]
+    monkeypatch.setattr(rate, "discover_samples", lambda: samples)
+    monkeypatch.setattr(rate, "voted_ids", set)
+    batch = rate.list_samples(limit=5, stem_filter="drums")
+    assert len(batch) == 5
+    assert len({sample["id"] for sample in batch}) == 5
 
 
 if __name__ == "__main__":

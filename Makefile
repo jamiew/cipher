@@ -28,12 +28,10 @@ serve:
 	./serve.sh
 
 test:
-	uv run python rate.test.py
-	uv run python pipeline.test.py
+	uv run pytest
 
 check:
 	uv run ruff check .
-	uv run python rate.test.py
-	uv run python pipeline.test.py
+	uv run pytest
 
 all: analyze chop serve
