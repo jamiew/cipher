@@ -40,6 +40,7 @@ import numpy as np
 import soundfile as sf
 
 from chop import chop_stems
+from fs_utils import atomic_build_directory
 
 STRATEGIES_DEFAULT = ["phrase", "onset-snap", "musical"]
 ONSET_F1_WINDOW_SEC = 0.05  # ±50ms tolerance — mir_eval MIREX default
@@ -123,7 +124,7 @@ def _percentile_safe(arr, q):
     return float(np.percentile(arr, q)) if len(arr) else 0.0
 
 
-def _compute_metrics(samples: list[dict], analysis_dir: Path) -> dict:
+def _compute_metrics(samples: list[dict]) -> dict:
     """Per-strategy metrics over its sample manifest."""
     by_stem: dict[str, list[dict]] = {}
     for s in samples:
@@ -239,16 +240,27 @@ def evaluate(analysis_dir: Path, strategies: list[str]) -> dict:
 
     eval_root = analysis_dir / "eval"
     eval_root.mkdir(exist_ok=True)
+    # a strategy's samples are reusable until its inputs (stems included) or the slicing code change
+    here = Path(__file__).parent
+    inputs_mtime = max(p.stat().st_mtime for p in (
+        analysis_dir / "beats.txt", analysis_dir / "analysis.json",
+        here / "chop.py", here / "chop_strategies.py", *stems_dir.glob("*.wav"),
+    ))
 
     results: dict = {}
     for strat in strategies:
         out_dir = eval_root / f"samples-{strat}"
-        print(f"\n=== running strategy: {strat} → {out_dir} ===")
-        idx = chop_stems(stems_dir, out_dir, beats, modes=set(), analysis=analysis, strategy=strat)
+        idx = out_dir / "index.json"
+        if idx.exists() and idx.stat().st_mtime >= inputs_mtime:
+            print(f"\n=== strategy {strat}: up to date, reusing {idx} ===")
+        else:
+            print(f"\n=== running strategy: {strat} → {out_dir} ===")
+            idx = atomic_build_directory(out_dir, lambda staging, strat=strat: chop_stems(
+                stems_dir, staging, beats, modes=set(), analysis=analysis, strategy=strat))
         manifest = json.loads(idx.read_text())["samples"]
         results[strat] = {
             "samples": manifest,
-            "metrics": _compute_metrics(manifest, analysis_dir),
+            "metrics": _compute_metrics(manifest),
         }
 
     (eval_root / "metrics.json").write_text(json.dumps({k: v["metrics"] for k, v in results.items()}, indent=2))

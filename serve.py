@@ -22,7 +22,6 @@ ROOT = Path(__file__).parent.resolve()
 JOBS_DIR = ROOT / ".jobs"
 JOBS_DIR.mkdir(exist_ok=True)
 JOBS: dict[str, dict] = {}
-JOBS_INDEX = JOBS_DIR / "jobs.json"
 JOBS_LOCK = threading.Lock()
 MAX_REQUEST_BYTES = 64 * 1024
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
@@ -40,7 +39,7 @@ def _persist_job(job: dict) -> None:
 def _refresh_jobs() -> list[dict]:
     """Refresh the in-memory view from durable per-job records."""
     try:
-        jobs = load_jobs(JOBS_DIR, JOBS_INDEX)
+        jobs = load_jobs(JOBS_DIR)
         with JOBS_LOCK:
             JOBS.clear()
             JOBS.update((job["id"], job) for job in jobs)
@@ -100,22 +99,31 @@ def _tail(path: Path, n: int = 12) -> str:
     except Exception:
         return ""
 
+# hot-reload a sibling module when its source changes, so edits to rate.py /
+# analyze.py show up without restarting the server
+_module_mtimes: dict[str, float] = {}
+def _fresh_module(name: str):
+    import importlib
+    mod = importlib.import_module(name)
+    try:
+        mt = (ROOT / f"{name}.py").stat().st_mtime
+    except FileNotFoundError:
+        return mod
+    last = _module_mtimes.get(name)
+    if last is None:
+        _module_mtimes[name] = mt  # first import is already fresh
+    elif mt > last:
+        _module_mtimes[name] = mt
+        importlib.reload(mod)
+    return mod
+
+
+def _rate_module():
+    return _fresh_module("rate")
+
+
 # poor-man HMR: injected into report and homepage responses. polls the max mtime
 # of the python sources so the browser reloads when any of them changes.
-_rate_mtime = 0.0
-def _rate_module():
-    """Get rate module, hot-reloading if rate.py changed since last call."""
-    import importlib
-    import rate as _r
-    global _rate_mtime
-    try:
-        mt = (ROOT / "rate.py").stat().st_mtime
-    except FileNotFoundError:
-        return _r
-    if mt > _rate_mtime:
-        _rate_mtime = mt
-        importlib.reload(_r)
-    return _r
 
 
 _HMR_SCRIPT = """<script>
@@ -477,7 +485,7 @@ def render_homepage(port: int = 8765) -> str:
 <header class="mast">
   <div class="mast-meta">
     <span>Music Analysis Tool</span>
-    <span>localhost:{port}</span>
+    <span>127.0.0.1:{port}</span>
   </div>
   <h1 class="title">Cipher</h1>
   <canvas class="mast-art" aria-hidden="true"></canvas>
@@ -860,7 +868,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
+        # not "no-referrer": that makes browsers send `Origin: null` on POSTs, which _same_origin rejects
+        self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
@@ -1171,9 +1180,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path == "/api/rate/catalog-meta":
+        if self.path.split("?", 1)[0] == "/api/rate/catalog-meta":
             rate = _rate_module()
-            body = json.dumps(rate.catalog_meta()).encode()
+            qs = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
+            body = json.dumps(rate.catalog_meta(qs.get("song", [None])[0])).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
@@ -1266,16 +1276,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if report_path is None or report_path.name != "report.html" or not report_path.is_file():
                 return
             rel = report_path.relative_to(ROOT)
-            src_mt = _report_sources_mtime()
+            src_mt = _report_sources_mtime(report_path.parent)
             rep_mt = report_path.stat().st_mtime
             if src_mt <= rep_mt:
                 return
             t_total = time.perf_counter()
             # lazy import: avoids loading librosa/torch at server start
             t0 = time.perf_counter()
-            import importlib
-            import analyze
-            importlib.reload(analyze)
+            analyze = _fresh_module("analyze")
             t_reload = time.perf_counter() - t0
             if hasattr(analyze, "render_report_from_cache"):
                 t0 = time.perf_counter()
@@ -1410,13 +1418,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         _persist_job(job)
         print(f"  [job {jid}] queued · {label} · log → {log_path.relative_to(ROOT)}")
         try:
-            subprocess.Popen(
+            proc = subprocess.Popen(
                 [sys.executable, str(ROOT / "job_runner.py"), str(job_path(JOBS_DIR, jid))],
                 cwd=ROOT,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
+            # reap the runner so its pid stops existing when it exits; a zombie
+            # still passes os.kill(pid, 0) and would hide a crashed runner
+            threading.Thread(target=proc.wait, daemon=True).start()
         except Exception as e:
             job.update({
                 "status": "error", "error": f"Could not start the job runner: {e}",
@@ -1433,9 +1444,12 @@ class ThreadedServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
 
 
-def _report_sources_mtime() -> float:
-    """Newest mtime of the files a rendered report depends on."""
-    return max((ROOT / f).stat().st_mtime for f in ("analyze.py", "report_template.html"))
+def _report_sources_mtime(song_dir: Path) -> float:
+    """Newest mtime of the files a rendered report depends on, including the song's
+    sample index so a re-chop (chop.sh, refresh_samples.py) shows up in the report."""
+    mt = max((ROOT / f).stat().st_mtime for f in ("analyze.py", "report_template.html"))
+    index = song_dir / "samples" / "index.json"
+    return max(mt, index.stat().st_mtime) if index.exists() else mt
 
 
 def _refresh_stale_reports():
@@ -1443,16 +1457,14 @@ def _refresh_stale_reports():
     or the report template. Mirrors the per-request HMR path but eagerly,
     so reports aren't served stale just because nobody happened to visit them yet."""
     try:
-        src_mt = _report_sources_mtime()
+        stale = [p for p in ROOT.glob("analysis/*/report.html")
+                 if p.stat().st_mtime < _report_sources_mtime(p.parent)]
     except FileNotFoundError:
         return
-    stale = [p for p in ROOT.glob("analysis/*/report.html") if p.stat().st_mtime < src_mt]
     if not stale:
         return
     print(f"→ refreshing {len(stale)} stale report(s)…")
-    import importlib
-    import analyze
-    importlib.reload(analyze)
+    analyze = _fresh_module("analyze")
     if not hasattr(analyze, "render_report_from_cache"):
         return
     t0 = time.perf_counter()
@@ -1470,9 +1482,12 @@ def _refresh_stale_reports():
 def main():
     port = int(os.environ.get("PORT", "8765"))
     _load_jobs()
-    _refresh_stale_reports()
+    # bind first so the browser's connection queues instead of being refused
+    # while stale reports re-render
     server = ThreadedServer(("127.0.0.1", port), Handler)
-    print(f"→ Cipher server on http://localhost:{port}")
+    _refresh_stale_reports()
+    # print/open 127.0.0.1, not localhost: we only bind IPv4 and localhost may resolve to ::1 first
+    print(f"→ Cipher server on http://127.0.0.1:{port}")
     print(f"→ {len(list_songs())} songs in library  ·  {len(JOBS)} job(s) on file  ·  ctrl+c to stop")
     try:
         server.serve_forever()

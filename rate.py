@@ -40,6 +40,32 @@ MODEL_PATH = RATE_DIR / "reward_model.npz"
 SAMPLE_ID_MAP_PATH = RATE_DIR / "sample_id_map.json"
 
 _lock = threading.Lock()
+_cache: dict[str, tuple] = {}
+
+
+def _stamp(*paths: Path) -> tuple:
+    """Change token for a set of files: (mtime_ns, size) or None when missing."""
+    out = []
+    for p in paths:
+        try:
+            st = p.stat()
+            out.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            out.append(None)
+    return tuple(out)
+
+
+def _cached(key: str, paths: tuple[Path, ...], build):
+    """Return build() memoized until any of `paths` changes on disk. Results are shared;
+    callers must not mutate them."""
+    stamp = (paths, _stamp(*paths))
+    hit = _cache.get(key)
+    if hit and hit[0] == stamp:
+        return hit[1]
+    value = build()
+    _cache[key] = (stamp, value)
+    return value
+
 
 # feature vector used by the reward model — derived from chop manifest entries
 FEATURE_KEYS = [
@@ -79,10 +105,10 @@ def _categorize(stem: str, mode: str, bars, dur_sec: float) -> str:
         return "pitched-oneshot"
     if stem == "vocals" and mode not in ("grid", "?"):
         return "vocal-phrase"
-    if bars in (1, 2, 4, 8):
-        return f"{bars}-bar"
     if mode == "loop":
         return "loop"
+    if bars in (1, 2, 4, 8):
+        return f"{bars}-bar"
     return "other"
 
 
@@ -94,7 +120,7 @@ def discover_samples(force: bool = False, include_raw: bool = False) -> list[dic
     the rating pool unless explicitly requested.
     """
     if not force and SAMPLES_PATH.exists():
-        cached = json.loads(SAMPLES_PATH.read_text())
+        cached = _cached("samples", (SAMPLES_PATH,), lambda: json.loads(SAMPLES_PATH.read_text()))
         if all("|v2|" in sample.get("id", "") for sample in cached):
             return cached
 
@@ -209,7 +235,13 @@ def _load_ratings_raw() -> list[dict]:
 
 
 def load_ratings() -> list[dict]:
-    """Load ratings and resolve legacy sample IDs through the saved alias map."""
+    """Load ratings and resolve legacy sample IDs through the saved alias map.
+    Memoized on file mtimes; the returned list is shared, don't mutate it."""
+    return _cached("ratings", (RATINGS_PATH, RATINGS_BAK_PATH, RATINGS_JOURNAL_PATH, SAMPLE_ID_MAP_PATH),
+                   _load_ratings_uncached)
+
+
+def _load_ratings_uncached() -> list[dict]:
     ratings = _load_ratings_raw()
     if not SAMPLE_ID_MAP_PATH.exists():
         return ratings
@@ -235,10 +267,11 @@ def _append_entry(entry: dict) -> None:
       3. keep the previous ratings.json as .bak so corruption is recoverable
     Callers must hold _lock."""
     RATE_DIR.mkdir(parents=True, exist_ok=True)
-    # read current state BEFORE journaling: if ratings.json is absent, load_ratings
+    # read current state BEFORE journaling: if ratings.json is absent, the loader
     # falls back to the journal, and reading after the append would return the new
-    # entry too — double-counting the first rating on a fresh/recovered store
-    ratings = load_ratings()
+    # entry too — double-counting the first rating on a fresh/recovered store.
+    # Raw, not load_ratings(): persisting aliased entries would rewrite history.
+    ratings = _load_ratings_raw()
     # 1) journal — append-only, the source of truth if everything else explodes
     with RATINGS_JOURNAL_PATH.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
@@ -532,15 +565,9 @@ def sample_pair(stem_filter: str | None = None, strategy_filter: str | None = No
                 song_filter: str | None = None, category_filter: str | None = None) -> tuple[dict, dict] | None:
     """Pick a pair. If we have a reward model, prefer pairs the model is uncertain about
     (close predicted scores). Otherwise random."""
-    samples = discover_samples()
-    if stem_filter:
-        samples = [s for s in samples if s["stem"] == stem_filter]
-    if strategy_filter:
-        samples = [s for s in samples if s["strategy"] == strategy_filter]
-    if song_filter:
-        samples = [s for s in samples if s["song"] == song_filter]
-    if category_filter:
-        samples = [s for s in samples if s.get("category") == category_filter]
+    samples = filtered_samples(stem_filter=stem_filter, strategy_filter=strategy_filter,
+                               song_filter=song_filter, category_filter=category_filter,
+                               exclude_voted=False)
     if len(samples) < 2:
         return None
 
@@ -579,9 +606,9 @@ def sample_pair(stem_filter: str | None = None, strategy_filter: str | None = No
 def solve_bt(ratings: list[dict], n_iter: int = 50, reg: float = 0.5) -> dict[str, float]:
     """Bradley-Terry MM algorithm (Hunter 2004). Returns log-skill per sample id.
     Treats 'both' as 0.5 win for each, 'neither' as 0.5 loss for each."""
-    # count wins
     wins: dict[str, float] = {}
-    contests: dict[tuple[str, str], float] = {}
+    # per-id opponent list so each MM step is O(contests), not O(ids*contests)
+    opp: dict[str, list[str]] = {}
     for r in ratings:
         if r.get("kind") == "single" or "a_id" not in r:
             continue  # single-sample thumbs votes — not BT material
@@ -593,12 +620,11 @@ def solve_bt(ratings: list[dict], n_iter: int = 50, reg: float = 0.5) -> dict[st
         elif w == "both":
             wins[a] = wins.get(a, 0) + 0.5
             wins[b] = wins.get(b, 0) + 0.5
-        elif w == "neither":
-            # contributes to denominator but no wins
-            pass
-        contests[(a, b)] = contests.get((a, b), 0) + 1.0
+        # "neither" contributes to the denominator but no wins
+        opp.setdefault(a, []).append(b)
+        opp.setdefault(b, []).append(a)
 
-    ids = sorted({i for pair in contests for i in pair})
+    ids = sorted(opp)
     if not ids:
         return {}
     pi = {i: 1.0 for i in ids}
@@ -606,12 +632,7 @@ def solve_bt(ratings: list[dict], n_iter: int = 50, reg: float = 0.5) -> dict[st
         new_pi = {}
         for i in ids:
             num = wins.get(i, 0) + reg  # ridge prior so unrated samples don't blow up
-            denom = reg / 1.0
-            for (a, b), n in contests.items():
-                if i == a:
-                    denom += n / (pi[a] + pi[b])
-                elif i == b:
-                    denom += n / (pi[a] + pi[b])
+            denom = reg + sum(1.0 / (pi[i] + pi[j]) for j in opp[i])
             new_pi[i] = num / max(denom, 1e-9)
         # normalize so geometric mean = 1
         log_mean = np.mean([math.log(v) for v in new_pi.values()])
@@ -630,7 +651,7 @@ def update_bt() -> dict[str, float]:
 def load_bt() -> dict[str, float]:
     if not BT_PATH.exists():
         return {}
-    return json.loads(BT_PATH.read_text())
+    return _cached("bt", (BT_PATH,), lambda: json.loads(BT_PATH.read_text()))
 
 
 # --- reward model (ridge regression on features) ------------------------------------------------
@@ -732,8 +753,10 @@ def train_reward(min_ratings: int = 20) -> dict:
 def _load_model() -> dict | None:
     if not MODEL_PATH.exists():
         return None
-    d = np.load(MODEL_PATH)
-    return {"w": d["w"], "mu": d["mu"], "sigma": d["sigma"]}
+    def build():
+        d = np.load(MODEL_PATH)
+        return {"w": d["w"], "mu": d["mu"], "sigma": d["sigma"]}
+    return _cached("model", (MODEL_PATH,), build)
 
 
 def _predict(X: np.ndarray, model: dict) -> np.ndarray:
@@ -1722,7 +1745,7 @@ document.getElementById('helpBtn').addEventListener('click', () => openPanel('he
 
 // --- filters ----------------------------------------------------------------
 async function loadFilters(){
-  const r = await fetch('/api/rate/catalog-meta');
+  const r = await fetch('/api/rate/catalog-meta' + (settings.filters.song ? '?song=' + encodeURIComponent(settings.filters.song) : ''));
   const d = await r.json();
   const fill = (id, src, fk) => {
     const sel = document.getElementById(id);
@@ -2334,12 +2357,14 @@ loadFilters().then(() => {
 
 
 
-def catalog_meta() -> dict:
-    """Counts per stem/category/strategy/song — feeds the filter dropdowns in the UI."""
-    samples = discover_samples()
-    def tally(key):
+def catalog_meta(song: str | None = None) -> dict:
+    """Counts per stem/category/strategy/song — feeds the filter dropdowns in the UI.
+    With `song`, everything but the song list counts only that song's samples."""
+    all_samples = discover_samples()
+    samples = [s for s in all_samples if s.get("song") == song] if song else all_samples
+    def tally(key, rows=samples):
         out: dict[str, int] = {}
-        for s in samples:
+        for s in rows:
             v = s.get(key)
             if v is None:
                 continue
@@ -2350,7 +2375,7 @@ def catalog_meta() -> dict:
         "stems": tally("stem"),
         "categories": tally("category"),
         "strategies": tally("strategy"),
-        "songs": tally("song"),
+        "songs": tally("song", all_samples),
     }
 
 

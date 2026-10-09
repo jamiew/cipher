@@ -163,30 +163,3 @@ def test_list_samples_returns_one_unique_bounded_batch(monkeypatch):
     batch = rate.list_samples(limit=5, stem_filter="drums")
     assert len(batch) == 5
     assert len({sample["id"] for sample in batch}) == 5
-
-
-if __name__ == "__main__":
-    # plain-python runner since we don't have pytest as a dep
-    import traceback
-    fns = [v for k, v in globals().items() if k.startswith("test_") and callable(v)]
-    failed = 0
-    for fn in fns:
-        try:
-            # supply pytest-style fixtures manually
-            if "tmp_path" in fn.__code__.co_varnames:
-                import tempfile
-                with tempfile.TemporaryDirectory() as td:
-                    class MP:
-                        def setattr(self, obj, name, val):
-                            setattr(obj, name, val)
-                    from pathlib import Path as P
-                    fn(P(td), MP())
-            else:
-                fn()
-            print(f"  ✓ {fn.__name__}")
-        except Exception:
-            failed += 1
-            print(f"  ✗ {fn.__name__}")
-            traceback.print_exc()
-    print(f"\n{len(fns) - failed}/{len(fns)} passed")
-    raise SystemExit(failed)

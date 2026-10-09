@@ -1561,24 +1561,21 @@ mainWs.on('redrawcomplete', () => applySectionGradient());
 setTimeout(() => applySectionGradient(), 100);
 
 // wire .sect-btn buttons in the masthead to seek the main player
-document.querySelectorAll('.sect-btn').forEach((btn, i) => {
+const sectBtns = Array.from(document.querySelectorAll('.sect-btn'));
+sectBtns.forEach(btn => {
   btn.addEventListener('click', () => {
     const start = parseFloat(btn.dataset.start);
     if (!Number.isFinite(start)) return;
     stemPlayers.forEach(p => p.pause());
-    const dur = mainWs.getDuration() || data.main.duration || 1;
     mainWs.setTime(start);
     mainWs.play();
     document.getElementById('ws-main').scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 });
 // reflect active section in the buttons based on playhead
+const sectBounds = sectBtns.map(b => [parseFloat(b.dataset.start), parseFloat(b.dataset.end)]);
 mainWs.on('timeupdate', t => {
-  const buttons = document.querySelectorAll('.sect-btn');
-  buttons.forEach(b => {
-    const a = parseFloat(b.dataset.start), z = parseFloat(b.dataset.end);
-    b.classList.toggle('active', t >= a && t < z);
-  });
+  sectBtns.forEach((b, i) => b.classList.toggle('active', t >= sectBounds[i][0] && t < sectBounds[i][1]));
 });
 
 // STEM WAVEFORMS
@@ -1684,15 +1681,18 @@ if (topbarWrap && 'ResizeObserver' in window) {
 
 // Sync piano voicings + lead-sheet rows to the main song's playhead (main mix only — not stems/samples)
 const lsRows = Array.from(document.querySelectorAll('.ls-row[data-start]'));
+// module bindings aren't global; the classic chord script below seeks through this.
+window.__playMainAt = t => {
+  stemPlayers.forEach(p => p.pause());
+  mainWs.setTime(t);
+  if (!mainWs.isPlaying()) mainWs.play();
+};
 lsRows.forEach(row => {
   row.addEventListener('click', (e) => {
     // chord chips inside the row already have their own click for piano highlight; don't double-handle
     if (e.target.closest('.chord')) return;
     const t = parseFloat(row.dataset.start);
-    if (!Number.isFinite(t)) return;
-    stemPlayers.forEach(p => p.pause());
-    mainWs.setTime(t);
-    if (!mainWs.isPlaying()) mainWs.play();
+    if (Number.isFinite(t)) window.__playMainAt(t);
   });
 });
 let lastLsRow = null;
@@ -2296,20 +2296,16 @@ if (samples.length > 0) {
       e.stopPropagation(); // don't double-fire the parent .ls-row click
       activateChord(c);
       const t = parseFloat(c.dataset.start);
-      if (Number.isFinite(t) && typeof mainWs !== 'undefined') {
-        if (typeof stemPlayers !== 'undefined') stemPlayers.forEach(p => p.pause());
-        mainWs.setTime(t);
-        if (!mainWs.isPlaying()) mainWs.play();
-      }
+      if (Number.isFinite(t) && window.__playMainAt) window.__playMainAt(t);
     });
   });
 
   // expose for main-song timeupdate sync (lead-sheet auto-scroll lives on .ls-row, not chord chips)
+  const timedChips = Array.from(document.querySelectorAll('.chord[data-start]'))
+    .map(c => [c, parseFloat(c.dataset.start), parseFloat(c.dataset.end)]);
   window.__activateChordAtTime = function(t) {
-    const chips = document.querySelectorAll('.chord[data-start]');
     let match = null;
-    for (const c of chips) {
-      const a = parseFloat(c.dataset.start), z = parseFloat(c.dataset.end);
+    for (const [c, a, z] of timedChips) {
       if (t >= a && t < z) { match = c; break; }
     }
     if (match && !match.classList.contains('active')) activateChord(match);

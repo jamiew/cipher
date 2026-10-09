@@ -14,7 +14,6 @@ import runtime_env  # noqa: F401  # configure caches before third-party imports
 import imageio_ffmpeg
 import librosa
 
-from chop import chop_stems
 import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
@@ -249,8 +248,6 @@ def bass_to_midi(bass_wav: Path, out_midi: Path, bpm: float = 120.0) -> int:
 
 def transcribe_vocals(vocals_wav: Path, out_dir: Path) -> list[dict] | None:
     """Run whisperkit-cli on the vocals stem. Returns list of {start, end, text} segments, or None if unavailable."""
-    import shutil
-
     if not shutil.which("whisperkit-cli"):
         return None
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -544,7 +541,7 @@ def _save_ws_cache(out: Path, data: dict) -> None:
     _ws_cache_path(out).write_text(json.dumps(data, separators=(",", ":")))
 
 
-def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: dict, chords: list[dict], beats: list[float], lyrics: list[dict] | None = None, cover: Path | None = None):
+def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: dict, chords: list[dict], beats: list[float], lyrics: list[dict] | None = None, cover: Path | None = None, sections: list[dict] | None = None):
     """Render plots and write a self-contained HTML report.
 
     `y` is optional: when None we lazily load the audio only if a plot or cache
@@ -738,7 +735,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         print(f"  [timing] ws_cache hit ({_ws_cache_path(out).name})")
     else:
         t0 = time.perf_counter()
-        sections = _detect_song_sections(need_y(), sr, n_sections=8)
+        if sections is None:
+            sections = _detect_song_sections(need_y(), sr, n_sections=8)
         print(f"  [timing] _detect_song_sections: {time.perf_counter()-t0:.2f}s")
         t0 = time.perf_counter()
         main_peaks = _compute_peaks(need_y(), n=2400)
@@ -1124,8 +1122,6 @@ def _ensure_cover(src: Path, out_dir: Path, key: str, bpm: float) -> Path | None
       2. fetching directly from i.ytimg.com using the YouTube ID in the filename
       3. a deterministic generative SVG fallback
     Returns the path to cover.{jpg,svg} in out_dir, or None if everything failed."""
-    import shutil
-
     target_jpg = out_dir / "cover.jpg"
     if target_jpg.exists():
         return target_jpg
@@ -1266,10 +1262,12 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
     }
     (out / "analysis.json").write_text(json.dumps(summary, indent=2))
 
+    sections = None
     # auto-chop samples from stems
     if chop_mode != "none":
         emit("samples", 84, "Extracting a small set of clear samples", mode=chop_mode)
         print(f"\n[+] chopping samples from stems (mode={chop_mode})…")
+        from chop import chop_stems  # lazy: pulls in pyloudnorm/scipy, which serve.py never needs
         try:
             # provenance: thread sections through so each sample carries its section label
             try:
@@ -1315,7 +1313,8 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
 
     emit("report", 96, "Rendering the analysis report")
     print("\n[+] rendering HTML report…")
-    render_report(out, src, y, sr, summary, chords, tempo_info["beats"], lyrics, cover)
+    # reuse chop's sections ([] means detection failed there, so let render retry)
+    render_report(out, src, y, sr, summary, chords, tempo_info["beats"], lyrics, cover, sections=sections or None)
 
     print("\n=== summary ===")
     key = summary["key"]["key"]

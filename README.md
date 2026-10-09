@@ -5,7 +5,7 @@ A local pipeline that turns songs into stems and a small, rateable sample librar
 ```
 audio file
   → analyze.py      (6 stems, beats, key, sections, chords and optional lyrics)
-  → chop.py         (about 20 to 35 clear phrases and strong hits per song)
+  → chop.py         (about 10 per song: distinct drum hits, 1 drum loop, best 5 phrases)
   → rate.py         (thumbs and pairwise ratings train the reward model)
   → serve.py        (library, reports, samples, jobs and rating tools)
 ```

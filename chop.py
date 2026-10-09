@@ -41,6 +41,7 @@ LENGTH_TARGET = {
 
 ONESHOT_CAP = 500           # don't write more than this many oneshots per stem
 SILENCE_DBFS = -50.0        # drop slices quieter than this
+PEAK_CEILING = 10 ** (-1.0 / 20.0)  # -1 dBFS; written slices never go above this
 FADE_MS = 5.0
 LOOP_CANDIDATES = [2, 4, 8]   # bar lengths to search
 LOOP_TOP_K = 10             # keep top-K loops per stem per length
@@ -244,6 +245,11 @@ def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pat
         force_tight = tight_trim or ((end_s - start_s) < SHORT_ONESHOT_SEC)
         chunk, trimmed = _trim_preroll(chunk, sr, stem=stem, tight=force_tight)
     chunk = _apply_fade(chunk, sr)
+    # song-level loudness gain can push loud slices past full scale, and the
+    # 16-bit write would hard-clip them; turn those down to -1 dBFS instead
+    peak = float(np.max(np.abs(chunk))) if chunk.size else 0.0
+    if peak > PEAK_CEILING:
+        chunk = chunk * (PEAK_CEILING / peak)
     path.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(path), chunk, sr)
 
@@ -850,28 +856,18 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: se
     t_total = time.perf_counter()
     timings: dict = {"per_stem": {}, "totals": {}}
 
-    # phase-align the downbeat grid using the drum stem (most reliable transients)
-    phase = 0
-    drums_path = stem_dir / "drums.wav"
-    if drums_path.exists():
-        t0 = time.perf_counter()
-        d_y, d_sr = sf.read(str(drums_path), always_2d=False)
-        if d_y.ndim > 1:
-            d_y = d_y.mean(axis=1).astype(np.float32)
-        phase = _pick_grid_phase(d_y.astype(np.float32), d_sr, beat_times)
-        timings["totals"]["phase_detect"] = time.perf_counter() - t0
-        print(f"  grid phase: {phase} (offset beats; chose in {timings['totals']['phase_detect']:.2f}s)")
-    downbeats = _downbeats(beat_times, phase)
-
     a = analysis or {}
+    # out_dir is <song>/samples, an atomic staging dir beside it, or <song>/eval/samples-<strategy>
+    song_dir = out_dir.parent
+    if song_dir.name == "eval":
+        song_dir = song_dir.parent
     ctx = ChopCtx(
-        source_song=Path(out_dir).parent.name if out_dir.name == "samples" else out_dir.name,
+        source_song=song_dir.name,
         source_dir=str(stem_dir),
         bpm=float(a.get("bpm", 0.0) or 0.0),
         key=str((a.get("key") or {}).get("key", "")),
         key_confidence=float((a.get("key") or {}).get("confidence", 0.0) or 0.0),
         beats=list(beat_times),
-        downbeats=list(downbeats),
         sections=list(a.get("sections") or []),
     )
 
@@ -891,6 +887,17 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: se
             y = y.astype(np.float32)
         loaded[stem] = (y, sr, time.perf_counter() - t0)
 
+    # phase-align the downbeat grid using the drum stem (most reliable transients)
+    phase = 0
+    if "drums" in loaded:
+        t0 = time.perf_counter()
+        d_y, d_sr, _ = loaded["drums"]
+        phase = _pick_grid_phase(d_y, d_sr, beat_times)
+        timings["totals"]["phase_detect"] = time.perf_counter() - t0
+        print(f"  grid phase: {phase} (offset beats; chose in {timings['totals']['phase_detect']:.2f}s)")
+    downbeats = _downbeats(beat_times, phase)
+    ctx.downbeats = list(downbeats)
+
     # per-song loudness gain: measure the summed mix, derive one scalar, apply to every stem.
     if loaded:
         t0 = time.perf_counter()
@@ -908,8 +915,15 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: se
                 loaded[stem] = (y * gain, sr, t_load)
 
     manifest: list[dict] = []
+    if strategy == "musical":
+        # curated selection competes across stems, so it runs once per song
+        from chop_strategies import curate_song
+        sr = next(iter(loaded.values()))[1] if loaded else 0
+        with _timer("strategy:musical", timings["totals"], "strategy"):
+            manifest = curate_song({s: v[0] for s, v in loaded.items()}, sr, downbeats, out_dir, ctx)
+        print(f"        ({len(manifest)} slices)")
     for stem in STEMS:
-        if stem not in loaded:
+        if stem not in loaded or strategy == "musical":
             continue
         y, sr, t_load = loaded[stem]
         t_stem = time.perf_counter()
@@ -1026,9 +1040,7 @@ def _cli():
     if args.mode == "curated":
         modes = set()
         strategy = strategy or "musical"
-    elif args.mode == "all":
-        modes = {"grid", "oneshots", "loops", "highlights"}
-    elif args.mode == "highlights":
+    elif args.mode in ("all", "highlights"):
         # highlights needs the other modes' outputs; run them all
         modes = {"grid", "oneshots", "loops", "highlights"}
     else:
@@ -1036,8 +1048,14 @@ def _cli():
     analysis = None
     if args.analysis_json:
         analysis = json.loads(Path(args.analysis_json).read_text())
-    idx = chop_stems(Path(args.stem_dir), Path(args.out_dir), beats, modes,
-                     analysis=analysis, strategy=strategy)
+    out_dir = Path(args.out_dir)
+    if strategy:
+        # build beside the old set and swap, so a re-chop never leaves stale slices behind
+        from fs_utils import atomic_build_directory
+        idx = atomic_build_directory(out_dir, lambda staging: chop_stems(
+            Path(args.stem_dir), staging, beats, modes, analysis=analysis, strategy=strategy))
+    else:
+        idx = chop_stems(Path(args.stem_dir), out_dir, beats, modes, analysis=analysis)
     print(f"wrote {idx}")
 
 

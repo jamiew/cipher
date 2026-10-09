@@ -68,8 +68,8 @@ def _load_one(path: Path) -> dict | None:
     return value if isinstance(value, dict) and value.get("id") else None
 
 
-def load_jobs(jobs_dir: Path, legacy_index: Path | None = None) -> list[dict]:
-    """Load jobs, migrate the old shared index and recover stale runs."""
+def load_jobs(jobs_dir: Path) -> list[dict]:
+    """Load jobs and recover runs whose runner process died."""
     jobs_dir.mkdir(parents=True, exist_ok=True)
     jobs: dict[str, dict] = {}
 
@@ -78,36 +78,32 @@ def load_jobs(jobs_dir: Path, legacy_index: Path | None = None) -> list[dict]:
         if job:
             jobs[job["id"]] = job
 
-    if legacy_index and legacy_index.exists():
-        try:
-            legacy = json.loads(legacy_index.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            legacy = []
-        for job in legacy if isinstance(legacy, list) else []:
-            if not isinstance(job, dict) or not job.get("id") or job["id"] in jobs:
-                continue
-            if job.get("status") == "orphaned":
-                job["status"] = "interrupted"
-            save_job(jobs_dir, job)
-            jobs[job["id"]] = job
-
     now = time.time()
-    for job in jobs.values():
+    for job_id, job in jobs.items():
+        dirty = False
         if job.get("status") in ACTIVE_STATUSES and not process_exists(job.get("pid")):
             # A queued job gets a short launch grace period.
             if job.get("status") == "queued" and now - job.get("started", now) < 15:
                 continue
-            job["status"] = "interrupted"
-            job["ended"] = job.get("ended") or now
-            job["error"] = job.get("error") or "The job runner stopped before completion."
-            save_job(jobs_dir, job)
+            # the runner may have saved its final status after we read the file
+            job = jobs[job_id] = _load_one(job_path(jobs_dir, job_id)) or job
+            if job.get("status") in ACTIVE_STATUSES:
+                job["status"] = "interrupted"
+                job["ended"] = job.get("ended") or now
+                job["error"] = job.get("error") or "The job runner stopped before completion."
+                dirty = True
 
-        event_path = Path(job.get("events", "")) if job.get("events") else None
-        event = _latest_event(event_path) if event_path else None
-        if event:
-            for key in ("stage", "progress", "message"):
-                if key in event:
-                    job[key] = event[key]
-            job["last_event"] = event.get("time")
+        active = job.get("status") in ACTIVE_STATUSES
+        # finished jobs get no new events: fold the last one in once, then persist
+        if job.get("events") and (active or "last_event" not in job):
+            event = _latest_event(Path(job["events"]))
+            if event:
+                for key in ("stage", "progress", "message"):
+                    if key in event:
+                        job[key] = event[key]
+            job["last_event"] = event.get("time") if event else None
+            dirty = dirty or not active
+        if dirty:
+            save_job(jobs_dir, job)
 
     return sorted(jobs.values(), key=lambda item: item.get("started", 0))

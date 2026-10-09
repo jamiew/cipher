@@ -5,10 +5,13 @@
 #   ./chop.sh <slug-or-analysis-dir> [--mode curated|all|grid|oneshots|loops|highlights]
 #   ./chop.sh --all [--mode ...]            chop every song under analysis/
 #
+# curated (default) replaces samples/ with one small set per song; the other
+# modes write raw slices (often thousands) on top of what is already there.
+#
 # examples:
 #   ./chop.sh analisi-scientifiche-q4brgava61i
 #   ./chop.sh analysis/bob-dylan-lay-lady-lay-official-audio-lhzesb2tnbi
-#   ./chop.sh --all --mode loops
+#   ./chop.sh --all
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -21,7 +24,7 @@ while [[ $# -gt 0 ]]; do
     --mode=*) MODE="${1#--mode=}"; shift ;;
     --mode) MODE="$2"; shift 2 ;;
     -h|--help)
-      sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) TARGETS+=("$1"); shift ;;
@@ -41,14 +44,15 @@ if [[ ${#TARGETS[@]} -eq 0 ]]; then
   exit 1
 fi
 
-# resolve song name from analysis.json so we can find the matching stem dir
+# prefer analysis.json's stems_dir, else the project-local demucs folder for its input
 stem_dir_for() {
-  local analysis_dir="$1"
-  local input
-  input=$(uv run --quiet python -c "import json,sys; print(json.load(open('$analysis_dir/analysis.json'))['input'])")
-  local base
-  base=$(basename "$input")
-  echo "analysis/stems/htdemucs_6s/${base%.*}"
+  uv run --quiet python - "$1/analysis.json" <<'PY'
+import json, sys
+from pathlib import Path
+a = json.load(open(sys.argv[1]))
+sd = a.get("stems_dir")
+print(sd if sd and Path(sd).is_dir() else f"analysis/stems/htdemucs_6s/{Path(a['input']).stem}")
+PY
 }
 
 for t in "${TARGETS[@]}"; do

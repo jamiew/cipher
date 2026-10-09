@@ -6,10 +6,14 @@ import json
 import os
 import tempfile
 import time
-import traceback
+from collections import Counter
 from pathlib import Path
 
-from chop_strategies import _keep_first
+import numpy as np
+import soundfile as sf
+
+from chop import chop_stems
+from chop_strategies import CURATED_OTHER_CAP, CURATED_PER_STEM_CAP
 from fs_utils import atomic_build_directory
 from job_store import load_jobs, save_job
 from telemetry import emit
@@ -92,29 +96,48 @@ def test_failed_directory_build_keeps_previous_output():
         assert not list(target.parent.glob(".samples.*"))
 
 
-def test_curated_selection_removes_rejected_wavs():
+def test_curated_chop_budget():
+    sr = 22050
+    beats = [i * 0.5 for i in range(33)]  # 120 bpm, 8 bars
+    n = int(16.5 * sr)
+    t = np.arange(n) / sr
+    rng = np.random.default_rng(0)
+    decay = np.exp(-np.arange(2000) / 300)
+    kick = (np.sin(2 * np.pi * 60 * np.arange(2000) / sr) * decay).astype(np.float32)
+    hat = (np.diff(rng.standard_normal(2001)) * decay * 0.5).astype(np.float32)
+    # two drum sounds, sixteen hits each
+    drums = np.zeros(n, dtype=np.float32)
+    for k, b in enumerate(beats):
+        s = int(b * sr)
+        hit = kick if k % 2 == 0 else hat
+        drums[s:s + 2000] += 0.8 * hit[: n - s]
+    # bar patterns A/B alternate so every phrase repeats
+    guitar = np.zeros(n, dtype=np.float32)
+    for k, b in enumerate(beats[:-1]):
+        s, e = int(b * sr), int((b + 0.5) * sr)
+        freq = (220, 330, 262, 294)[k % 4] * (1.5 if (k // 4) % 2 else 1.0)
+        guitar[s:e] = 0.3 * np.sin(2 * np.pi * freq * t[s:e]) * np.exp(-np.arange(e - s) / 4000)
+    # 30 short vocal bursts separated by silence — far more than the curated budget
+    vocals = np.zeros(n, dtype=np.float32)
+    for k in range(30):
+        s = int((0.2 + k * 0.53) * sr)
+        vocals[s:s + int(0.35 * sr)] = 0.3 * np.sin(2 * np.pi * 220 * t[s:s + int(0.35 * sr)])
     with tempfile.TemporaryDirectory() as value:
-        files = [Path(value) / f"{index}.wav" for index in range(5)]
-        for file_name in files:
-            file_name.write_bytes(b"wav")
+        stems = Path(value) / "stems"
+        stems.mkdir()
+        for name, audio in {"drums": drums, "guitar": guitar, "vocals": vocals}.items():
+            sf.write(stems / f"{name}.wav", audio, sr)
+        target = Path(value) / "my-song" / "samples"
+        index = atomic_build_directory(
+            target, lambda staging: chop_stems(stems, staging, beats, set(), strategy="musical"))
+        samples = json.loads(index.read_text())["samples"]
 
-        kept = _keep_first([{"file": str(file_name)} for file_name in files], 2)
-
-        assert [entry["file"] for entry in kept] == [str(file_name) for file_name in files[:2]]
-        assert all(file_name.exists() for file_name in files[:2])
-        assert not any(file_name.exists() for file_name in files[2:])
-
-
-if __name__ == "__main__":
-    tests = [value for name, value in globals().items() if name.startswith("test_")]
-    failures = 0
-    for test in tests:
-        try:
-            test()
-            print(f"  ✓ {test.__name__}")
-        except Exception:
-            failures += 1
-            print(f"  ✗ {test.__name__}")
-            traceback.print_exc()
-    print(f"\n{len(tests) - failures}/{len(tests)} passed")
-    raise SystemExit(failures)
+        assert {s["source_song"] for s in samples} == {"my-song"}
+        hits = [s for s in samples if s["stem"] == "drums" and s["mode"] == "oneshot"]
+        assert len(hits) == 2  # one kick, one hat
+        assert sum(s["stem"] == "drums" and s["mode"] == "loop" for s in samples) <= 1
+        others = [s for s in samples if s["stem"] != "drums"]
+        assert 0 < len(others) <= CURATED_OTHER_CAP
+        assert max(Counter(s["stem"] for s in others).values()) <= CURATED_PER_STEM_CAP
+        on_disk = {str(p.relative_to(target)) for p in target.rglob("*.wav")}
+        assert on_disk == {s["file"] for s in samples}
