@@ -769,14 +769,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     sample_data = []
     try:
         idx = json.loads((samples_dir / "index.json").read_text())
-        highlights_idx = {}
-        hl_path = samples_dir / "highlights" / "highlights.json"
-        if hl_path.exists():
-            hl = json.loads(hl_path.read_text())
-            for p in hl.get("picks", []):
-                highlights_idx[p["file"]] = p
         for s in idx.get("samples", []):
-            hl_info = highlights_idx.get(s["file"])
             sample_data.append({
                 "file": s["file"],
                 "url": f"samples/{s['file']}",
@@ -784,18 +777,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                 "mode": s["mode"],
                 "start": round(float(s.get("start_sec", 0)), 3),
                 "dur": round(float(s.get("dur_sec", 0)), 3),
-                "grid": s.get("grid"),
                 "bars": s.get("bars"),
-                # loops carry a composite "score"; oneshots carry "strength" (onset transient loudness).
-                # surface either as `score` so sort-by-score ranks oneshots within their mode too.
-                "score": round(float(s["score"]), 3) if s.get("score") is not None
-                    else round(float(s["strength"]), 3) if s.get("strength") is not None
-                    else None,
-                "hl": {
-                    "category": hl_info["highlight_category"],
-                    "label": hl_info["highlight_label"],
-                    "reason": hl_info["highlight_reason"],
-                } if hl_info else None,
             })
     except FileNotFoundError:
         pass
@@ -805,11 +787,6 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     # rollup counts used by the masthead quick-stats chips
     n_stems_count = len(stems_data)
     n_samples_count = len(sample_data)
-    n_highlights_count = sum(1 for s in sample_data if s.get("hl"))
-    n_loops_count = sum(1 for s in sample_data if s.get("mode") == "loop")
-    n_oneshots_count = sum(1 for s in sample_data if s.get("mode") == "oneshot")
-    n_vocal_phrases_count = sum(1 for s in sample_data if s.get("mode") == "vocal_phrase")
-    n_musical_phrases_count = sum(1 for s in sample_data if s.get("mode") == "phrase")
 
     ws_data = {
         "main": {
@@ -823,7 +800,6 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         "stem_colors": {k.replace(".wav", ""): v for k, v in stem_colors.items()},
         "section_palette": section_palette,
         "samples": sample_data,
-        "n_highlights": n_highlights_count,
         "slug": slugify(src.name),
     }
     ws_data_json = json.dumps(ws_data, separators=(",", ":"))
@@ -900,10 +876,9 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     info_midi = "<code>bass.mid</code> is monophonic pitch from the isolated bass stem (librosa pyin). <code>&lt;stem&gt;_basic_pitch.mid</code> is Spotify's polyphonic transcription of that Demucs stem, at the song's detected tempo."
     info_chords = "Chord labels inferred from chroma + template matching. Hue encodes the root note; saturation distinguishes major (vivid) from minor (muted)."
     info_voicings = "Two octaves of keyboard. Click any chord below; the triad lights up. Useful for studying transitions or learning the changes by ear."
-    info_samples = ('Auto-chopped samples from each stem: <em>highlights</em> (curated), <em>oneshots</em> (transient hits), '
-                    '<em>loops</em> (repeating phrases), <em>grid</em> (beat-aligned slices). '
-                    'The preview here shows top picks. Press <code class="kbd">F</code> '
-                    'or click <em>View full browser</em> to crate-dig everything.')
+    info_samples = ('A few samples per song: distinct drum hits, the main drum loop and the best phrases '
+                    'from the other stems. Click a card to play it; loops repeat until you click again. '
+                    'Fullscreen adds arrow-key browsing.')
     info_chroma = "Energy in each of the 12 pitch classes across time. Bright horizontal bands reveal which notes dominate when; the brightest rows often correlate with the song's tonal center."
     info_energy = "Top: RMS loudness in decibels — peaks mark emotional crescendos. Bottom: spectral centroid in Hz — rises with treble content, cymbals, distortion, vocal sibilance."
     info_tempo = "Rhythmic energy by candidate BPM at each moment. The brightest horizontal band is the song's tempo; harmonics appear at half- and double-time. Wobbles reveal tempo drift or ambiguous downbeats."
@@ -929,24 +904,12 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         "@@sharp_alts@@": str(_sharp(alts)),
         "@@n_stems_count@@": str(n_stems_count),
         "@@n_samples_count@@": format(n_samples_count, ','),
-        "@@n_highlights_count@@": str(n_highlights_count),
-        "@@n_loops_count@@": str(n_loops_count),
-        "@@n_oneshots_count@@": str(n_oneshots_count),
-        "@@n_vocal_phrases_count@@": str(n_vocal_phrases_count),
-        "@@n_musical_phrases_count@@": str(n_musical_phrases_count),
         "@@len_sections@@": str(len(sections)),
         "@@info_info_shape@@": str(_info(info_shape)),
         "@@sections_html@@": str(sections_html),
         "@@info_info_stems@@": str(_info(info_stems)),
         "@@stem_blocks@@": str(stem_blocks),
         "@@info_info_samples@@": str(_info(info_samples)),
-        "@@out_name@@": str(out.name),
-        "@@stem_colors_drums_wav@@": str(stem_colors['drums.wav']),
-        "@@stem_colors_vocals_wav@@": str(stem_colors['vocals.wav']),
-        "@@stem_colors_bass_wav@@": str(stem_colors['bass.wav']),
-        "@@stem_colors_guitar_wav@@": str(stem_colors['guitar.wav']),
-        "@@stem_colors_piano_wav@@": str(stem_colors['piano.wav']),
-        "@@stem_colors_other_wav@@": str(stem_colors['other.wav']),
         "@@info_info_voicings@@": str(_info(info_voicings)),
         "@@prog_html@@": str(prog_html),
         "@@lyrics_section@@": str(lyrics_section),
