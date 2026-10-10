@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import argparse
@@ -308,12 +309,18 @@ def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
         ([item for item in missing if item[0] == "bass"], ["--minimum-frequency", "30", "--maximum-frequency", "400"]),
         ([item for item in missing if item[0] != "bass"], []),
     ]
+    # Both groups run at once: most of each call is model startup, so this
+    # roughly halves the MIDI step.
+    running = []
     for group, extra in groups:
         if not group:
             continue
         cmd = [str(executable), "--model-serialization", "coreml", "--midi-tempo", f"{bpm:.2f}", *extra,
                str(out_dir), *(str(item[1]) for item in group)]
-        subprocess.run(cmd, check=True)
+        running.append((subprocess.Popen(cmd), group))
+    for proc, group in running:
+        if proc.wait() != 0:
+            raise subprocess.CalledProcessError(proc.returncode, proc.args)
         for stem, wav, midi_path in group:
             if not midi_path.exists():
                 raise RuntimeError(f"basic-pitch produced no MIDI for {wav.name}")
@@ -1136,6 +1143,15 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
     stems_root = (Path("analysis") / "stems").resolve()
     stem_dir = run_demucs(src, stems_root)
     bass_wav = stem_dir / "bass.wav"
+    vocals_wav = stem_dir / "vocals.wav"
+
+    # whisperkit and basic-pitch are subprocesses, so threads just wait on them
+    # while this thread does the librosa work.
+    background = ThreadPoolExecutor(max_workers=2)
+    # Lyrics only need the vocals stem, so start them now; joined before the report.
+    lyrics_job = None
+    if profile != "quick" and vocals_wav.exists():
+        lyrics_job = background.submit(transcribe_vocals, vocals_wav, out / "lyrics")
 
     # 2. load audio once for librosa analysis
     emit("audio", 46, "Reading and measuring the source audio")
@@ -1168,14 +1184,17 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
     # 5. MIDI: bass (pyin) + full (basic pitch)
     emit("midi", 65, "Transcribing MIDI")
     print("\n[5/5] MIDI transcription…")
+    bp_job = None
+    if profile != "quick":
+        bp_job = background.submit(run_basic_pitch, stem_dir, out / "midi", tempo_info["bpm"])
     if bass_wav.exists():
         n_notes = bass_to_midi(bass_wav, out / "midi" / "bass.mid", bpm=tempo_info["bpm"])
         print(f"  bass.mid: {n_notes} notes")
     else:
         print(f"  [skip] no bass stem at {bass_wav}")
-    if profile != "quick":
+    if bp_job is not None:
         try:
-            bp_midis = run_basic_pitch(stem_dir, out / "midi", tempo_info["bpm"])
+            bp_midis = bp_job.result()
             print(f"  basic-pitch: {', '.join(m.name for m in bp_midis) or 'no pitched stems'}")
         except Exception as e:
             print(f"  [warn] basic-pitch failed: {e}")
@@ -1189,26 +1208,6 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
             print(f"  [warn] muscriptor failed (gated weights? see run_muscriptor docstring): {e}")
     else:
         print(f"  [skip] muscriptor disabled by {profile} profile")
-
-    # 6. lyrics via whisperkit on isolated vocals
-    emit("lyrics", 76, "Transcribing isolated vocals")
-    print("\n[+] vocals → lyrics (whisperkit)…")
-    lyrics = None
-    vocals_wav = stem_dir / "vocals.wav"
-    if profile == "quick":
-        print("  [skip] lyrics disabled by quick profile")
-    elif vocals_wav.exists():
-        try:
-            lyrics = transcribe_vocals(vocals_wav, out / "lyrics")
-            if lyrics is None:
-                print("  [skip] whisperkit-cli not installed")
-            else:
-                (out / "lyrics.json").write_text(json.dumps(lyrics, indent=2))
-                print(f"  {len(lyrics)} lyric segments")
-        except Exception as e:
-            print(f"  [warn] whisperkit failed: {e}")
-    else:
-        print(f"  [skip] no vocals stem at {vocals_wav}")
 
     # summary
     summary = {
@@ -1273,6 +1272,24 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
                 print(f"  [warn] evaluate_chops failed: {e}")
         # Drop the rate catalog cache so this song appears on the next load.
         (Path(__file__).parent / "analysis" / "_rate" / "samples.json").unlink(missing_ok=True)
+
+    emit("lyrics", 90, "Finishing the lyrics transcription")
+    print("\n[+] vocals → lyrics (whisperkit)…")
+    lyrics = None
+    if profile == "quick":
+        print("  [skip] lyrics disabled by quick profile")
+    elif lyrics_job is None:
+        print(f"  [skip] no vocals stem at {vocals_wav}")
+    else:
+        try:
+            lyrics = lyrics_job.result()
+            if lyrics is None:
+                print("  [skip] whisperkit-cli not installed")
+            else:
+                (out / "lyrics.json").write_text(json.dumps(lyrics, indent=2))
+                print(f"  {len(lyrics)} lyric segments")
+        except Exception as e:
+            print(f"  [warn] whisperkit failed: {e}")
 
     emit("report", 96, "Rendering the analysis report")
     print("\n[+] rendering HTML report…")

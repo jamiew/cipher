@@ -94,15 +94,17 @@ def load_jobs(jobs_dir: Path) -> list[dict]:
                 dirty = True
 
         active = job.get("status") in ACTIVE_STATUSES
-        # finished jobs get no new events: fold the last one in once, then persist
-        if job.get("events") and (active or "last_event" not in job):
+        # finished jobs get no new events: fold the final one in once, then persist.
+        # (the flag is set only after the job ended, so the `complete` event is caught)
+        if job.get("events") and (active or not job.get("events_folded")):
             event = _latest_event(Path(job["events"]))
             if event:
-                for key in ("stage", "progress", "message"):
+                for key in ("stage", "progress", "message", "slug"):
                     if key in event:
                         job[key] = event[key]
-            job["last_event"] = event.get("time") if event else None
-            dirty = dirty or not active
+            if not active:
+                job["events_folded"] = True
+                dirty = True
         if dirty:
             save_job(jobs_dir, job)
 

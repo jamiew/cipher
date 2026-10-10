@@ -792,6 +792,7 @@ RATING_HTML = r"""<!doctype html>
 body{font:14px/1.5 'JetBrains Mono', ui-monospace, monospace;background:var(--paper);color:var(--ink);margin:0;padding:0;min-height:100vh}
 header{display:flex;justify-content:space-between;align-items:center;padding:10px 18px;border-bottom:1px solid var(--rule);background:var(--paper);position:sticky;top:0;z-index:5;gap:10px;flex-wrap:wrap}
 h1{margin:0;font-size:13px;letter-spacing:0.12em;text-transform:uppercase;color:var(--accent);font-weight:600}
+h1 a{color:inherit;text-decoration:none}
 .hdrbtns{display:flex;gap:6px;flex-wrap:wrap}
 .hdrbtns button{background:var(--paper);color:var(--ink-soft);border:1px solid var(--rule);padding:5px 11px;border-radius:3px;cursor:pointer;font-family:inherit;font-size:12px;transition:all 0.1s}
 .hdrbtns button:hover{border-color:var(--accent);color:var(--accent)}
@@ -1026,7 +1027,7 @@ body.song-scoped #tableView td.col-song{display:none}
 .tweaking [part="region"]{cursor:ew-resize}
 @media (max-width:700px){
   header{padding:7px 8px;gap:6px;align-items:center}
-  header h1{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  header h1 .h1-label{display:none}
   .readout,.kbd{display:none}
   .modeTabs{order:1;overflow-x:auto;max-width:100%}
   .modeTab{padding:7px 10px}
@@ -1054,7 +1055,7 @@ body.song-scoped #tableView td.col-song{display:none}
 </style></head>
 <body>
 <header>
-  <h1>SAMPLE RATING</h1>
+  <h1><a href="/" title="back to the library">← Cipher</a><span class="h1-label"> · sample rating</span></h1>
   <div class="modeTabs" id="modeTabs">
     <button class="modeTab on" data-mode="feed" title="vertical feed, focused card expanded">feed</button>
     <button class="modeTab" data-mode="lanes" title="horizontal lanes per stem">lanes</button>

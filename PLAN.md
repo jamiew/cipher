@@ -7,8 +7,9 @@
 The live corpus uses one curated `musical` sample set per song, about 10 samples next to the full stems (`curate_song` in `chop_strategies.py`):
 
 - **Drums:** up to 6 distinct hits (kick, snare, hat and so on; best take of each) plus 1 main 2-bar groove loop.
-- **Everything else:** the best 5 phrases across vocals, bass, guitar, piano and other, at most 2 per stem. Each candidate is scored by its rank within its own stem plus loudness, so bleed-heavy stems lose.
+- **Everything else:** the best 5 phrases across vocals, bass, guitar, piano and other, at most 2 per stem. Each candidate is scored by its rank within its own stem plus loudness. Stems more than 20 dB quieter than the loudest one (where they play) are skipped as bleed, like the "vocals" of an instrumental.
 - **Clean edges:** vocal phrases run up to 4s and split at the quietest point, so they end on a breath, not mid-word. Written slices are turned down to -1 dBFS if the song gain would clip them.
+- **Speed:** a standard analysis takes about 30–45s for a 2–3 minute song. Demucs runs on the Mac GPU (mps, about 5x faster than CPU), and lyrics plus the two basic-pitch runs happen in the background while the rest of the analysis continues.
 
 **Eval harness**: `evaluate_chops.py` computes `mir_eval` onset precision/recall/F1 per (strategy, stem), cached per source-stem wav. Precision surfaces in `review.html` summary table.
 

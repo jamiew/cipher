@@ -41,6 +41,7 @@ DRUM_HIT_MIN_DISTANCE = 1.5   # _drum_hit_features distance that counts as "a di
 DRUM_LOOP_BARS = 2            # main groove length
 CURATED_OTHER_CAP = 5         # non-drum samples per song, all stems together
 CURATED_PER_STEM_CAP = 2      # ...and at most this many from any one stem
+STEM_BLEED_DB = 20.0          # skip non-drum stems this much quieter than the loudest (active level)
 SIMILAR_BARS = 0.85           # cosine similarity of bar MFCC means that counts as a repeat
 
 # acceptance gates
@@ -442,11 +443,20 @@ def curate_song(stems: dict[str, np.ndarray], sr: int, downbeats: list[float], o
     song gain; a stem that is mostly bleed then loses to one that carries the song."""
     entries: list[dict] = []
     cands: list[dict] = []
+    # a stem far quieter than the loudest one, even where it plays, is mostly bleed from
+    # the others (e.g. the "vocals" of an instrumental); don't sample it at all.
+    # 90th-percentile frame level, so a sparse but real part still counts.
+    stem_db = {s: 20.0 * np.log10(np.percentile(librosa.feature.rms(
+                   y=y if y.ndim == 1 else y.mean(axis=1), frame_length=2048, hop_length=1024)[0], 90) + 1e-12)
+               for s, y in stems.items()}
+    loudest_db = max(stem_db.values(), default=0.0)
     for stem, y in stems.items():
         stem_out = out_root / stem
         if stem == "drums":
             entries += _drum_oneshots(stem, y, sr, stem_out, ctx, distinct=True)
             entries += _drum_loop(y, sr, downbeats, stem_out, ctx)
+            continue
+        if stem_db[stem] < loudest_db - STEM_BLEED_DB:
             continue
         if stem == "vocals":
             stem_cands = _vocal_candidates(y, sr, stem_out, ctx)

@@ -94,8 +94,9 @@ def _tail(path: Path, n: int = 12) -> str:
             size = f.tell()
             f.seek(max(0, size - 65536))
             data = f.read().decode("utf-8", errors="replace")
-        lines = data.splitlines()
-        return "\n".join(lines[-n:])
+        # progress bars redraw with \r; keep only the final redraw of each line
+        lines = [line.rsplit("\r", 1)[-1] for line in data.split("\n")]
+        return "\n".join(lines[-n:]).rstrip("\n")
     except Exception:
         return ""
 
@@ -210,51 +211,79 @@ def _fmt_mss(t: float) -> str:
     return f"{int(t // 60)}:{int(t % 60):02d}"
 
 
+def _job_report_url(job: dict) -> str | None:
+    """Report URL for a finished job, from the slug its `complete` event recorded."""
+    slug = job.get("slug")
+    if job.get("status") != "done" or not slug or not re.fullmatch(r"[\w.-]+", slug):
+        return None
+    return f"/analysis/{slug}/report.html" if (ROOT / "analysis" / slug / "report.html").exists() else None
+
+
 def render_job_log(job: dict) -> str:
-    """Self-contained HTML log viewer for a single job. Auto-refreshes the log via
-    /api/jobs/<jid>/log every 2s while the job is still running."""
-    elapsed = int((job.get("ended") or time.time()) - job["started"])
-    status = job["status"]
-    badge_color = {
-        "queued": "var(--gold)", "running": "var(--gold)", "done": "#3a7a47",
-        "error": "var(--accent)", "interrupted": "var(--ink-faint)",
-    }.get(status, "var(--ink-faint)")
-    rc = job.get("rc")
-    rc_html = f' · rc={rc}' if rc is not None else ''
-    pid_html = f' · pid={job["pid"]}' if job.get("pid") else ''
+    """Self-contained HTML job viewer. While the job runs it polls /api/status for
+    stage/progress and the log tail; on success it jumps to the song's report."""
+    log_path = Path(job["log"])
+    log_label = log_path.relative_to(ROOT) if log_path.is_relative_to(ROOT) else log_path
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>job {job['id']} · {job['url']}</title>
+<html lang="en"><head><meta charset="utf-8"><title>job {job['id']} · {html.escape(str(job['url']))}</title>
 <style>
   body {{ background:#16140f; color:#e9e6dd; margin:0; font-family:'JetBrains Mono',ui-monospace,monospace; font-size:13px; line-height:1.5; }}
   header {{ padding:1rem 1.5rem; border-bottom:1px solid #2a261d; background:#1d1a14; }}
-  header h1 {{ margin:0 0 0.3rem; font-size:0.95rem; font-weight:500; }}
+  header h1 {{ margin:0 0 0.3rem; font-size:0.95rem; font-weight:500; overflow-wrap:anywhere; }}
   header .meta {{ font-size:0.78rem; color:#a09c92; }}
-  header .badge {{ display:inline-block; padding:1px 8px; border-radius:3px; background:{badge_color}; color:#16140f; font-weight:600; text-transform:uppercase; letter-spacing:0.1em; font-size:0.7rem; }}
-  header a {{ color:#c89529; }}
+  .badge {{ display:inline-block; padding:1px 8px; border-radius:3px; background:#a09c92; color:#16140f; font-weight:600; text-transform:uppercase; letter-spacing:0.1em; font-size:0.7rem; }}
+  .badge.queued, .badge.running {{ background:#c89529; }}
+  .badge.done {{ background:#6fae7b; }}
+  .badge.error {{ background:#e0645a; }}
+  a {{ color:#c89529; }}
+  .stage {{ margin-top:0.8rem; font-size:0.9rem; }}
+  .bar {{ height:4px; margin-top:0.4rem; background:#2a261d; max-width:40rem; }}
+  .bar span {{ display:block; height:100%; background:#c89529; transition:width 0.3s; }}
+  .error {{ margin-top:0.8rem; padding:0.6rem 0.8rem; border-left:3px solid #e0645a; background:#2a1a17; color:#f2b8b0; white-space:pre-wrap; }}
   pre {{ margin:0; padding:1.2rem 1.5rem; white-space:pre-wrap; word-wrap:break-word; }}
 </style></head><body>
 <header>
-  <h1><span class="badge">{html.escape(status)}</span> &nbsp; {html.escape(str(job['url']))}</h1>
-  <div class="meta">job <code>{job['id']}</code>{pid_html} · {elapsed}s{rc_html} · log: <code>{Path(job['log']).relative_to(ROOT) if Path(job['log']).is_relative_to(ROOT) else job['log']}</code> · <a href="/">← home</a></div>
+  <h1><span class="badge" id="badge"></span> &nbsp; {html.escape(str(job['url']))}</h1>
+  <div class="meta">job <code>{job['id']}</code> · <span id="elapsed"></span> · log: <code>{html.escape(str(log_label))}</code> · <a href="/">← home</a></div>
+  <div class="stage" id="stage"></div>
+  <div class="bar"><span id="bar"></span></div>
+  <div class="error" id="error" hidden></div>
 </header>
 <pre id="log">loading…</pre>
 <script>
 const jid = {json.dumps(job['id'])};
-const running = {json.dumps(status in ACTIVE_STATUSES)};
-const el = document.getElementById('log');
+const $ = (id) => document.getElementById(id);
+let timer = null;
+function show(j) {{
+  $('badge').textContent = j.status;
+  $('badge').className = 'badge ' + j.status;
+  const end = j.ended || Date.now() / 1000;
+  $('elapsed').textContent = Math.round(end - j.started) + 's';
+  const p = j.status === 'done' ? 100 : (j.progress || 0);
+  $('bar').style.width = p + '%';
+  $('stage').textContent = j.status === 'done' ? 'Done.' : (j.message || j.stage || j.status);
+  if (j.error) {{ $('error').textContent = j.error; $('error').hidden = false; }}
+}}
 async function refresh() {{
   try {{
-    const r = await fetch('/api/jobs/' + jid + '/log?n=300', {{ cache: 'no-store' }});
-    const t = await r.text();
-    el.textContent = t || '(log empty)';
+    const [s, l] = await Promise.all([
+      fetch('/api/status', {{ cache: 'no-store' }}).then(r => r.json()),
+      fetch('/api/jobs/' + jid + '/log?n=300', {{ cache: 'no-store' }}).then(r => r.text()),
+    ]);
+    const j = s.find(x => x.id === jid);
+    $('log').textContent = l || '(log empty)';
     window.scrollTo(0, document.body.scrollHeight);
-  }} catch (e) {{ /* ignore */ }}
+    if (!j) return;
+    show(j);
+    if (j.status === 'done' && j.report_url) {{
+      $('stage').innerHTML = 'Done. Opening the report… <a href="' + j.report_url + '">open now</a>';
+      setTimeout(() => location.href = j.report_url, 1200);
+    }}
+    if (j.status !== 'queued' && j.status !== 'running') clearInterval(timer);
+  }} catch (e) {{ /* server restarting; try again next tick */ }}
 }}
 refresh();
-if (running) {{
-  setInterval(refresh, 2000);
-  setTimeout(() => location.reload(), 5000);
-}}
+timer = setInterval(refresh, 2000);
 </script>
 </body></html>"""
 
@@ -329,28 +358,30 @@ def render_homepage(port: int = 8765) -> str:
             elapsed = int((j.get("ended") or time.time()) - j["started"])
             icon = status_icon.get(j["status"], "·")
             cls = status_cls.get(j["status"], "")
-            rc = j.get("rc")
-            rc_html = f" · rc={rc}" if rc is not None else ""
             progress = int(j.get("progress", 0) or 0)
             stage = html.escape(str(j.get("message") or j.get("stage") or j["status"]))
             progress_html = (
                 f'<div class="job-progress"><span style="width:{progress}%"></span></div>'
                 f'<div class="job-stage">{stage}</div>'
             ) if j["status"] in ACTIVE_STATUSES else ""
-            # show last few log lines for non-success jobs (and for running jobs) so the user
-            # can see what's actually happening without opening a separate page
+            # failed jobs show their last log lines so the cause is visible here
             tail_html = ""
-            if j["status"] in ("queued", "running", "error", "interrupted"):
+            if j["status"] in ("error", "interrupted"):
                 tail = _tail(Path(j["log"]), 4)
                 if tail:
-                    safe = html.escape(tail)
-                    tail_html = f'<div class="job-tail"><pre>{safe}</pre></div>'
+                    tail_html = f'<div class="job-tail"><pre>{html.escape(tail)}</pre></div>'
+            report_url = _job_report_url(j)
+            if report_url:
+                links = (f'<a href="{html.escape(report_url, quote=True)}" class="job-log-link">report</a> '
+                         f'<a href="/api/jobs/{j["id"]}/log" class="job-log-link">log</a>')
+            else:
+                links = f'<a href="/jobs/{j["id"]}" class="job-log-link">log</a>'
             return (
                 f'<tr class="job {cls}">'
                 f'<td>{icon}</td>'
                 f'<td><code>{html.escape(str(j["url"]))}</code>{progress_html}{tail_html}</td>'
-                f'<td>{html.escape(j["status"])} ({elapsed}s){rc_html}</td>'
-                f'<td><a href="/jobs/{j["id"]}" class="job-log-link">log</a></td>'
+                f'<td>{html.escape(j["status"])} ({elapsed}s)</td>'
+                f'<td>{links}</td>'
                 f'</tr>'
             )
 
@@ -509,7 +540,7 @@ def render_homepage(port: int = 8765) -> str:
     </select>
     <button type="submit">Run analysis</button>
   </div>
-  <div class="hint">Standard adds lyrics and stem MIDI. Quick skips them. Full also runs the slower MuScriptor model. Jobs survive a server restart.</div>
+  <div class="hint">Standard adds lyrics and stem MIDI. Quick skips them. Full also runs the slower MuScriptor model.</div>
 </form>
 
 {jobs_html}
@@ -525,9 +556,10 @@ def render_homepage(port: int = 8765) -> str:
 
 </div>
 <script>
-  // auto-refresh page when there are running jobs so the user sees them complete
-  const hasRunning = {('true' if active_jobs else 'false')};
-  if (hasRunning) setTimeout(() => location.reload(), 5000);
+  // refresh while jobs run so they show progress, but never over a URL being typed
+  if ({('true' if active_jobs else 'false')}) setInterval(() => {{
+    if (!document.querySelector('.new-form input[type=url]').value) location.reload();
+  }}, 5000);
 </script>
 <script>
 // Compact signal loops. Three clean paths replace the old full-width flock.
@@ -938,6 +970,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             public_jobs = [
                 {key: value for key, value in job.items()
                  if key not in {"src", "log", "events", "traceback"}}
+                | {"report_url": _job_report_url(job)}
                 for job in jobs
             ]
             self.send_response(200)
