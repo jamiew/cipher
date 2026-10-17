@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from fs_utils import resolve_stored_input
 from job_store import ACTIVE_STATUSES, job_path, load_jobs, save_job
@@ -26,7 +26,7 @@ JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 MAX_REQUEST_BYTES = 64 * 1024
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
-PUBLIC_ROOTS = (ROOT / "analysis", ROOT / "media")
+PUBLIC_ROOTS = (ROOT / "analysis", ROOT / "media", ROOT / "exports")
 
 
 def _persist_job(job: dict) -> None:
@@ -531,6 +531,7 @@ def render_homepage(port: int = 8765) -> str:
 
 <nav class="site-nav" aria-label="Main navigation">
   <a href="/samples">Browse samples</a>
+  <a href="/digitakt">Digitakt packs</a>
 </nav>
 
 <main>
@@ -945,6 +946,38 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         }
         return origin.rstrip("/") in expected
 
+    def _send_json(self, status: int, data: dict) -> None:
+        body = json.dumps(data).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _digitakt_pack(self, length: int) -> None:
+        import digitakt  # lazy: pulls in librosa
+        try:
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            data = None
+        if not isinstance(data, dict):
+            self._send_json(400, {"error": "Request body must be a JSON object"})
+            return
+        try:
+            items = data.get("items")
+            if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+                raise ValueError("items must be a list of {song, file}")
+            pack = digitakt.build_pack(str(data.get("name") or ""), items, str(data.get("model") or ""),
+                                       ROOT / "analysis", ROOT / "exports")
+            pack["zip_url"] = "/exports/" + quote(pack["zip"])
+            self._send_json(200, pack)
+        except ValueError as e:
+            self._send_json(400, {"error": str(e)})
+        except Exception as e:  # show audio failures on the page, not a bare 500
+            print(f"  [digitakt] pack failed: {e}", file=sys.stderr)
+            self._send_json(500, {"error": str(e)})
+
     def _safe_static_path(self) -> Path | None:
         path = (ROOT / unquote(urlsplit(self.path).path).lstrip("/")).resolve()
         if any(path.is_relative_to(root.resolve()) for root in PUBLIC_ROOTS):
@@ -1033,7 +1066,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             # poor-man HMR: report mtimes of every file that can affect rendered
             # output so the browser can reload when any of them changes
             paths = [ROOT / "analyze.py", ROOT / "serve.py", ROOT / "chop.py",
-                     ROOT / "report_template.html"]
+                     ROOT / "report_template.html", ROOT / "digitakt.html"]
             mt = max((p.stat().st_mtime for p in paths if p.exists()), default=0)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -1063,6 +1096,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(html)
+            return
+        if self.path == "/digitakt":
+            html = (Path(__file__).parent / "digitakt.html").read_text()
+            body = html.replace("</body>", _HMR_SCRIPT + "</body>", 1).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/api/digitakt/samples":
+            import digitakt  # lazy: pulls in librosa
+            rows, titles = [], {}
+            for row in _aggregate_samples()["samples"]:
+                slug = row["song_slug"]
+                if slug not in titles:
+                    titles[slug] = digitakt.song_title(ROOT / "analysis", slug)
+                loop = digitakt.loop_plan(row)
+                rows.append({k: row.get(k) for k in ("song_slug", "file", "audio_url", "stem", "mode", "dur_sec",
+                                                     "bpm", "key", "section")}
+                            | {"song_title": titles[slug], "label": digitakt.label(row, loop), "loop": bool(loop)})
+            self._send_json(200, {"samples": rows})
             return
         # media seeking needs 206 partial responses; stdlib http.server ignores
         # Range, which makes <audio> seeks (section buttons, waveform clicks)
@@ -1169,6 +1224,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if length < 0 or length > MAX_REQUEST_BYTES:
             self.send_error(413, "Request body is too large")
+            return
+        if self.path == "/api/digitakt/pack":
+            self._digitakt_pack(length)
             return
         if self.path != "/analyze":
             self.send_error(404)

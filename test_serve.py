@@ -274,3 +274,31 @@ def test_samples_api_skips_malformed_rows(server):
     assert sorted(r["audio_url"] for r in data["samples"]) == [
         "/analysis/good/samples/a.wav", "/analysis/legacy/samples/h.wav",
     ]
+
+
+def test_digitakt_pack_route_builds_a_downloadable_zip_and_rejects_bad_input(server, monkeypatch):
+    import numpy as np
+    import soundfile as sf
+
+    monkeypatch.setattr(serve, "PUBLIC_ROOTS", (server.root / "analysis", server.root / "exports"))
+    samples = server.root / "analysis/song/samples"
+    samples.mkdir(parents=True)
+    sf.write(samples / "hit.wav", (0.5 * np.hanning(4410)).astype(np.float32), 44_100)
+    (samples / "index.json").write_text(json.dumps({"samples": [
+        {"file": "hit.wav", "mode": "oneshot", "stem": "drums", "dur_sec": 0.1}]}))
+    headers = {"Content-Type": "application/json"}
+
+    def post(body):
+        status, _, data = request(server, "POST", "/api/digitakt/pack", headers, json.dumps(body))
+        return status, json.loads(data)
+
+    status, pack = post({"name": "Test", "model": "digitakt", "items": [{"song": "song", "file": "hit.wav"}]})
+    assert status == 200, pack
+    status, _, blob = request(server, "GET", pack["zip_url"])
+    assert status == 200 and blob[:2] == b"PK"
+
+    for bad in ({"name": "x", "model": "digitakt", "items": [{"song": "../..", "file": "hit.wav"}]},
+                {"name": "x", "model": "mpc", "items": [{"song": "song", "file": "hit.wav"}]},
+                {"name": "x", "model": "digitakt", "items": "nope"}):
+        status, data = post(bad)
+        assert status == 400 and data["error"]

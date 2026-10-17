@@ -30,3 +30,6 @@ __pycache__/
 # agents
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+
+# digitakt packs
+exports/

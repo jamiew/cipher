@@ -18,6 +18,7 @@ You need a Mac and [uv](https://docs.astral.sh/uv/). The first run installs ever
 2. Paste a YouTube link and click **Run analysis**. A song takes about a minute.
 3. The job page shows progress, then opens the report.
 4. Use **Browse samples** to dig through what it cut across every song.
+5. Use **Digitakt packs** to pick samples and build a pack for your Digitakt.
 
 **Or use the CLI:**
 
@@ -35,14 +36,23 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 - **quick** skips both.
 - **full** also runs MuScriptor, a slower model that writes multi-instrument MIDI.
 
+## Digitakt packs
+
+Pick samples, choose Digitakt or Digitakt II, and click **Build pack**. You get a folder per song in `exports/<pack>/` and a zip you can drag into Elektron Transfer.
+
+- Files are 48 kHz, 16-bit and normalized to -1 dBFS. They're mono for Digitakt and stereo for Digitakt II.
+- Steady bar-length phrases become loops. Each bar is stretched onto the song's whole-number BPM and cut to the exact length, with names like `drum loop 2bar 89bpm`. Everything else keeps a plain name, like `drum hit` or `vocal phrase`.
+
 ## Optional extras
 
 - **Lyrics:** `brew install whisperkit-cli`. Without it, Cipher skips lyrics.
 - **Full profile:** accept the [MuScriptor license](https://huggingface.co/MuScriptor/muscriptor-medium), then run `uvx hf auth login`.
+- **Tighter loops:** `brew install rubberband`. Without it, loops get one even stretch and drum hits sound a little softer.
 
 ## Where things go
 
 - `media/` holds downloaded audio.
 - `analysis/<song>/` holds the report, stems, MIDI and samples.
+- `exports/<pack>/` holds Digitakt packs and their zips.
 
 [PLAN.md](PLAN.md) covers how the pipeline works and what's next.
