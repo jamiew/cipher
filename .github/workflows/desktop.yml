@@ -1,0 +1,75 @@
+name: Desktop
+
+# Builds the desktop app on each OS, runs the tests there, and launches the
+# built app once (--smoke) to check its first-run install and window.
+# Pushing a v* tag also attaches the builds to a draft GitHub release.
+
+on:
+  push:
+    branches: [main, desktop]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            smoke: dist/macos/Cipher.app/Contents/MacOS/Cipher --smoke
+          - os: windows-latest
+            smoke: dist/windows/Cipher/Cipher.cmd --smoke
+          - os: ubuntu-latest
+            smoke: dist/linux/Cipher/cipher --smoke
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run pytest
+      - run: uv run python packaging/build.py
+      - name: Smoke test the built app
+        shell: bash
+        env:
+          CIPHER_HOME: ${{ runner.temp }}/cipher-home
+        run: |
+          status=0
+          ${{ matrix.smoke }} || status=$?
+          cat "$CIPHER_HOME/cipher.log" 2>/dev/null || true
+          exit $status
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cipher-${{ matrix.os }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag must match pyproject version
+        run: |
+          version=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but pyproject says $version"; exit 1; }
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --generate-notes --title "Cipher $GITHUB_REF_NAME" dist/*

@@ -35,6 +35,16 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 - **quick** skips both.
 - **full** also runs MuScriptor, a slower model that writes multi-instrument MIDI.
 
+## Desktop app
+
+`uv run python desktop.py` opens the same UI in a native window. It uses the system web view, so no browser ships with it. On Linux without GTK or Qt bindings it opens your browser instead.
+
+`uv run python packaging/build.py` builds a small app for your OS into `dist/`. It holds the launcher, the source and uv. The first launch installs Python and the libraries, about 1 GB. After that it starts in a second.
+
+- The app keeps its library outside the repo: `~/Library/Application Support/Cipher` on macOS, `%LOCALAPPDATA%\Cipher` on Windows, `~/.local/share/Cipher` on Linux. Set `CIPHER_HOME` to use another folder.
+- The Mac build is only ad-hoc signed. The first time you open it, macOS blocks it. Allow it under System Settings → Privacy & Security.
+- To release, bump `version` in `pyproject.toml` and push a matching tag, such as `v0.2.0`. CI then builds macOS, Windows and Linux, and attaches them to a draft release for you to publish.
+
 ## Optional extras
 
 - **Lyrics:** `brew install whisperkit-cli`. Without it, Cipher skips lyrics.
@@ -44,5 +54,6 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 
 - `media/` holds downloaded audio.
 - `analysis/<song>/` holds the report, stems, MIDI and samples.
+- The desktop app keeps both in its own folder (see above).
 
 [PLAN.md](PLAN.md) covers how the pipeline works and what's next.

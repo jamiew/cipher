@@ -12,6 +12,12 @@ from typing import TypeVar
 
 T = TypeVar("T")
 
+# CODE_ROOT holds the source; DATA_ROOT holds analysis/, media/ and .jobs/.
+# They match for a repo checkout. The desktop app sets CIPHER_HOME to a user
+# data folder because its code folder is read-only.
+CODE_ROOT = Path(__file__).parent.resolve()
+DATA_ROOT = Path(os.environ.get("CIPHER_HOME") or CODE_ROOT).expanduser().resolve()
+
 
 def atomic_build_directory(target: Path, build: Callable[[Path], T]) -> T:
     """Build beside target and swap it in only after a successful build."""

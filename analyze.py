@@ -21,7 +21,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pretty_midi
 
-from fs_utils import atomic_build_directory, resolve_stored_input
+from fs_utils import DATA_ROOT, atomic_build_directory, resolve_stored_input
 from telemetry import emit
 from ui_common import FAVICON_SVG
 
@@ -306,6 +306,8 @@ def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
         missing.append((stem, wav, midi_path))
 
     executable = Path(sys.executable).with_name("basic-pitch")
+    # pyproject pulls coremltools on macOS and tensorflow everywhere else
+    serialization = "coreml" if sys.platform == "darwin" else "tf"
     groups = [
         ([item for item in missing if item[0] == "bass"], ["--minimum-frequency", "30", "--maximum-frequency", "400"]),
         ([item for item in missing if item[0] != "bass"], []),
@@ -316,7 +318,7 @@ def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
     for group, extra in groups:
         if not group:
             continue
-        cmd = [str(executable), "--model-serialization", "coreml", "--midi-tempo", f"{bpm:.2f}", *extra,
+        cmd = [str(executable), "--model-serialization", serialization, "--midi-tempo", f"{bpm:.2f}", *extra,
                str(out_dir), *(str(item[1]) for item in group)]
         running.append((subprocess.Popen(cmd), group))
     for proc, group in running:
@@ -949,7 +951,7 @@ def render_report_from_cache(out: Path) -> str | None:
     if not summary_path.exists():
         return None
     summary = json.loads(summary_path.read_text())
-    root = Path(__file__).parent
+    root = DATA_ROOT
     # shared with serve.py: prefers a repo-local copy so the report's relative
     # audio URLs stay serveable
     src = resolve_stored_input(summary["input"], root)
@@ -1119,14 +1121,14 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
     if input_path.startswith(("http://", "https://")):
         emit("download", 3, "Downloading the YouTube audio")
         print(f"→ downloading: {input_path}")
-        src = download_youtube(input_path, Path.cwd() / "media")
+        src = download_youtube(input_path, DATA_ROOT / "media")
         print(f"→ saved: {src.name}")
     else:
         src = Path(input_path).resolve()
     if not src.exists():
         sys.exit(f"file not found: {src}")
     slug = slugify(src.name)
-    out = Path("analysis") / slug
+    out = DATA_ROOT / "analysis" / slug
     out.mkdir(parents=True, exist_ok=True)
     (out / "stems").mkdir(exist_ok=True)
     (out / "midi").mkdir(exist_ok=True)
@@ -1137,7 +1139,7 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
     # 1. stems
     emit("stems", 10, "Separating 6 stems with Demucs", slug=slug)
     print("\n[1/5] demucs stem separation…")
-    stems_root = (Path("analysis") / "stems").resolve()
+    stems_root = DATA_ROOT / "analysis" / "stems"
     stem_dir = run_demucs(src, stems_root)
     bass_wav = stem_dir / "bass.wav"
     vocals_wav = stem_dir / "vocals.wav"

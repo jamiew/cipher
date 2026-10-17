@@ -20,16 +20,24 @@ dependencies = [
 ]
 
 [dependency-groups]
+desktop = [
+    "pywebview>=6.2.1",
+]
 dev = [
     "basedpyright>=1.40.2",
     "pytest>=9.0",
     "ruff>=0.14",
+    "uv>=0.13.1",
 ]
+
+[tool.uv]
+# desktop is a default group so plain `uv sync` type-checks and tests desktop.py too
+default-groups = ["dev", "desktop"]
 
 [tool.ruff]
 target-version = "py311"
 line-length = 120
-extend-exclude = ["analysis", "media"]
+extend-exclude = ["analysis", "media", "dist"]
 
 [tool.pytest.ini_options]
 addopts = "-q"
@@ -39,4 +47,4 @@ testpaths = ["."]
 [tool.basedpyright]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
-exclude = ["analysis", "media", ".venv", "**/__pycache__"]
+exclude = ["analysis", "media", "dist", ".venv", "**/__pycache__"]

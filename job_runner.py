@@ -10,10 +10,8 @@ import time
 import traceback
 from pathlib import Path
 
+from fs_utils import CODE_ROOT, DATA_ROOT
 from job_store import save_job
-
-
-ROOT = Path(__file__).parent.resolve()
 
 
 def main(job_file: str) -> int:
@@ -40,9 +38,12 @@ def main(job_file: str) -> int:
             log.write(f"# started {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
             log.write(f"# source {job['src']}\n")
             log.write(f"# mode curated · profile {profile}\n\n")
+            # same interpreter, not ./analyze.sh: no bash on Windows, and the
+            # desktop app's code folder isn't where analysis/ should land
             proc = subprocess.Popen(
-                ["./analyze.sh", job["src"], "--chop-mode", "curated", "--profile", profile],
-                cwd=ROOT,
+                [sys.executable, str(CODE_ROOT / "analyze.py"), job["src"],
+                 "--chop-mode", "curated", "--profile", profile],
+                cwd=DATA_ROOT,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 env=env,

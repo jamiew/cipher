@@ -15,13 +15,13 @@ import uuid
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from fs_utils import resolve_stored_input
+from fs_utils import CODE_ROOT, DATA_ROOT, resolve_stored_input
 from job_store import ACTIVE_STATUSES, job_path, load_jobs, save_job
 from ui_common import FAVICON_SVG
 
-ROOT = Path(__file__).parent.resolve()
+ROOT = DATA_ROOT
 JOBS_DIR = ROOT / ".jobs"
-JOBS_DIR.mkdir(exist_ok=True)
+JOBS_DIR.mkdir(parents=True, exist_ok=True)
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 MAX_REQUEST_BYTES = 64 * 1024
@@ -119,7 +119,7 @@ def _fresh_module(name: str):
     import importlib
     mod = importlib.import_module(name)
     try:
-        mt = (ROOT / f"{name}.py").stat().st_mtime
+        mt = (CODE_ROOT / f"{name}.py").stat().st_mtime
     except FileNotFoundError:
         return mod
     last = _module_mtimes.get(name)
@@ -1032,8 +1032,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path.startswith("/api/mtime"):
             # poor-man HMR: report mtimes of every file that can affect rendered
             # output so the browser can reload when any of them changes
-            paths = [ROOT / "analyze.py", ROOT / "serve.py", ROOT / "chop.py",
-                     ROOT / "report_template.html"]
+            paths = [CODE_ROOT / "analyze.py", CODE_ROOT / "serve.py", CODE_ROOT / "chop.py",
+                     CODE_ROOT / "report_template.html"]
             mt = max((p.stat().st_mtime for p in paths if p.exists()), default=0)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -1211,7 +1211,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         print(f"  [job {jid}] queued · {label} · log → {log_path.relative_to(ROOT)}")
         try:
             proc = subprocess.Popen(
-                [sys.executable, str(ROOT / "job_runner.py"), str(job_path(JOBS_DIR, jid))],
+                [sys.executable, str(CODE_ROOT / "job_runner.py"), str(job_path(JOBS_DIR, jid))],
                 cwd=ROOT,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -1239,7 +1239,7 @@ class ThreadedServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 def _report_sources_mtime(song_dir: Path) -> float:
     """Newest mtime of the files a rendered report depends on, including the song's
     sample index so a re-chop (chop.sh, refresh_samples.py) shows up in the report."""
-    mt = max((ROOT / f).stat().st_mtime for f in ("analyze.py", "report_template.html"))
+    mt = max((CODE_ROOT / f).stat().st_mtime for f in ("analyze.py", "report_template.html"))
     index = song_dir / "samples" / "index.json"
     return max(mt, index.stat().st_mtime) if index.exists() else mt
 
@@ -1271,15 +1271,18 @@ def _refresh_stale_reports():
     print(f"  [refresh] done in {time.perf_counter()-t0:.1f}s")
 
 
-def main():
-    port = int(os.environ.get("PORT", "8765"))
+def start_server(port: int) -> ThreadedServer:
+    """Load jobs and bind. Binding before the slow report refresh lets a browser's
+    first connection queue instead of being refused."""
     _load_jobs()
-    # bind first so the browser's connection queues instead of being refused
-    # while stale reports re-render
-    server = ThreadedServer(("127.0.0.1", port), Handler)
+    return ThreadedServer(("127.0.0.1", port), Handler)
+
+
+def main():
+    server = start_server(int(os.environ.get("PORT", "8765")))
     _refresh_stale_reports()
     # print/open 127.0.0.1, not localhost: we only bind IPv4 and localhost may resolve to ::1 first
-    print(f"→ Cipher server on http://127.0.0.1:{port}")
+    print(f"→ Cipher server on http://127.0.0.1:{server.server_port}")
     print(f"→ {len(list_songs())} songs in library  ·  {len(JOBS)} job(s) on file  ·  ctrl+c to stop")
     try:
         server.serve_forever()

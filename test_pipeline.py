@@ -119,7 +119,7 @@ def test_finished_job_picks_up_the_report_slug_once():
         assert load_jobs(jobs_dir)[0]["slug"] == "my-song"
 
 
-@pytest.mark.parametrize("outcome, status", [(0, "done"), (3, "error"), (OSError("no analyze.sh"), "error")])
+@pytest.mark.parametrize("outcome, status", [(0, "done"), (3, "error"), (OSError("no python"), "error")])
 def test_runner_records_how_the_analysis_ended(tmp_path, monkeypatch, outcome, status):
     class FakeProc:
         pid = 4242
