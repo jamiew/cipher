@@ -137,7 +137,7 @@ def _compute_metrics(samples: list[dict]) -> dict:
         rms = [s.get("rms_dbfs", -120) for s in group]
         tq = [max(0.0, s.get("attack_db", -120) - s.get("rms_dbfs", -120)) for s in group]
         tail = [max(0.0, s.get("peak_dbfs", -120) - s.get("tail_db", -120)) for s in group]
-        align = [s.get("onset_align_ms") for s in group if s.get("onset_align_ms") is not None]
+        align = [float(v) for s in group if (v := s.get("onset_align_ms")) is not None]
         out["per_stem"][stem] = {
             "n": len(group),
             "dur_sec_mean": round(float(np.mean(durs)), 3) if durs else 0.0,

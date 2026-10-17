@@ -1,4 +1,4 @@
-"""Small filesystem helpers for replacing generated output safely."""
+"""Small filesystem helpers shared by the pipeline and the server."""
 
 from __future__ import annotations
 
@@ -40,3 +40,22 @@ def atomic_build_directory(target: Path, build: Callable[[Path], T]) -> T:
         return result
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+
+
+def resolve_stored_input(stored: str, root: Path) -> Path | None:
+    """Find the audio file an analysis.json `input` (absolute path) refers to.
+
+    A path inside the repo is used as-is while it exists. Otherwise (stale or
+    outside the repo) prefer a repo copy at media/<name> then <root>/<name>,
+    because reports link audio relative to the served root. Falls back to the
+    stored path if it still exists; None when nothing is found.
+    """
+    if not stored:
+        return None
+    src = Path(stored)
+    if src.is_relative_to(root) and src.is_file():
+        return src
+    for candidate in (root / "media" / src.name, root / src.name):
+        if candidate.is_file():
+            return candidate
+    return src if src.is_file() else None

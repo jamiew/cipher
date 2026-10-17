@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from fs_utils import resolve_stored_input
 from job_store import ACTIVE_STATUSES, job_path, load_jobs, save_job
 from ui_common import FAVICON_SVG
 
@@ -62,8 +63,13 @@ def _source_key(src: str) -> str:
     parts = urlsplit(src)
     host = parts.netloc.lower().removeprefix("www.")
     query = parse_qs(parts.query)
-    if host in {"youtube.com", "m.youtube.com"} and query.get("v"):
-        return f"youtube:{query['v'][0]}"
+    if host in {"youtube.com", "m.youtube.com", "music.youtube.com"}:
+        if query.get("v"):
+            return f"youtube:{query['v'][0]}"
+        # /shorts/<id>, /embed/<id>, /live/<id> are the same video as watch?v=<id>
+        m = re.match(r"^/(?:shorts|embed|live)/([^/?#]+)", parts.path)
+        if m:
+            return f"youtube:{m.group(1)}"
     if host == "youtu.be" and parts.path.strip("/"):
         return f"youtube:{parts.path.strip('/').split('/')[0]}"
     return f"url:{parts.scheme.lower()}://{host}{parts.path}?{parts.query}"
@@ -78,9 +84,15 @@ def _validated_web_source(src: str) -> tuple[str, bool]:
         return src, True
     path = Path(src).expanduser().resolve()
     media_root = (ROOT / "media").resolve()
-    if not path.is_file() or not path.is_relative_to(media_root):
+    # files outside media/ are allowed only when they back a library song, so the
+    # homepage re-analyze button works for analyses whose audio lives elsewhere
+    if not path.is_file() or not (path.is_relative_to(media_root) or path in _library_inputs()):
         raise ValueError("Local web analyses must use an existing file inside media/.")
     return str(path), False
+
+
+def _library_inputs() -> set[Path]:
+    return {Path(s["input"]).resolve() for s in list_songs() if s["input"]}
 
 
 def _tail(path: Path, n: int = 12) -> str:
@@ -163,15 +175,14 @@ def _song_meta(slug_dir: Path, aj: Path) -> dict:
         if (slug_dir / c).exists():
             cover = c
             break
-    # analysis.json stores the input as an absolute path; resolve stale ones
-    # (pre-repo-move) against media/ then the repo root so reanalyze keeps working
-    src = Path(data.get("input", ""))
-    if src.name and not src.exists():
-        src = next((c for c in (ROOT / "media" / src.name, ROOT / src.name) if c.exists()), src)
+    # analysis.json stores the input as an absolute path, which goes stale when
+    # the repo or media moves; resolve it the same way analyze.py does
+    stored = data.get("input", "")
+    src = resolve_stored_input(stored, ROOT)
     return {
         "slug": slug_dir.name,
-        "title": src.stem,
-        "input": str(src) if src.name else "",
+        "title": Path(stored).stem,
+        "input": str(src) if src else "",
         "key": data["key"]["key"],
         "key_conf": data["key"]["confidence"],
         "bpm": data["bpm"],
@@ -642,6 +653,9 @@ def _aggregate_samples() -> dict:
                 except (OSError, json.JSONDecodeError):
                     pass
         for e in samples:
+            # one malformed row (e.g. a highlights pick without `file`) must not 500 the whole list
+            if not isinstance(e, dict) or not isinstance(e.get("file"), str):
+                continue
             row = dict(e)
             row["song_slug"] = song_slug
             row["audio_url"] = f"/analysis/{song_slug}/samples/{e['file']}"
@@ -885,12 +899,17 @@ load();
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    @property
+    def port(self) -> int:
+        assert isinstance(self.server, http.server.HTTPServer)
+        return self.server.server_port
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
-    def log_message(self, fmt, *args):
+    def log_message(self, format, *args):  # name must match the base signature
         # quieter than default
-        sys.stderr.write(f"  {self.address_string()} - {fmt % args}\n")
+        sys.stderr.write(f"  {self.address_string()} - {format % args}\n")
 
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -911,13 +930,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_HEAD(self):
         self.send_error(405, "HEAD is not supported")
 
+    def _host_allowed(self) -> bool:
+        # DNS-rebinding guard: a hostile page resolving its own name to 127.0.0.1
+        # still sends its own Host header
+        return self.headers.get("Host", "").lower() in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+
     def _same_origin(self) -> bool:
         origin = self.headers.get("Origin")
         if not origin:
             return True
         expected = {
-            f"http://127.0.0.1:{self.server.server_port}",
-            f"http://localhost:{self.server.server_port}",
+            f"http://127.0.0.1:{self.port}",
+            f"http://localhost:{self.port}",
         }
         return origin.rstrip("/") in expected
 
@@ -936,8 +960,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.close_connection = True
 
     def do_GET(self):
+        if not self._host_allowed():
+            self.send_error(403, "Unexpected Host header")
+            return
         if self.path == "/" or self.path.startswith("/?"):
-            html = render_homepage(port=self.server.server_port)
+            html = render_homepage(port=self.port)
             # inject HMR poll on the homepage too — used to be only on report.html
             html = html.replace("</body>", _HMR_SCRIPT + "</body>", 1)
             self.send_response(200)
@@ -1129,6 +1156,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             print(f"  [hmr] regenerate failed: {e}")
 
     def do_POST(self):
+        if not self._host_allowed():
+            self.send_error(403, "Unexpected Host header")
+            return
         if not self._same_origin():
             self.send_error(403, "Cross-origin requests are not allowed")
             return

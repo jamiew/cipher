@@ -8,4 +8,5 @@ test:
 
 check:
 	uv run ruff check .
+	uv run basedpyright
 	uv run pytest

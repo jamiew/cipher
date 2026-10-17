@@ -1,0 +1,276 @@
+"""Regression tests for serve.py: the real server on an ephemeral port over a temp repo root."""
+
+from __future__ import annotations
+
+import html
+import http.client
+import json
+import re
+import threading
+from pathlib import Path
+from urllib.parse import urlencode
+
+import pytest
+
+import serve
+from fs_utils import resolve_stored_input
+
+
+@pytest.fixture
+def server(tmp_path, monkeypatch):
+    root = (tmp_path / "repo").resolve()
+    for d in ("analysis/song", "media", ".jobs"):
+        (root / d).mkdir(parents=True)
+    monkeypatch.setattr(serve, "ROOT", root)
+    monkeypatch.setattr(serve, "PUBLIC_ROOTS", (root / "analysis", root / "media"))
+    monkeypatch.setattr(serve, "JOBS_DIR", root / ".jobs")
+    monkeypatch.setattr(serve, "JOBS", {})
+
+    launched: list[list[str]] = []
+
+    class FakeProc:
+        def wait(self):
+            return 0
+
+    def fake_popen(args, **kwargs):
+        launched.append(args)
+        return FakeProc()
+
+    monkeypatch.setattr(serve.subprocess, "Popen", fake_popen)
+
+    httpd = serve.ThreadedServer(("127.0.0.1", 0), serve.Handler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    srv = type("Srv", (), {"root": root, "port": httpd.server_port, "launched": launched})
+    yield srv
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def request(srv, method, path, headers=None, body=None):
+    conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
+    try:
+        conn.request(method, path, body=body, headers=headers or {})
+        resp = conn.getresponse()
+        return resp.status, dict(resp.getheaders()), resp.read()
+    finally:
+        conn.close()
+
+
+def post_analyze(srv, fields, headers=None):
+    body = urlencode(fields)
+    hdrs = {"Content-Type": "application/x-www-form-urlencoded"} | (headers or {})
+    return request(srv, "POST", "/analyze", hdrs, body)
+
+
+def write_analysis(root: Path, slug: str, stored_input: str) -> None:
+    d = root / "analysis" / slug
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "analysis.json").write_text(json.dumps({
+        "input": stored_input, "key": {"key": "C major", "confidence": 0.9},
+        "bpm": 120.0, "duration_sec": 30.0,
+    }))
+
+
+# ---- static file safety ----
+
+def test_static_file_under_analysis_is_served(server):
+    (server.root / "analysis/song/notes.txt").write_text("hello")
+    status, _, body = request(server, "GET", "/analysis/song/notes.txt")
+    assert (status, body) == (200, b"hello")
+
+
+@pytest.mark.parametrize("path", [
+    "/analysis/../secret.txt",
+    "/analysis/%2e%2e/secret.txt",
+    "/analysis/song/escape.txt",  # symlink pointing outside the tree
+    "/.jobs/abc123.json",
+    "/secret.txt",
+])
+def test_static_paths_outside_public_roots_404(server, path, tmp_path):
+    (server.root / "secret.txt").write_text("secret")
+    (server.root / ".jobs/abc123.json").write_text("{}")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret")
+    (server.root / "analysis/song/escape.txt").symlink_to(outside)
+    status, _, body = request(server, "GET", path)
+    assert status == 404
+    assert b"secret" not in body
+
+
+# ---- range requests ----
+
+def test_range_request_returns_exact_bytes(server):
+    data = bytes(range(256)) * 4
+    (server.root / "media/a.bin").write_bytes(data)
+    status, headers, body = request(server, "GET", "/media/a.bin", {"Range": "bytes=10-19"})
+    assert status == 206
+    assert body == data[10:20]
+    assert headers["Content-Range"] == f"bytes 10-19/{len(data)}"
+    status, _, body = request(server, "GET", "/media/a.bin", {"Range": "bytes=-5"})
+    assert (status, body) == (206, data[-5:])
+
+
+def test_unsatisfiable_range_is_416(server):
+    (server.root / "media/a.bin").write_bytes(b"x" * 100)
+    status, headers, _ = request(server, "GET", "/media/a.bin", {"Range": "bytes=100-"})
+    assert status == 416
+    assert headers["Content-Range"] == "bytes */100"
+
+
+# ---- host header (DNS rebinding) ----
+
+def test_foreign_host_header_is_rejected(server):
+    (server.root / "analysis/song/notes.txt").write_text("hello")
+    status, _, _ = request(server, "GET", "/analysis/song/notes.txt", {"Host": f"evil.example:{server.port}"})
+    assert status == 403
+    status, _, _ = request(server, "GET", "/api/status", {"Host": "127.0.0.1:1"})
+    assert status == 403
+    status, _, _ = post_analyze(server, {"url": "https://youtu.be/abc"}, {"Host": f"evil.example:{server.port}"})
+    assert status == 403
+    assert server.launched == []
+    status, _, body = request(server, "GET", "/analysis/song/notes.txt", {"Host": f"localhost:{server.port}"})
+    assert (status, body) == (200, b"hello")
+
+
+# ---- POST /analyze ----
+
+def test_cross_origin_post_is_403(server):
+    status, _, _ = post_analyze(server, {"url": "https://youtu.be/abc"}, {"Origin": "https://evil.example"})
+    assert status == 403
+    assert server.launched == []
+
+
+def test_oversized_post_is_413(server):
+    status, _, _ = request(server, "POST", "/analyze", {"Content-Length": str(10**6)}, b"")
+    assert status == 413
+
+
+@pytest.mark.parametrize("fields", [
+    {"url": "https://vimeo.com/123"},
+    {"url": ""},
+    {"src": "/etc/passwd"},
+    {"url": "https://youtu.be/abc", "profile": "turbo"},
+])
+def test_bad_analyze_input_is_400(server, fields):
+    status, _, _ = post_analyze(server, fields)
+    assert status == 400
+    assert server.launched == []
+
+
+def test_local_file_outside_media_and_library_is_400(server):
+    (server.root / "stray.mp3").write_bytes(b"x")
+    status, _, _ = post_analyze(server, {"src": str(server.root / "stray.mp3")})
+    assert status == 400
+
+
+def test_youtube_url_starts_one_job_and_dedupes_variants(server):
+    status, headers, _ = post_analyze(server, {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"})
+    assert status == 303
+    first = headers["Location"]
+    assert re.fullmatch(r"/jobs/[0-9a-f]{8}", first)
+    assert len(server.launched) == 1
+    # same video via a different URL form while the first job is still active
+    status, headers, _ = post_analyze(server, {"url": "https://youtube.com/shorts/dQw4w9WgXcQ?si=zz"})
+    assert (status, headers["Location"]) == (303, first)
+    assert len(server.launched) == 1
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.youtube.com/watch?v=VID123",
+    "https://youtube.com/watch?v=VID123&si=track",
+    "https://m.youtube.com/watch?v=VID123",
+    "https://music.youtube.com/watch?v=VID123&si=abc",
+    "https://www.youtube.com/shorts/VID123",
+    "https://youtube.com/shorts/VID123?si=abc",
+    "https://www.youtube.com/embed/VID123?start=5",
+    "https://youtu.be/VID123",
+    "https://youtu.be/VID123?si=abc",
+])
+def test_youtube_url_forms_share_source_key(url):
+    assert serve._source_key(url) == "youtube:VID123"
+
+
+# ---- stale input path resolution + re-analyze ----
+
+def test_resolve_stored_input(tmp_path):
+    root = tmp_path / "repo"
+    (root / "media").mkdir(parents=True)
+    ext = tmp_path / "ext"
+    ext.mkdir()
+
+    def make(p: Path) -> Path:
+        p.write_bytes(b"x")
+        return p
+
+    inside = make(root / "media" / "in.mp3")
+    only_ext = make(ext / "only_ext.mp3")
+    both_ext = make(ext / "both.mp3")
+    both_media = make(root / "media" / "both.mp3")
+    gone_media = make(root / "media" / "gone.mp3")
+    gone_root = make(root / "rootonly.mp3")
+    make(root / "pref.mp3")
+    pref_media = make(root / "media" / "pref.mp3")
+
+    cases = [
+        (str(inside), inside),
+        (str(only_ext), only_ext),
+        (str(both_ext), both_media),  # repo copy wins so report audio URLs are serveable
+        (str(tmp_path / "old/gone.mp3"), gone_media),
+        (str(tmp_path / "old/rootonly.mp3"), gone_root),
+        (str(tmp_path / "old/pref.mp3"), pref_media),
+        (str(tmp_path / "old/missing.mp3"), None),
+        ("", None),
+    ]
+    for stored, expected in cases:
+        assert resolve_stored_input(stored, root) == expected, stored
+
+
+@pytest.mark.parametrize("where", ["outside_repo", "repo_root"])
+def test_homepage_reanalyze_button_is_accepted(server, tmp_path, where):
+    if where == "outside_repo":
+        audio = tmp_path / "elsewhere" / "Song.mp3"
+        audio.parent.mkdir()
+        stored = str(audio)
+    else:
+        audio = server.root / "Song.mp3"
+        stored = str(tmp_path / "moved-away" / "Song.mp3")  # stale: file now sits in the repo root
+    audio.write_bytes(b"x")
+    write_analysis(server.root, "song", stored)
+
+    status, _, body = request(server, "GET", "/")
+    assert status == 200
+    m = re.search(r'name="src" value="([^"]*)"', body.decode())
+    assert m, "re-analyze form missing"
+    src = html.unescape(m.group(1))
+    assert Path(src).resolve() == audio.resolve()
+
+    status, headers, _ = post_analyze(server, {"src": src})
+    assert status == 303
+    assert headers["Location"].startswith("/jobs/")
+    assert len(server.launched) == 1
+
+
+# ---- /api/samples ----
+
+def test_samples_api_skips_malformed_rows(server):
+    good = server.root / "analysis/good/samples"
+    good.mkdir(parents=True)
+    (good / "index.json").write_text(json.dumps({
+        "strategy": "curated",
+        "samples": [{"file": "a.wav", "stem": "drums"}, {"stem": "bass"}, "junk"],
+    }))
+    legacy = server.root / "analysis/legacy/samples"
+    (legacy / "highlights").mkdir(parents=True)
+    (legacy / "index.json").write_text(json.dumps({"samples": []}))
+    (legacy / "highlights/highlights.json").write_text(json.dumps({
+        "picks": [{"stem": "vocals", "mode": "loop"}, {"file": "h.wav", "stem": "vocals"}],
+    }))
+
+    status, _, body = request(server, "GET", "/api/samples")
+    assert status == 200
+    data = json.loads(body)
+    assert data["n"] == 2
+    assert sorted(r["audio_url"] for r in data["samples"]) == [
+        "/analysis/good/samples/a.wav", "/analysis/legacy/samples/h.wav",
+    ]

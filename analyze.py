@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from html import escape
 from pathlib import Path
 
 import argparse
@@ -20,7 +21,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pretty_midi
 
-from fs_utils import atomic_build_directory
+from fs_utils import atomic_build_directory, resolve_stored_input
 from telemetry import emit
 from ui_common import FAVICON_SVG
 
@@ -222,8 +223,8 @@ def bass_to_midi(bass_wav: Path, out_midi: Path, bpm: float = 120.0) -> int:
     y, sr = librosa.load(str(bass_wav), sr=SR, mono=True)
     f0, voiced, _ = librosa.pyin(
         y,
-        fmin=librosa.note_to_hz("E1"),  # bass range
-        fmax=librosa.note_to_hz("E4"),
+        fmin=float(librosa.note_to_hz("E1")),  # bass range
+        fmax=float(librosa.note_to_hz("E4")),
         sr=sr,
         frame_length=4096,
     )
@@ -457,13 +458,13 @@ def _build_leadsheet(lyrics: list[dict] | None, prog: list[dict]) -> list[dict]:
     while li < len(L) or ci < len(P):
         next_l = L[li] if li < len(L) else None
         next_c = P[ci] if ci < len(P) else None
-        take_lyric = next_l is not None and (next_c is None or next_l["start"] <= next_c["start"])
-        if take_lyric:
+        if next_l is not None and (next_c is None or next_l["start"] <= next_c["start"]):
             cur_lyric = {"kind": "lyric", "time": next_l["start"], "end": next_l.get("end", next_l["start"] + 4), "lyric": next_l, "chords": []}
             rows.append(cur_lyric)
             cur_instr = None
             li += 1
         else:
+            assert next_c is not None  # the loop only runs while one list has items left
             center = next_c["start"] + next_c["duration"] / 2
             if cur_lyric is not None and cur_lyric["time"] <= center < cur_lyric["end"]:
                 cur_lyric["chords"].append(next_c)
@@ -736,7 +737,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     # to recompute on every HMR rebuild, so cache it keyed on src/stem mtimes.
     cached = _load_ws_cache_if_fresh(out, src, stem_files)
     if cached is not None:
-        sections = cached["sections"]
+        sections = cached["sections"] or []
         main_peaks = cached["main_peaks"]
         stems_peaks = cached["stems"]  # {name: {peaks, duration}}
         print(f"  [timing] ws_cache hit ({_ws_cache_path(out).name})")
@@ -809,7 +810,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         "samples": sample_data,
         "slug": slugify(src.name),
     }
-    ws_data_json = json.dumps(ws_data, separators=(",", ":"))
+    # "</" can't appear inside a <script> block, or a title or lyric could end it early
+    ws_data_json = json.dumps(ws_data, separators=(",", ":")).replace("</", "<\\/")
 
     # interactive stem players (wavesurfer mounts into these divs)
     stem_blocks = "".join(
@@ -850,7 +852,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                         f'{_sharp(c["chord"])}<sub>{c["beats"]}</sub></span>'
                     )
                 chips_html = "".join(chip_parts)
-                body = f'<div class="ls-chords ls-chords-aligned">{chips_html}</div><div class="ls-lyric">{r["lyric"]["text"]}</div>'
+                body = f'<div class="ls-chords ls-chords-aligned">{chips_html}</div><div class="ls-lyric">{escape(r["lyric"]["text"])}</div>'
             else:
                 chips = " → ".join(_chord_chip(c) for c in r["chords"]) if r["chords"] else "—"
                 body = f'<div class="ls-chords">{chips}</div>'
@@ -948,17 +950,12 @@ def render_report_from_cache(out: Path) -> str | None:
         return None
     summary = json.loads(summary_path.read_text())
     root = Path(__file__).parent
-    # prefer the repo-local copy even when the cached absolute path (pre-move
-    # dropbox etc.) still exists — the report's audio URLs are relative to the
-    # served root, so an external src produces relpaths the server can't serve
-    src = Path(summary["input"])
-    if not src.is_relative_to(root) or not src.exists():
-        local = next((c for c in (root / "media" / src.name, root / src.name) if c.exists()), None)
-        if local is not None:
-            src = local
-            summary["input"] = str(src)  # keep the report's reanalyze form pointing at the live copy
-        elif not src.exists():
-            return None
+    # shared with serve.py: prefers a repo-local copy so the report's relative
+    # audio URLs stay serveable
+    src = resolve_stored_input(summary["input"], root)
+    if src is None:
+        return None
+    summary["input"] = str(src)  # keep the report's reanalyze form pointing at the live copy
     # same preference for stems_dir
     sd = Path(summary["stems_dir"])
     if not sd.is_relative_to(root) or not sd.is_dir():

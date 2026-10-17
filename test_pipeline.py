@@ -5,13 +5,16 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 import time
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
+import pytest
 import soundfile as sf
 
+import job_runner
 from chop import chop_stems
 from chop_strategies import CURATED_PER_STEM_CAP, DRUM_LOOP_CAP
 from fs_utils import atomic_build_directory
@@ -74,6 +77,70 @@ def test_latest_event_enriches_job():
         assert loaded["stage"] == "samples"
         assert loaded["progress"] == 84
         assert json.loads(events.read_text())["message"] == "Extracting curated samples"
+
+
+def test_concurrent_saves_keep_the_job_readable():
+    with tempfile.TemporaryDirectory() as value:
+        jobs_dir = Path(value)
+        job = {"id": "abcdef12", "status": "done", "started": time.time()}
+        errors: list[BaseException] = []
+
+        def hammer():
+            try:
+                for _ in range(25):
+                    save_job(jobs_dir, dict(job))
+            except BaseException as exc:  # noqa: BLE001 - surfaced by the assert below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=hammer) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert not errors
+        assert [j["id"] for j in load_jobs(jobs_dir)] == ["abcdef12"]
+        assert not list(jobs_dir.glob("*.tmp"))
+
+
+def test_finished_job_picks_up_the_report_slug_once():
+    """The job page redirects to the report using the slug from the final `complete` event."""
+    with tempfile.TemporaryDirectory() as value:
+        jobs_dir = Path(value)
+        events = jobs_dir / "feedface.events.jsonl"
+        events.write_text(
+            json.dumps({"stage": "report", "progress": 96}) + "\n"
+            + json.dumps({"stage": "complete", "progress": 100, "slug": "my-song"}) + "\n")
+        save_job(jobs_dir, {"id": "feedface", "status": "done", "started": time.time(),
+                            "ended": time.time(), "events": str(events)})
+        job = load_jobs(jobs_dir)[0]
+        assert (job["stage"], job["progress"], job["slug"]) == ("complete", 100, "my-song")
+        # folded and persisted: later events no longer change a finished job
+        events.write_text(json.dumps({"stage": "late", "slug": "other"}) + "\n")
+        assert load_jobs(jobs_dir)[0]["slug"] == "my-song"
+
+
+@pytest.mark.parametrize("outcome, status", [(0, "done"), (3, "error"), (OSError("no analyze.sh"), "error")])
+def test_runner_records_how_the_analysis_ended(tmp_path, monkeypatch, outcome, status):
+    class FakeProc:
+        pid = 4242
+
+        def wait(self):
+            return outcome
+
+    def fake_popen(*args, **kwargs):
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return FakeProc()
+
+    monkeypatch.setattr(job_runner.subprocess, "Popen", fake_popen)
+    job_file = tmp_path / "0badc0de.json"
+    save_job(tmp_path, {"id": "0badc0de", "status": "queued", "src": "https://youtu.be/x",
+                        "log": str(tmp_path / "job.log"), "events": str(tmp_path / "ev.jsonl")})
+    assert job_runner.main(str(job_file)) == (0 if status == "done" else 1)
+    job = json.loads(job_file.read_text())
+    assert job["status"] == status and job["ended"]
+    if status == "error":
+        assert job["error"]
 
 
 def test_failed_directory_build_keeps_previous_output():

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Literal
 
 import soundfile as sf
 import torch
@@ -20,8 +21,10 @@ from demucs import separate
 _demucs_save_audio = audio.save_audio
 
 
-def save_audio(wav, path, samplerate, bitrate=320, clip="rescale",
-               bits_per_sample=16, as_float=False, preset=2):
+def save_audio(wav, path, samplerate, bitrate=320,
+               clip: Literal["rescale", "clamp", "tanh", "none"] = "rescale",
+               bits_per_sample: Literal[16, 24, 32] = 16, as_float=False,
+               preset: Literal[2, 3, 4, 5, 6, 7] = 2):
     target = Path(path)
     suffix = target.suffix.lower()
     if suffix == ".mp3":
@@ -46,7 +49,7 @@ def save_audio(wav, path, samplerate, bitrate=320, clip="rescale",
 def main() -> None:
     # demucs.separate imported the original symbol directly, so patch both.
     audio.save_audio = save_audio
-    separate.save_audio = save_audio
+    setattr(separate, "save_audio", save_audio)
     args = sys.argv[1:]
     # Demucs only picks cuda or cpu by itself. On Apple silicon mps is ~5x faster
     # (10s vs 50s for a 2-minute song) with stems equal to cpu within 16-bit rounding.
