@@ -68,7 +68,7 @@ print(f'  status: {d[\"status\"]}, fit_residual_rms: {d.get(\"fit_residual_rms\"
 print(f'  per_strategy_mean: {d.get(\"per_strategy_mean\")}')
 print(f'  per_strategy_stem_mean: {d.get(\"per_strategy_stem_mean\")}')"
 echo "=== tests ==="
-uv run python rate.test.py 2>&1 | tail -3
+uv run pytest 2>&1 | tail -3
 echo "=== optional libs in uv.lock ==="
 # grep uv.lock (works under sandbox; doesn't shell out to uv)
 for lib in mir-eval madmom essentia laion-clap panns-inference basic-pitch crepe pyannote.audio; do
@@ -156,7 +156,7 @@ Common candidates (already analyzed; pick from these or add new):
 For each improvement chosen:
 1. Write the code change.
 2. Run `uv run python -m py_compile <changed files>` to catch syntax errors.
-3. Run `uv run python rate.test.py` — must still pass.
+3. Run `make check` — must still pass.
 4. If the change touches the UI, run `agent-browser` smoke (open, press 4 keys, screenshot).
 5. If the change touches strategies, re-run `evaluate_chops.py` on the test song and diff metrics.
 

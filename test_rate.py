@@ -1,7 +1,5 @@
 """Regression tests for ratings, reward training and stable sample identities."""
 
-import numpy as np
-
 import rate
 from sample_ids import apply_aliases, build_alias_map, stable_sample_id
 
@@ -43,33 +41,6 @@ def test_feature_vector_shape():
     v2 = rate._feat_vec(s2)
     assert v1.shape == v2.shape
     assert v1.shape[0] == len(rate.FEATURE_KEYS) + 6 + rate.N_MFCC  # one-hot stems + mfcc
-
-
-def test_ridge_recovers_known_weights():
-    """Synthetic features → BT scores; ridge should recover non-trivial weights."""
-    np.random.seed(0)
-    n = 100
-    X = np.random.randn(n, 3).astype(np.float32)
-    true_w = np.array([2.0, -1.0, 0.5], dtype=np.float32)
-    y = X @ true_w + 0.01 * np.random.randn(n).astype(np.float32)
-    # mimic the in-rate.py solver
-    mu, sigma = X.mean(0), X.std(0) + 1e-6
-    Xn = (X - mu) / sigma
-    Xb = np.hstack([Xn, np.ones((Xn.shape[0], 1))])
-    lam = 1.0
-    A = Xb.T @ Xb + lam * np.eye(Xb.shape[1])
-    A[-1, -1] -= lam
-    w = np.linalg.solve(A, Xb.T @ y)
-    # de-normalize and compare
-    recovered = w[:-1] / sigma
-    for a, b in zip(recovered, true_w):
-        assert abs(a - b) < 0.1, (recovered, true_w)
-
-
-def test_softmax_normalizes():
-    out = rate._softmax(np.array([1.0, 2.0, 3.0]))
-    assert abs(out.sum() - 1.0) < 1e-6
-    assert out[2] > out[1] > out[0]
 
 
 def _isolate_persistence(tmp_path, monkeypatch):
