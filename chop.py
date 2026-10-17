@@ -1004,15 +1004,8 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: se
         pct = 100 * v / max(timings["totals"]["all"], 1e-9)
         print(f"      {k:<22} {v:6.2f}s  ({pct:4.1f}%)")
 
-    # strip in-memory-only fields, but persist MFCC fingerprint as a list so the
-    # reward model in rate.py can use it as a richer feature than scalar audio stats.
-    clean = []
-    for e in manifest:
-        out = {k: v for k, v in e.items() if not k.startswith("_")}
-        fp = e.get("_fp")
-        if fp is not None and hasattr(fp, "tolist"):
-            out["mfcc_mean"] = [round(float(x), 3) for x in fp.tolist()]
-        clean.append(out)
+    # strip in-memory-only fields (e.g. the `_fp` MFCC fingerprint)
+    clean = [{k: v for k, v in e.items() if not k.startswith("_")} for e in manifest]
     index_path = out_dir / "index.json"
     index_path.write_text(json.dumps({
         "n_samples": len(clean),

@@ -1261,18 +1261,6 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
                 raise RuntimeError(f"curated sample extraction failed: {e}") from e
             print(f"  [warn] chop_stems failed: {e}")
 
-        # strategy manifests (eval/samples-*) are what /rate feeds on — without
-        # this step a freshly analyzed song shows an empty rating view
-        if chop_mode != "curated":
-            print("\n[+] curated strategy samples (evaluate_chops)…")
-            try:
-                subprocess.run([sys.executable, "evaluate_chops.py", str(out)],
-                               check=True, cwd=Path(__file__).parent)
-            except Exception as e:
-                print(f"  [warn] evaluate_chops failed: {e}")
-        # Drop the rate catalog cache so this song appears on the next load.
-        (Path(__file__).parent / "analysis" / "_rate" / "samples.json").unlink(missing_ok=True)
-
     emit("lyrics", 90, "Finishing the lyrics transcription")
     print("\n[+] vocals → lyrics (whisperkit)…")
     lyrics = None

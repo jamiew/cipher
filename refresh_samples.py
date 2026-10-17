@@ -15,7 +15,7 @@ from fs_utils import atomic_build_directory
 
 ROOT = Path(__file__).parent.resolve()
 ANALYSIS_ROOT = ROOT / "analysis"
-AUDIT_PATH = ANALYSIS_ROOT / "_rate" / "sample-refresh.json"
+AUDIT_PATH = ANALYSIS_ROOT / "_cache" / "sample-refresh.json"
 
 
 def _tree_bytes(path: Path) -> int:
@@ -111,7 +111,6 @@ def main() -> int:
         audit["songs"].append(result)
         _atomic_audit(audit)
 
-    (ANALYSIS_ROOT / "_rate" / "samples.json").unlink(missing_ok=True)
     audit.update({
         "ended": time.time(),
         "status": "done" if failures == 0 else "error",

@@ -100,7 +100,7 @@ def _tail(path: Path, n: int = 12) -> str:
     except Exception:
         return ""
 
-# hot-reload a sibling module when its source changes, so edits to rate.py /
+# hot-reload a sibling module when its source changes, so edits to
 # analyze.py show up without restarting the server
 _module_mtimes: dict[str, float] = {}
 def _fresh_module(name: str):
@@ -117,10 +117,6 @@ def _fresh_module(name: str):
         _module_mtimes[name] = mt
         importlib.reload(mod)
     return mod
-
-
-def _rate_module():
-    return _fresh_module("rate")
 
 
 # poor-man HMR: injected into report and homepage responses. polls the max mtime
@@ -524,8 +520,6 @@ def render_homepage(port: int = 8765) -> str:
 
 <nav class="site-nav" aria-label="Main navigation">
   <a href="/samples">Browse samples</a>
-  <a href="/rate">Rate samples</a>
-  <a href="/rate/favorites">Favorites</a>
 </nav>
 
 <main>
@@ -927,21 +921,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         }
         return origin.rstrip("/") in expected
 
-    def _read_json_body(self, length: int) -> dict | None:
-        try:
-            value = json.loads(self.rfile.read(length).decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self.send_error(400, "Request body must be valid JSON")
-            return None
-        if not isinstance(value, dict):
-            self.send_error(400, "Request body must be a JSON object")
-            return None
-        return value
-
     def _safe_static_path(self) -> Path | None:
         path = (ROOT / unquote(urlsplit(self.path).path).lstrip("/")).resolve()
-        if path.is_relative_to((ROOT / "analysis" / "_rate").resolve()):
-            return None
         if any(path.is_relative_to(root.resolve()) for root in PUBLIC_ROOTS):
             return path
         return None
@@ -1024,7 +1005,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path.startswith("/api/mtime"):
             # poor-man HMR: report mtimes of every file that can affect rendered
             # output so the browser can reload when any of them changes
-            paths = [ROOT / "analyze.py", ROOT / "serve.py", ROOT / "chop.py", ROOT / "rate.py",
+            paths = [ROOT / "analyze.py", ROOT / "serve.py", ROOT / "chop.py",
                      ROOT / "report_template.html"]
             mt = max((p.stat().st_mtime for p in paths if p.exists()), default=0)
             self.send_response(200)
@@ -1055,188 +1036,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(html)
-            return
-        # rating game routes
-        if self.path.split("?", 1)[0] == "/rate":
-            rate = _rate_module()
-            html = rate.RATING_HTML.replace("</body>", _HMR_SCRIPT + "</body>", 1).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(html)
-            return
-        if self.path == "/rate/favorites":
-            rate = _rate_module()
-            html = rate.FAVORITES_HTML.replace("</body>", _HMR_SCRIPT + "</body>", 1).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(html)
-            return
-        if self.path == "/api/rate/favorites":
-            rate = _rate_module()
-            favs = rate.favorited_samples()
-            body = json.dumps({"n": len(favs), "samples": favs}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path == "/api/rate/favorites.zip":
-            rate = _rate_module()
-            blob = rate.favorites_zip_bytes()
-            ts = time.strftime("%Y%m%d-%H%M%S")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/zip")
-            self.send_header("Content-Disposition", f'attachment; filename="cipher-favorites-{ts}.zip"')
-            self.send_header("Content-Length", str(len(blob)))
-            self.end_headers()
-            self.wfile.write(blob)
-            return
-        if self.path.split("?", 1)[0] == "/api/rate/pair":
-            rate = _rate_module()
-            qs = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
-            def f(k):
-                v = qs.get(k, [""])[0]
-                return v or None
-            pair = rate.sample_pair(
-                stem_filter=f("stem"),
-                category_filter=f("category"),
-                strategy_filter=f("strategy"),
-                song_filter=f("song"),
-            )
-            body = json.dumps({"a": pair[0], "b": pair[1]} if pair else None).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path.split("?", 1)[0] == "/api/rate/sample":
-            rate = _rate_module()
-            qs = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
-            def f(k):
-                v = qs.get(k, [""])[0]
-                return v or None
-            s = rate.pick_sample(
-                stem_filter=f("stem"),
-                category_filter=f("category"),
-                strategy_filter=f("strategy"),
-                song_filter=f("song"),
-                exclude_voted=(qs.get("exclude_voted", ["1"])[0] != "0"),
-            )
-            body = json.dumps(s).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path.split("?", 1)[0] == "/api/rate/samples":
-            rate = _rate_module()
-            qs = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
-
-            def f(key):
-                value = qs.get(key, [""])[0]
-                return value or None
-
-            try:
-                limit = int(qs.get("limit", ["100"])[0])
-            except ValueError:
-                limit = 100
-            samples = rate.list_samples(
-                limit=limit,
-                stem_filter=f("stem"), category_filter=f("category"),
-                strategy_filter=f("strategy"), song_filter=f("song"),
-                exclude_voted=(qs.get("exclude_voted", ["1"])[0] != "0"),
-            )
-            body = json.dumps(samples).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path == "/api/rate/vote-counts":
-            rate = _rate_module()
-            body = json.dumps(rate.vote_counts()).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path == "/api/rate/tags":
-            rate = _rate_module()
-            body = json.dumps({
-                "tags": rate.REASON_TAGS,
-                "down": rate.DOWN_TAGS,
-                "up": rate.UP_TAGS,
-            }).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path == "/api/rate/diagnostics":
-            rate = _rate_module()
-            body = json.dumps(rate.tag_counts()).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path == "/api/rate/health":
-            rate = _rate_module()
-            body = json.dumps(rate.rating_health()).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path.split("?", 1)[0] == "/api/rate/tweak":
-            rate = _rate_module()
-            sid = parse_qs(self.path.split("?", 1)[1]).get("sample_id", [""])[0] if "?" in self.path else ""
-            tweaks = rate.load_tweaks()
-            body = json.dumps(tweaks.get(sid) if sid else tweaks).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path.split("?", 1)[0] == "/api/rate/catalog-meta":
-            rate = _rate_module()
-            qs = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
-            body = json.dumps(rate.catalog_meta(qs.get("song", [None])[0])).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path == "/api/rate/standings":
-            rate = _rate_module()
-            body = json.dumps(rate.standings()).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path == "/api/rate/refresh":
-            rate = _rate_module()
-            rate.discover_samples(force=True)
-            self.send_response(200)
-            self.end_headers()
             return
         # media seeking needs 206 partial responses; stdlib http.server ignores
         # Range, which makes <audio> seeks (section buttons, waveform clicks)
@@ -1340,76 +1139,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if length < 0 or length > MAX_REQUEST_BYTES:
             self.send_error(413, "Request body is too large")
-            return
-        if self.path == "/api/rate/submit":
-            rate = _rate_module()
-            data = self._read_json_body(length)
-            if data is None:
-                return
-            try:
-                entry = rate.save_rating(
-                    data["a_id"], data["b_id"], data["winner"],
-                    stem=data.get("stem"), song=data.get("song"),
-                )
-                # cheap online BT update on every vote — solver is fast at this scale
-                rate.update_bt()
-                body = json.dumps({"ok": True, "entry": entry}).encode()
-            except Exception as e:
-                body = json.dumps({"ok": False, "error": str(e)}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path == "/api/rate/vote":
-            rate = _rate_module()
-            data = self._read_json_body(length)
-            if data is None:
-                return
-            try:
-                entry = rate.save_vote(
-                    data["sample_id"], data["vote"],
-                    stem=data.get("stem"), song=data.get("song"),
-                    reason_tags=data.get("reason_tags") or [],
-                    note=data.get("note") or "",
-                )
-                body = json.dumps({"ok": True, "entry": entry}).encode()
-            except Exception as e:
-                body = json.dumps({"ok": False, "error": str(e)}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path == "/api/rate/tweak":
-            rate = _rate_module()
-            data = self._read_json_body(length)
-            if data is None:
-                return
-            try:
-                entry = rate.save_tweak(
-                    data["sample_id"],
-                    float(data.get("start_offset_ms", 0)),
-                    float(data.get("end_offset_ms", 0)),
-                    loop=data.get("loop"),
-                    stem=data.get("stem"), song=data.get("song"),
-                )
-                body = json.dumps({"ok": True, "entry": entry}).encode()
-            except Exception as e:
-                body = json.dumps({"ok": False, "error": str(e)}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path == "/api/rate/train":
-            rate = _rate_module()
-            summary = rate.train_reward()
-            body = json.dumps(summary).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(body)
             return
         if self.path != "/analyze":
             self.send_error(404)
