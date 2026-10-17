@@ -6,6 +6,8 @@ if not defined CIPHER_HOME set "CIPHER_HOME=%LOCALAPPDATA%\Cipher"
 set "UV_PROJECT_ENVIRONMENT=%CIPHER_HOME%\env"
 set "UV_PYTHON_INSTALL_DIR=%CIPHER_HOME%\python"
 set "PYTHONPYCACHEPREFIX=%CIPHER_HOME%\pycache"
+rem the code reads and writes UTF-8 text without naming the encoding; Windows defaults to cp1252
+set "PYTHONUTF8=1"
 set "RT=%~dp0runtime"
 
 "%RT%\uv.exe" sync --project "%RT%\app" --frozen --no-dev --python-preference only-managed

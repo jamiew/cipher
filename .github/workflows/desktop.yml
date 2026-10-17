@@ -35,6 +35,10 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: uv run pytest
+        env:
+          # Windows defaults to cp1252 text files. The launchers set this
+          # themselves, so the smoke test below runs without it.
+          PYTHONUTF8: "1"
       - run: uv run python packaging/build.py
       - name: Smoke test the built app
         shell: bash

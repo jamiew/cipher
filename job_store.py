@@ -22,7 +22,16 @@ def _atomic_json(path: Path, data: dict) -> None:
         json.dump(data, handle, indent=2, default=str)
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(tmp, path)
+    # Windows refuses to replace a file another thread or process has open
+    # (a reader, or a concurrent save); those holds last milliseconds
+    for attempt in range(50):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if sys.platform != "win32" or attempt == 49:
+                raise
+            time.sleep(0.01)
 
 
 def job_path(jobs_dir: Path, job_id: str) -> Path:
