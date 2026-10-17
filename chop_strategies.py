@@ -35,12 +35,12 @@ DRUM_ONESHOT_CAP = 16         # phrase/onset-snap: strongest drum hits across th
 NONDRUM_PHRASE_CAP_PER_LEN = 2  # phrase/onset-snap: clearest 1/2/4-bar phrases per length
 VOCAL_PHRASE_CAP = 8          # phrase/onset-snap: strongest complete vocal phrases
 
-# musical (curated): ~5–15 samples per song
-DRUM_HIT_CAP = 6              # at most this many different-sounding drum hits
+# musical (curated): ~20–30 samples per song, from every stem that really plays
+DRUM_HIT_CAP = 10             # at most this many different-sounding drum hits
 DRUM_HIT_MIN_DISTANCE = 1.5   # _drum_hit_features distance that counts as "a different drum"
-DRUM_LOOP_BARS = 2            # main groove length
-CURATED_OTHER_CAP = 5         # non-drum samples per song, all stems together
-CURATED_PER_STEM_CAP = 2      # ...and at most this many from any one stem
+DRUM_LOOP_BARS = 2            # groove length
+DRUM_LOOP_CAP = 2             # main groove, plus a second one that sounds different
+CURATED_PER_STEM_CAP = 4      # phrases from each non-drum stem
 STEM_BLEED_DB = 20.0          # skip non-drum stems this much quieter than the loudest (active level)
 SIMILAR_BARS = 0.85           # cosine similarity of bar MFCC means that counts as a repeat
 
@@ -235,8 +235,9 @@ def _drum_oneshots(stem: str, y: np.ndarray, sr: int, out_root, ctx: ChopCtx,
 
 
 def _drum_loop(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx: ChopCtx) -> list[dict]:
-    """The song's main groove: the DRUM_LOOP_BARS window most similar to all others
-    (the medoid of the bar-pattern self-similarity), cut on downbeats."""
+    """Up to DRUM_LOOP_CAP grooves, cut on downbeats: the DRUM_LOOP_BARS window most similar to
+    all others (the medoid of the bar-pattern self-similarity), then the most central window
+    that doesn't sound like any groove already kept (verse vs. chorus beat)."""
     y_mono = y if y.ndim == 1 else y.mean(axis=1)
     mfcc_frames = librosa.feature.mfcc(y=y_mono, sr=sr, n_mfcc=13, hop_length=512)
     for bars in (DRUM_LOOP_BARS, 1):
@@ -247,7 +248,13 @@ def _drum_loop(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx: Ch
         return []
     sim = Fn @ Fn.T
     onsets = _detect_onsets(y_mono, sr)
+    entries: list[dict] = []
+    kept: list[int] = []
     for i in np.argsort(-sim.mean(axis=1), kind="stable"):
+        if len(entries) >= DRUM_LOOP_CAP:
+            break
+        if any(sim[i, k] > SIMILAR_BARS for k in kept):
+            continue
         start, end = downbeats[i], downbeats[i + bars]
         _, dist = _nearest_onset(start, onsets)
         if dist > ONSET_ALIGN_WINDOW_MS / 1000.0 or _rms_db(y_mono, sr, start, end) < MIN_RMS_DBFS:
@@ -262,8 +269,9 @@ def _drum_loop(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx: Ch
             "onset_align_ms": round(dist * 1000.0, 1),
             "n_repeats_in_song": int((sim[i] > SIMILAR_BARS).sum()),
         })
-        return [entry]
-    return []
+        entries.append(entry)
+        kept.append(int(i))
+    return entries
 
 
 # --- NON-DRUMS: bar phrases ---------------------------------------------------------------------
@@ -331,11 +339,12 @@ def _phrase_chops_strict(stem: str, y: np.ndarray, sr: int, downbeats: list[floa
 
 
 def _musical_candidates(stem: str, y: np.ndarray, sr: int, downbeats: list[float], out_root) -> list[dict]:
-    """Unwritten 1/2/4-bar phrases that repeat in the song: MFCC self-similarity over bar
-    groups, one loudest exemplar per cluster of similar bars, gated on a downbeat onset."""
+    """Unwritten 1/2/4-bar phrases, gated on a downbeat onset. Repeating patterns come first
+    (MFCC self-similarity over bar groups, one loudest exemplar per cluster of similar bars);
+    one-off bars follow, loudest first, so a stem that never repeats still gets samples."""
     y_mono = y if y.ndim == 1 else y.mean(axis=1)
     onsets = _detect_onsets(y_mono, sr)
-    align_window = ONSET_ALIGN_WINDOW_MS / 1000.0
+    align_window = (ONSET_ALIGN_WINDOW_MS_SUSTAINED if stem in SUSTAINED_STEMS else ONSET_ALIGN_WINDOW_MS) / 1000.0
     mfcc_frames = librosa.feature.mfcc(y=y_mono, sr=sr, n_mfcc=13, hop_length=512)
     cands: list[dict] = []
     for bars in (1, 2, 4):
@@ -351,21 +360,23 @@ def _musical_candidates(stem: str, y: np.ndarray, sr: int, downbeats: list[float
                 continue
             similar = [j for j in np.where(sim[i] > SIMILAR_BARS)[0] if not used[j]]
             used[i] = True
-            if len(similar) < 2:
-                continue
-            used[similar] = True
-            best = max(similar, key=lambda j: rms[j])
+            repeats = len(similar) >= 2
+            if repeats:
+                used[similar] = True
+            best = max(similar, key=lambda j: rms[j]) if repeats else i
+            n_repeats = len(similar) if repeats else 1
             start, end = downbeats[best], downbeats[best + bars]
             _, dist = _nearest_onset(start, onsets)
             if dist > align_window or rms[best] < MIN_RMS_DBFS:
                 continue
             cands.append({
                 "stem": stem, "start": start, "end": end, "rms_db": rms[best], "trim": False,
-                # how much of the song this pattern covers
-                "own_score": len(similar) * bars,
-                "path": out_root / "phrases" / f"{bars}bar" / f"{best+1:04d}_bar{best+1:04d}_{start:.3f}_rep{len(similar)}.wav",
+                "one_off": not repeats,
+                # how much of the song this pattern covers; one-offs (always below 1) rank by loudness
+                "own_score": n_repeats * bars if repeats else (rms[best] + 120.0) / 1000.0,
+                "path": out_root / "phrases" / f"{bars}bar" / f"{best+1:04d}_bar{best+1:04d}_{start:.3f}_rep{n_repeats}.wav",
                 "extra": {"mode": "phrase", "bars": bars, "onset_align_ms": round(dist * 1000.0, 1),
-                          "n_repeats_in_song": len(similar)},
+                          "n_repeats_in_song": n_repeats},
             })
     return cands
 
@@ -435,12 +446,9 @@ def _vocal_phrases(y: np.ndarray, sr: int, out_root, ctx: ChopCtx, snap_to_beat:
 
 def curate_song(stems: dict[str, np.ndarray], sr: int, downbeats: list[float], out_root: Path,
                 ctx: ChopCtx) -> list[dict]:
-    """The `musical` strategy: one small set per song. Drums give their distinct hits plus the
-    main groove; every other stem competes for CURATED_OTHER_CAP slots, ≤CURATED_PER_STEM_CAP each.
-
-    Strategy scores aren't comparable across stems (repeat coverage vs. length×loudness), so each
-    candidate scores its percentile within its own stem plus a 0–1 loudness term on the shared
-    song gain; a stem that is mostly bleed then loses to one that carries the song."""
+    """The `musical` strategy: one set per song. Drums give their distinct hits plus up to
+    DRUM_LOOP_CAP grooves; every other stem that isn't bleed gives up to CURATED_PER_STEM_CAP
+    non-overlapping phrases, best first by rank within the stem plus loudness."""
     entries: list[dict] = []
     cands: list[dict] = []
     # a stem far quieter than the loudest one, even where it plays, is mostly bleed from
@@ -468,9 +476,8 @@ def curate_song(stems: dict[str, np.ndarray], sr: int, downbeats: list[float], o
         cands += stem_cands
 
     picked: list[dict] = []
-    for c in sorted(cands, key=lambda c: -c["score"]):
-        if len(picked) >= CURATED_OTHER_CAP:
-            break
+    # one-off bars only fill slots that repeating patterns left open
+    for c in sorted(cands, key=lambda c: (c.get("one_off", False), -c["score"])):
         same_stem = [p for p in picked if p["stem"] == c["stem"]]
         if len(same_stem) >= CURATED_PER_STEM_CAP:
             continue

@@ -13,7 +13,7 @@ import numpy as np
 import soundfile as sf
 
 from chop import chop_stems
-from chop_strategies import CURATED_OTHER_CAP, CURATED_PER_STEM_CAP
+from chop_strategies import CURATED_PER_STEM_CAP, DRUM_LOOP_CAP
 from fs_utils import atomic_build_directory
 from job_store import load_jobs, save_job
 from telemetry import emit
@@ -96,7 +96,7 @@ def test_failed_directory_build_keeps_previous_output():
         assert not list(target.parent.glob(".samples.*"))
 
 
-def test_curated_chop_budget():
+def test_curated_chop_samples_every_playing_stem():
     sr = 22050
     beats = [i * 0.5 for i in range(33)]  # 120 bpm, 8 bars
     n = int(16.5 * sr)
@@ -122,10 +122,19 @@ def test_curated_chop_budget():
     for k in range(30):
         s = int((0.2 + k * 0.53) * sr)
         vocals[s:s + int(0.35 * sr)] = 0.3 * np.sin(2 * np.pi * 220 * t[s:s + int(0.35 * sr)])
+    # a different note every bar: a real part that never repeats
+    piano = np.zeros(n, dtype=np.float32)
+    for k, b in enumerate(beats[:-1:4]):
+        s, e = int(b * sr), int((b + 2.0) * sr)
+        freq = 196.0 * 2 ** (k * 5 / 12)
+        piano[s:e] = 0.3 * np.sin(2 * np.pi * freq * t[s:e]) * np.exp(-np.arange(e - s) / 8000)
+    # bleed: a faint copy of the guitar, far below every other stem
+    other = guitar * 0.003
     with tempfile.TemporaryDirectory() as value:
         stems = Path(value) / "stems"
         stems.mkdir()
-        for name, audio in {"drums": drums, "guitar": guitar, "vocals": vocals}.items():
+        for name, audio in {"drums": drums, "guitar": guitar, "vocals": vocals,
+                            "piano": piano, "other": other}.items():
             sf.write(stems / f"{name}.wav", audio, sr)
         target = Path(value) / "my-song" / "samples"
         index = atomic_build_directory(
@@ -135,9 +144,9 @@ def test_curated_chop_budget():
         assert {s["source_song"] for s in samples} == {"my-song"}
         hits = [s for s in samples if s["stem"] == "drums" and s["mode"] == "oneshot"]
         assert len(hits) == 2  # one kick, one hat
-        assert sum(s["stem"] == "drums" and s["mode"] == "loop" for s in samples) <= 1
+        assert sum(s["stem"] == "drums" and s["mode"] == "loop" for s in samples) <= DRUM_LOOP_CAP
         others = [s for s in samples if s["stem"] != "drums"]
-        assert 0 < len(others) <= CURATED_OTHER_CAP
+        assert {s["stem"] for s in others} == {"guitar", "vocals", "piano"}
         assert max(Counter(s["stem"] for s in others).values()) <= CURATED_PER_STEM_CAP
         on_disk = {str(p.relative_to(target)) for p in target.rglob("*.wav")}
         assert on_disk == {s["file"] for s in samples}

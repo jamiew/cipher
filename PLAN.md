@@ -7,7 +7,7 @@ Start with the [README](README.md). This page covers the pipeline, the rating mo
 ```
 YouTube link or audio file
   → analyze.py   download, 6 Demucs stems, beats, key, sections, chords, lyrics, MIDI
-  → chop.py      about 12 curated samples per song
+  → chop.py      about 20-30 curated samples per song
   → report.html  one page per song, served by serve.py
   → rate.py      thumbs and pair votes train a reward model
 ```
@@ -18,10 +18,11 @@ YouTube link or audio file
 
 ## Samples
 
-`curate_song` in `chop_strategies.py` picks one small set per song:
+`curate_song` in `chop_strategies.py` picks one set per song, from every stem that really plays:
 
-- **Drums:** up to 6 distinct hits, plus one 2-bar groove loop.
-- **Everything else:** the best 5 phrases, at most 2 per stem. Stems more than 20 dB below the loudest one are skipped as bleed.
+- **Drums:** up to 10 distinct hits, plus up to 2 grooves that sound different (say, verse and chorus).
+- **Every other stem:** up to 4 phrases each. Repeating patterns come first. One-off bars fill the rest, so a part that never repeats still gets samples.
+- **Bleed:** stems more than 20 dB below the loudest one are skipped, like the "vocals" of an instrumental.
 - **Clean edges:** vocal phrases end at the quietest point, so they don't cut mid-word. Clipping slices are turned down to -1 dBFS.
 
 Sample writes build in a staging folder and swap in at the end. A failed run keeps the last good set. Stable sample IDs keep ratings attached across re-cuts.
