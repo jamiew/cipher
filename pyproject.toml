@@ -33,6 +33,14 @@ dev = [
 [tool.uv]
 # desktop is a default group so plain `uv sync` type-checks and tests desktop.py too
 default-groups = ["dev", "desktop"]
+# the desktop app ships for these, so the lock must install on each
+required-environments = [
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+# basic-pitch's tensorflow on Windows needs this; 0.31 is the last with Windows wheels
+constraint-dependencies = ["tensorflow-io-gcs-filesystem<0.32 ; sys_platform == 'win32'"]
 
 [tool.ruff]
 target-version = "py311"
