@@ -8,7 +8,7 @@ import json
 import re
 import threading
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import pytest
 
@@ -32,7 +32,12 @@ def server(tmp_path, monkeypatch):
         def wait(self):
             return 0
 
+    real_popen = serve.subprocess.Popen
+
     def fake_popen(args, **kwargs):
+        # only the job runner is faked; tools like rubberband still run for real
+        if not any(str(a).endswith("job_runner.py") for a in args):
+            return real_popen(args, **kwargs)
         launched.append(args)
         return FakeProc()
 
@@ -134,6 +139,46 @@ def test_foreign_host_header_is_rejected(server):
 
 
 # ---- POST /analyze ----
+
+def upload(srv, name, data, headers=None):
+    return request(srv, "POST", f"/upload?name={quote(name)}&profile=quick",
+                   {"Content-Type": "application/octet-stream"} | (headers or {}), data)
+
+
+def test_upload_lands_in_media_and_starts_a_job(server):
+    status, _, body = upload(server, "my song.mp3", b"ID3 fake audio")
+    assert status == 200
+    assert json.loads(body)["job"].startswith("/jobs/")
+    assert (server.root / "media" / "my song.mp3").read_bytes() == b"ID3 fake audio"
+    assert len(server.launched) == 1
+
+
+def test_upload_keeps_an_older_file_with_the_same_name(server):
+    (server.root / "media" / "a.wav").write_bytes(b"old")
+    status, _, _ = upload(server, "a.wav", b"newer audio")
+    assert status == 200
+    assert (server.root / "media" / "a.wav").read_bytes() == b"old"
+    assert (server.root / "media" / "a (2).wav").read_bytes() == b"newer audio"
+
+
+def test_upload_name_cannot_escape_media(server):
+    status, _, _ = upload(server, "../../evil.mp3", b"x")
+    assert status == 200
+    assert (server.root / "media" / "evil.mp3").exists()
+    assert not (server.root.parent / "evil.mp3").exists()
+
+
+@pytest.mark.parametrize("name, headers", [
+    ("notes.txt", {}),
+    (".hidden.mp3", {}),
+    ("song.mp3", {"Origin": "https://evil.example"}),
+])
+def test_bad_uploads_are_refused(server, name, headers):
+    status, _, _ = upload(server, name, b"x", headers)
+    assert status in (400, 403)
+    assert server.launched == []
+    assert not any((server.root / "media").iterdir())
+
 
 def test_cross_origin_post_is_403(server):
     status, _, _ = post_analyze(server, {"url": "https://youtu.be/abc"}, {"Origin": "https://evil.example"})

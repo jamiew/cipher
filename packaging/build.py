@@ -36,6 +36,7 @@ def _stage_runtime(runtime: Path) -> None:
     app.mkdir(parents=True)
     for f in _app_files():
         shutil.copy2(f, app / f.name)
+    shutil.copytree(ROOT / "assets", app / "assets")
     # the uv from the dev group, so its version comes from uv.lock and not
     # whatever (possibly a version-manager shim) is first on PATH
     uv = Path(find_uv_bin())
@@ -49,6 +50,7 @@ def _build_macos(version: str, stage: Path, name: str) -> Path:
     shutil.copy2(HERE / "cipher.sh", contents / "MacOS" / "Cipher")
     (contents / "Info.plist").write_text((HERE / "Info.plist").read_text().replace("@VERSION@", version))
     _stage_runtime(contents / "Resources" / "runtime")
+    _write_icns(contents / "Resources" / "Cipher.icns")
     # ad-hoc signature: Apple Silicon refuses to run unsigned code. Notarizing
     # needs a paid Apple Developer ID and is not done here.
     subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=True)
@@ -56,6 +58,20 @@ def _build_macos(version: str, stage: Path, name: str) -> Path:
     # ditto keeps the bundle's permissions and signature intact
     subprocess.run(["ditto", "-c", "-k", "--keepParent", str(app), str(out)], check=True)
     return out
+
+
+def _write_icns(out: Path) -> None:
+    """Finder and Dock icon from assets/icon.png, at every size macOS asks for."""
+    iconset = out.with_suffix(".iconset")
+    iconset.mkdir()
+    for size in (16, 32, 128, 256, 512):
+        for scale in (1, 2):
+            px = str(size * scale)
+            name = f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
+            subprocess.run(["sips", "-z", px, px, str(ROOT / "assets" / "icon.png"), "--out", str(iconset / name)],
+                           check=True, capture_output=True)
+    subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(out)], check=True)
+    shutil.rmtree(iconset)
 
 
 def _build_linux(stage: Path, name: str) -> Path:

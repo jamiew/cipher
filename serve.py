@@ -5,19 +5,21 @@ import http.server
 import html
 import json
 import os
+import platform
 import re
 import socketserver
 import subprocess
 import sys
 import threading
 import time
+import tomllib
 import uuid
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from fs_utils import CODE_ROOT, DATA_ROOT, resolve_stored_input
 from job_store import ACTIVE_STATUSES, job_path, load_jobs, save_job
-from ui_common import FAVICON_SVG
+from ui_common import FAVICON_SVG, nav_bar
 
 ROOT = DATA_ROOT
 JOBS_DIR = ROOT / ".jobs"
@@ -26,6 +28,17 @@ JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 MORE_SAMPLES_LOCK = threading.Lock()
 MAX_REQUEST_BYTES = 64 * 1024
+MAX_UPLOAD_BYTES = 500_000_000
+AUDIO_EXTENSIONS = {".aac", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".mp4", ".ogg", ".opus", ".wav", ".webm"}
+# shown on an empty library so a first run has something to click
+SUGGESTIONS = (
+    ("Rock", "Led Zeppelin – Whole Lotta Love", "https://www.youtube.com/watch?v=HibBnC6SVk8"),
+    ("Italo disco", "Gazebo – I Like Chopin", "https://www.youtube.com/watch?v=Dtrgwqei7ww"),
+    ("Modern classical", "Max Richter – On the Nature of Daylight", "https://www.youtube.com/watch?v=InyT9Gyoz_o"),
+    ("Jazz", "Miles Davis – So What", "https://www.youtube.com/watch?v=ylXk1LBvIqU"),
+    ("Funk break", "The Winstons – Amen, Brother", "https://www.youtube.com/watch?v=GxZuq57_bYM"),
+    ("French house", "Daft Punk – Around the World", "https://www.youtube.com/watch?v=K0HSD_i2DvA"),
+)
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 PUBLIC_ROOTS = (ROOT / "analysis", ROOT / "media", ROOT / "exports")
 
@@ -96,6 +109,48 @@ def _library_inputs() -> set[Path]:
     return {Path(s["input"]).resolve() for s in list_songs() if s["input"]}
 
 
+def _queue_job(src: str, is_url: bool, profile: str) -> str:
+    """Start a detached analysis job for a validated source and return its id.
+    A source that is already running returns that job instead of a second one."""
+    source_key = _source_key(src)
+    for existing in _refresh_jobs():
+        if existing.get("status") in ACTIVE_STATUSES and existing.get("source_key") == source_key:
+            return existing["id"]
+    jid = uuid.uuid4().hex[:8]
+    log_path = JOBS_DIR / f"{jid}.log"
+    events_path = JOBS_DIR / f"{jid}.events.jsonl"
+    # store a short label for the jobs table — file basename for local analyses
+    label = src if is_url else Path(src).name
+    job = {
+        "id": jid, "url": label, "src": src, "is_url": is_url,
+        "profile": profile,
+        "source_key": source_key,
+        "status": "queued", "log": str(log_path), "events": str(events_path),
+        "stage": "queued", "progress": 0,
+        "started": time.time(), "pid": None, "child_pid": None, "rc": None,
+    }
+    _persist_job(job)
+    print(f"  [job {jid}] queued · {label} · log → {log_path.relative_to(ROOT)}")
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, str(CODE_ROOT / "job_runner.py"), str(job_path(JOBS_DIR, jid))],
+            cwd=ROOT,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        # reap the runner so its pid stops existing when it exits; a zombie
+        # still passes os.kill(pid, 0) and would hide a crashed runner
+        threading.Thread(target=proc.wait, daemon=True).start()
+    except Exception as e:
+        job.update({
+            "status": "error", "error": f"Could not start the job runner: {e}",
+            "ended": time.time(),
+        })
+        _persist_job(job)
+    return jid
+
+
 def _tail(path: Path, n: int = 12) -> str:
     """Return the last n lines of a log file. Empty string if the file is missing."""
     if not path.exists():
@@ -154,6 +209,12 @@ _HMR_SCRIPT = """<script>
   }, 2500);
 })();
 </script>"""
+
+
+def _with_chrome(page: str, here: str) -> str:
+    """Add the shared nav bar after <body> and the HMR poll before </body>."""
+    page = re.sub(r"<body[^>]*>", lambda m: m.group(0) + nav_bar(here), page, count=1)
+    return page.replace("</body>", _HMR_SCRIPT + "</body>", 1)
 
 
 def _load_song(slug_dir: Path) -> dict | None:
@@ -227,73 +288,201 @@ def _job_report_url(job: dict) -> str | None:
     return f"/analysis/{slug}/report.html" if (ROOT / "analysis" / slug / "report.html").exists() else None
 
 
+JOB_BANNER = r"""  ___ ___ ___ _  _ ___ ___
+ / __|_ _| _ \ || | __| _ \
+| (__ | ||  _/ __ | _||   /
+ \___|___|_| |_||_|___|_|_\ """
+
+# pipeline stages in order, as analyze.py reports them
+JOB_STAGES = (
+    ("download", "fetch audio"), ("stems", "split 6 stems"), ("audio", "measure audio"),
+    ("music", "key · tempo · beats"), ("chords", "chords"), ("midi", "midi"),
+    ("samples", "cut samples"), ("lyrics", "lyrics"), ("report", "render report"),
+)
+
+
 def render_job_log(job: dict) -> str:
-    """Self-contained HTML job viewer. While the job runs it polls /api/status for
-    stage/progress and the log tail; on success it jumps to the song's report."""
+    """Terminal-style job viewer. While the job runs it polls /api/status for the stage
+    and progress, and the log tail; on success it jumps to the song's report."""
     log_path = Path(job["log"])
     log_label = log_path.relative_to(ROOT) if log_path.is_relative_to(ROOT) else log_path
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>job {job['id']} · {html.escape(str(job['url']))}</title>
 <style>
-  body {{ background:#16140f; color:#e9e6dd; margin:0; font-family:'JetBrains Mono',ui-monospace,monospace; font-size:13px; line-height:1.5; }}
-  header {{ padding:1rem 1.5rem; border-bottom:1px solid #2a261d; background:#1d1a14; }}
-  header h1 {{ margin:0 0 0.3rem; font-size:0.95rem; font-weight:500; overflow-wrap:anywhere; }}
-  header .meta {{ font-size:0.78rem; color:#a09c92; }}
-  .badge {{ display:inline-block; padding:1px 8px; border-radius:3px; background:#a09c92; color:#16140f; font-weight:600; text-transform:uppercase; letter-spacing:0.1em; font-size:0.7rem; }}
+  body {{ background:#16140f; color:#e9e6dd; margin:0; font-family:'JetBrains Mono',ui-monospace,monospace; font-size:14.5px; line-height:1.55; }}
+  header {{ padding:1.1rem 1.6rem 1.2rem; border-bottom:1px solid #2a261d; background:#1d1a14; display:grid; grid-template-columns:auto 1fr; gap:0.4rem 2.2rem; }}
+  .banner {{ margin:0; padding:0; font-size:12px; line-height:1.15; white-space:pre; font-weight:700;
+    background:linear-gradient(90deg,#c89529 0%,#e9c46a 20%,#c89529 40%,#7a1b14 70%,#c89529 100%); background-size:300% 100%;
+    -webkit-background-clip:text; background-clip:text; color:transparent; animation:shimmer 6s linear infinite; }}
+  @keyframes shimmer {{ to {{ background-position:-300% 0; }} }}
+  .head {{ min-width:0; }}
+  h1 {{ margin:0 0 0.25rem; font-size:1rem; font-weight:500; overflow-wrap:anywhere; display:flex; align-items:center; gap:0.7rem; }}
+  .meta {{ font-size:0.82rem; color:#a09c92; }}
+  .badge {{ display:inline-block; padding:1px 8px; background:#a09c92; color:#16140f; font-weight:700; text-transform:uppercase; letter-spacing:0.1em; font-size:0.72rem; }}
   .badge.queued, .badge.running {{ background:#c89529; }}
   .badge.done {{ background:#6fae7b; }}
   .badge.error {{ background:#e0645a; }}
+  .eq {{ color:#c89529; letter-spacing:1px; }}
   a {{ color:#c89529; }}
-  .stage {{ margin-top:0.8rem; font-size:0.9rem; }}
-  .bar {{ height:4px; margin-top:0.4rem; background:#2a261d; max-width:40rem; }}
-  .bar span {{ display:block; height:100%; background:#c89529; transition:width 0.3s; }}
-  .error {{ margin-top:0.8rem; padding:0.6rem 0.8rem; border-left:3px solid #e0645a; background:#2a1a17; color:#f2b8b0; white-space:pre-wrap; }}
-  pre {{ margin:0; padding:1.2rem 1.5rem; white-space:pre-wrap; word-wrap:break-word; }}
+  .stages {{ grid-column:1 / -1; margin:0.7rem 0 0; display:grid; grid-template-columns:repeat(auto-fill,minmax(13.5rem,1fr)); gap:0.15rem 1.4rem; font-size:0.86rem; }}
+  .stages div {{ color:#5f5a4f; white-space:nowrap; }}
+  .stages .done {{ color:#8fbf98; }}
+  .stages .now {{ color:#f0d48a; }}
+  .stages .t {{ color:#6d685c; margin-left:0.4rem; }}
+  .meter {{ grid-column:1 / -1; margin-top:0.5rem; white-space:pre; color:#c89529; font-size:0.9rem; overflow:hidden; }}
+  .meter .msg {{ color:#e9e6dd; }}
+  .error {{ grid-column:1 / -1; margin-top:0.6rem; padding:0.6rem 0.8rem; border-left:3px solid #e0645a; background:#2a1a17; color:#f2b8b0; white-space:pre-wrap; }}
+  pre#log {{ margin:0; padding:1.2rem 1.6rem 3rem; white-space:pre-wrap; word-wrap:break-word; font-size:0.9rem; }}
+  #log .arrow {{ color:#e9c46a; }}
+  #log .step {{ color:#f08a7e; font-weight:700; }}
+  #log .dim {{ color:#6d685c; }}
+  #log .bad {{ color:#e0645a; }}
+  .cursor {{ display:inline-block; width:0.6em; background:#c89529; animation:blink 1s steps(1) infinite; }}
+  @keyframes blink {{ 50% {{ opacity:0; }} }}
+  @media (max-width:720px) {{ header {{ grid-template-columns:1fr; }} .banner {{ font-size:9px; }} }}
 </style></head><body>
 <header>
-  <h1><span class="badge" id="badge"></span> &nbsp; {html.escape(str(job['url']))}</h1>
-  <div class="meta">job <code>{job['id']}</code> · <span id="elapsed"></span> · log: <code>{html.escape(str(log_label))}</code> · <a href="/">← home</a></div>
-  <div class="stage" id="stage"></div>
-  <div class="bar"><span id="bar"></span></div>
+  <pre class="banner" aria-hidden="true">{html.escape(JOB_BANNER)}</pre>
+  <div class="head">
+    <h1><span class="badge" id="badge"></span><span class="eq" id="eq" aria-hidden="true"></span>{html.escape(str(job['url']))}</h1>
+    <div class="meta">job <code>{job['id']}</code> · <span id="elapsed"></span> · pid <span id="pid">–</span> · log <code>{html.escape(str(log_label))}</code></div>
+  </div>
+  <div class="stages" id="stages"></div>
+  <div class="meter" id="meter"></div>
   <div class="error" id="error" hidden></div>
 </header>
 <pre id="log">loading…</pre>
 <script>
 const jid = {json.dumps(job['id'])};
+const STAGES = {json.dumps(JOB_STAGES)};
 const $ = (id) => document.getElementById(id);
-let timer = null;
-function show(j) {{
-  $('badge').textContent = j.status;
-  $('badge').className = 'badge ' + j.status;
-  const end = j.ended || Date.now() / 1000;
-  $('elapsed').textContent = Math.round(end - j.started) + 's';
-  const p = j.status === 'done' ? 100 : (j.progress || 0);
-  $('bar').style.width = p + '%';
-  $('stage').textContent = j.status === 'done' ? 'Done.' : (j.message || j.stage || j.status);
-  if (j.error) {{ $('error').textContent = j.error; $('error').hidden = false; }}
+const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏', EQ = '▁▂▃▄▅▆▇█';
+const seen = {{}};  // stage -> first time we saw it, for per-stage timings
+let job = null, timer = null, frame = 0;
+const esc = s => s.replace(/[&<>]/g, c => ({{'&': '&amp;', '<': '&lt;', '>': '&gt;'}})[c]);
+const mmss = s => `${{String(Math.floor(s / 60)).padStart(2, '0')}}:${{String(Math.floor(s % 60)).padStart(2, '0')}}`;
+
+function colour(line) {{
+  const e = esc(line);
+  if (/error|traceback|failed|exception/i.test(line)) return `<span class="bad">${{e}}</span>`;
+  if (/^\\s*\\[\\d\\/\\d\\]/.test(line)) return `<span class="step">${{e}}</span>`;
+  if (/^\\s*→/.test(line)) return `<span class="arrow">${{e}}</span>`;
+  if (/^\\s*(#|\\[timing\\])|\\d+%\\|/.test(line)) return `<span class="dim">${{e}}</span>`;
+  return e;
 }}
+
+// redrawn ~8 times a second so the spinner, equalizer and cursor feel alive
+function paint() {{
+  frame++;
+  if (!job) return;
+  const live = job.status === 'queued' || job.status === 'running';
+  const now = Date.now() / 1000;
+  $('eq').textContent = live ? Array.from({{length: 10}}, (_, i) => EQ[Math.floor((Math.sin(frame * 0.6 + i * 1.3) * 0.5 + 0.5) * (Math.sin(frame * 0.23 + i) * 0.5 + 0.5) * 7.99)]).join('') : '';
+  $('elapsed').textContent = mmss((job.ended || now) - job.started);
+  const order = STAGES.map(s => s[0]).filter(s => job.is_url || s !== 'download');
+  const at = job.status === 'done' ? order.length : order.indexOf(job.stage);
+  $('stages').innerHTML = order.map((s, i) => {{
+    const label = STAGES.find(x => x[0] === s)[1];
+    const next = seen[order[i + 1]] || (job.ended || now);
+    const took = seen[s] && i < at ? `<span class="t">${{mmss(next - seen[s])}}</span>` : '';
+    if (i < at) return `<div class="done">[✓] ${{label}}${{took}}</div>`;
+    if (i === at && live) return `<div class="now">[${{SPIN[frame % SPIN.length]}}] ${{label}}<span class="t">${{seen[s] ? mmss(now - seen[s]) : ''}}</span></div>`;
+    return `<div>[ ] ${{label}}</div>`;
+  }}).join('');
+  const p = job.status === 'done' ? 100 : (job.progress || 0), cells = 36, full = Math.round(p / 100 * cells);
+  const bar = '█'.repeat(full) + (full < cells ? (live && frame % 2 ? '▓' : '▒') : '') + '░'.repeat(Math.max(0, cells - full - 1));
+  const msg = job.status === 'done' ? 'done. opening the report…' : (job.message || job.stage || job.status);
+  $('meter').innerHTML = `${{bar}} ${{String(p).padStart(3)}}%  <span class="msg">${{esc(String(msg))}}</span>` + (live ? ' <span class="cursor">&nbsp;</span>' : '');
+}}
+
 async function refresh() {{
   try {{
     const [s, l] = await Promise.all([
       fetch('/api/status', {{ cache: 'no-store' }}).then(r => r.json()),
       fetch('/api/jobs/' + jid + '/log?n=300', {{ cache: 'no-store' }}).then(r => r.text()),
     ]);
-    const j = s.find(x => x.id === jid);
-    $('log').textContent = l || '(log empty)';
-    window.scrollTo(0, document.body.scrollHeight);
-    if (!j) return;
-    show(j);
-    if (j.status === 'done' && j.report_url) {{
-      $('stage').innerHTML = 'Done. Opening the report… <a href="' + j.report_url + '">open now</a>';
-      setTimeout(() => location.href = j.report_url, 1200);
-    }}
-    if (j.status !== 'queued' && j.status !== 'running') clearInterval(timer);
+    const stick = innerHeight + scrollY >= document.body.scrollHeight - 40;
+    $('log').innerHTML = l ? l.split('\\n').map(colour).join('\\n') : '(log empty)';
+    if (stick) scrollTo(0, document.body.scrollHeight);
+    job = s.find(x => x.id === jid);
+    if (!job) return;
+    if (job.stage && !seen[job.stage]) seen[job.stage] = Date.now() / 1000;
+    $('badge').textContent = job.status;
+    $('badge').className = 'badge ' + job.status;
+    $('pid').textContent = job.pid || '–';
+    if (job.error) {{ $('error').textContent = job.error; $('error').hidden = false; }}
+    paint();
+    if (job.status === 'done' && job.report_url) setTimeout(() => location.href = job.report_url, 1400);
+    if (job.status !== 'queued' && job.status !== 'running') clearInterval(timer);
   }} catch (e) {{ /* server restarting; try again next tick */ }}
 }}
 refresh();
 timer = setInterval(refresh, 2000);
+setInterval(paint, 120);
 </script>
 </body></html>"""
+
+
+APP_VERSION = tomllib.loads((CODE_ROOT / "pyproject.toml").read_text())["project"]["version"]
+
+
+def _git_sha() -> str:
+    """Short commit for a source checkout; empty in the desktop app, which has no .git."""
+    if not (CODE_ROOT / ".git").exists():
+        return ""
+    try:
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=CODE_ROOT, capture_output=True,
+                              text=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+GIT_SHA = _git_sha()
+_stats_cache: tuple[float, int, int] = (0.0, 0, 0)
+
+
+def _library_files() -> tuple[int, int]:
+    """File count and bytes under analysis/, media/ and exports/. Walking thousands of
+    sample WAVs takes a moment, so the result is reused for 30 seconds."""
+    global _stats_cache
+    when, files, size = _stats_cache
+    if time.time() - when < 30:
+        return files, size
+    files = size = 0
+    for sub in ("analysis", "media", "exports"):
+        for dirpath, _, names in os.walk(ROOT / sub):
+            for name in names:
+                try:
+                    size += os.stat(os.path.join(dirpath, name)).st_size
+                    files += 1
+                except OSError:
+                    pass
+    _stats_cache = (time.time(), files, size)
+    return files, size
+
+
+def _fmt_size(n: float) -> str:
+    for unit in ("B", "KB", "MB"):
+        if n < 1000:
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1000
+    return f"{n:.2f} GB"
+
+
+def _mast_info(port: int, n_songs: int) -> str:
+    """Console-style readout for the homepage header: build, runtime, server, data."""
+    files, size = _library_files()
+    home = str(Path.home())
+    data = str(ROOT)
+    data = "~" + data[len(home):] if data.startswith(home) else data
+    lines = [
+        f"cipher {APP_VERSION}" + (f" · {GIT_SHA}" if GIT_SHA else ""),
+        f"python {platform.python_version()} · {sys.platform} {platform.machine()}",
+        f"127.0.0.1:{port} · pid {os.getpid()}",
+        data,
+        f"{n_songs} song{'s' if n_songs != 1 else ''} · {files:,} file{'s' if files != 1 else ''} · {_fmt_size(size)}",
+    ]
+    return html.escape("\n".join(lines))
 
 
 def render_homepage(port: int = 8765) -> str:
@@ -402,7 +591,17 @@ def render_homepage(port: int = 8765) -> str:
             '<table>' + "".join(rows) + "</table></section>"
         )
 
-    empty = '<p class="empty">no songs analyzed yet. paste a youtube URL above to start.</p>' if not songs else ""
+    suggestion_cards = "".join(
+        f'<form method="POST" action="/analyze">'
+        f'<input type="hidden" name="url" value="{html.escape(url, quote=True)}">'
+        f'<button type="submit"><span class="genre">{html.escape(genre)}</span>'
+        f'<span class="song">{html.escape(title)}</span></button></form>'
+        for genre, title, url in SUGGESTIONS
+    )
+    empty = (
+        '<p class="empty">No songs yet. Paste a YouTube link, choose an audio file, or try one of these.</p>'
+        f'<div class="suggestions">{suggestion_cards}</div>'
+    ) if not songs else ""
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Cipher · music analysis library</title>
@@ -417,19 +616,15 @@ def render_homepage(port: int = 8765) -> str:
   *{{box-sizing:border-box}}
   html,body{{background:var(--paper);color:var(--ink);margin:0;font-family:'Instrument Sans',system-ui,sans-serif;font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}}
   body{{background-image:radial-gradient(ellipse at 15% 0%, rgba(200,149,41,0.05), transparent 55%),radial-gradient(ellipse at 85% 100%, rgba(122,27,20,0.03), transparent 55%);background-attachment:fixed}}
-  .wrap{{max-width:1240px;margin:0 auto;padding:2rem 2.5rem 6rem}}
+  .wrap{{max-width:1240px;margin:0 auto;padding:0.6rem 2.5rem 6rem}}
 
-  /* MASTHEAD */
-  .mast{{position:relative;border-top:1px solid var(--ink);padding-top:1rem;margin-bottom:1.2rem;min-height:210px;overflow:hidden}}
-  .mast-meta{{position:relative;z-index:2;display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.2em;color:var(--ink-soft)}}
-  .mast-meta strong{{color:var(--ink);font-weight:500}}
-  h1.title{{position:relative;z-index:2;display:inline-block;font-family:'Fraunces',Georgia,serif;font-weight:380;font-variation-settings:"opsz" 144,"SOFT" 100;font-size:clamp(3rem,6vw,5rem);line-height:0.96;letter-spacing:-0.035em;margin:0.65rem 0 0}}
-  h1.title em{{font-style:italic;color:var(--accent);font-weight:320}}
-  .mast-art{{position:absolute;right:0;top:2.5rem;width:min(58%,640px);height:150px;pointer-events:none;z-index:1}}
-  .dek{{font-family:'Fraunces',Georgia,serif;font-style:italic;font-weight:350;font-size:1.15rem;color:var(--ink-soft);margin:0 0 2rem;max-width:60ch}}
+  /* MASTHEAD: wide, short animation plus a console readout */
+  .mast{{display:flex;gap:1.4rem;align-items:center;height:84px;margin:0.4rem 0 1.4rem;border-bottom:1px solid var(--rule)}}
+  .mast-art{{flex:1;min-width:0;height:100%;display:block}}
+  .mast-info{{margin:0;font:0.66rem/1.55 'JetBrains Mono',ui-monospace,monospace;color:var(--ink-soft);text-align:right;white-space:pre}}
 
   /* SUBMIT FORM */
-  .new-form{{background:var(--paper-2);border:1px solid var(--rule);padding:1.4rem 1.6rem;margin:2rem 0 3rem;border-radius:6px}}
+  .new-form{{background:var(--paper-2);border:1px solid var(--rule);padding:1.4rem 1.6rem;margin:0 0 3rem;border-radius:6px}}
   .new-form h2{{margin:0 0 0.5rem;font-family:'JetBrains Mono',monospace;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.2em;color:var(--accent);font-weight:500}}
   .new-form .row{{display:flex;gap:0.7rem;align-items:stretch}}
   .new-form input[type=url]{{flex:1;font-family:'Fraunces',Georgia,serif;font-style:italic;font-size:1.15rem;padding:0.55rem 0.9rem;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:3px}}
@@ -483,22 +678,26 @@ def render_homepage(port: int = 8765) -> str:
   .badges{{display:flex;gap:0.3rem;margin-top:0.45rem}}
   .badge{{font-family:'JetBrains Mono',monospace;font-size:0.6rem;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink-faint);border:1px solid var(--rule);padding:1px 6px;border-radius:2px}}
 
-  .empty{{text-align:center;padding:3rem;font-family:'Fraunces',Georgia,serif;font-style:italic;color:var(--ink-soft);font-size:1.1rem}}
-  .site-nav{{display:flex;gap:0.55rem;margin:0 0 1rem;flex-wrap:wrap}}
-  .site-nav a{{color:var(--accent);text-decoration:none;border:1px solid var(--rule);border-radius:999px;padding:0.3rem 0.75rem;font-size:0.78rem}}
-  .site-nav a:hover{{border-color:var(--accent);background:var(--paper-2)}}
+  .empty{{text-align:center;padding:2rem 1rem 1.2rem;font-family:'Fraunces',Georgia,serif;font-style:italic;color:var(--ink-soft);font-size:1.1rem}}
+  .suggestions{{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:0.7rem;margin:0 0 3rem}}
+  .suggestions button{{width:100%;height:100%;text-align:left;background:var(--paper-2);border:1px solid var(--rule);border-radius:6px;padding:0.9rem 1rem;cursor:pointer;display:flex;flex-direction:column;gap:0.3rem;color:var(--ink)}}
+  .suggestions button:hover{{border-color:var(--accent);background:var(--paper)}}
+  .suggestions .genre{{font:0.66rem 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:0.18em;color:var(--accent)}}
+  .suggestions .song{{font-family:'Fraunces',Georgia,serif;font-size:1.05rem}}
+  .new-form .file-pick{{display:flex;align-items:center;font:0.78rem 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:0.12em;border:1px solid var(--rule);background:var(--paper);color:var(--ink);padding:0 1rem;border-radius:3px;cursor:pointer;white-space:nowrap}}
+  .new-form .file-pick:hover{{border-color:var(--accent);color:var(--accent)}}
+  .new-form.drop{{border-color:var(--accent);border-style:dashed;background:var(--paper)}}
+  .new-form.busy{{opacity:0.7;pointer-events:none}}
+  .new-form .upload-status{{margin-top:0.7rem;font:0.8rem 'JetBrains Mono',monospace;color:var(--accent)}}
   @media (max-width:720px){{
     html,body{{font-size:15px}}
     .wrap{{padding:1rem 1rem 4rem}}
-    .mast{{min-height:145px;margin-bottom:0.5rem}}
-    .mast-meta{{font-size:0.63rem;letter-spacing:0.13em}}
-    .mast-meta span:last-child{{display:none}}
-    h1.title{{font-size:3.5rem;margin-top:0.7rem}}
-    .mast-art{{display:block;top:2.6rem;right:-2.5rem;width:70%;height:90px;opacity:0.7}}
+    .mast{{height:60px;gap:0.8rem}}
+    .mast-info{{font-size:0.58rem}}
     .new-form{{margin:0.75rem 0 2rem;padding:1rem}}
     .new-form .row{{flex-direction:column;gap:0.55rem}}
     .new-form input[type=url]{{min-width:0;width:100%;font-size:1rem;padding:0.7rem 0.75rem}}
-    .new-form select{{min-height:44px}}
+    .new-form select,.new-form .file-pick{{min-height:44px;justify-content:center}}
     .new-form button{{min-height:46px;padding:0 1rem}}
     .new-form .hint{{font-size:0.82rem}}
     .jobs table,.jobs tbody{{display:block}}
@@ -522,18 +721,9 @@ def render_homepage(port: int = 8765) -> str:
 <div class="wrap">
 
 <header class="mast">
-  <div class="mast-meta">
-    <span>Music Analysis Tool</span>
-    <span>127.0.0.1:{port}</span>
-  </div>
-  <h1 class="title">Cipher</h1>
   <canvas class="mast-art" aria-hidden="true"></canvas>
+  <pre class="mast-info">{_mast_info(port, len(songs))}</pre>
 </header>
-
-<nav class="site-nav" aria-label="Main navigation">
-  <a href="/samples">Browse samples</a>
-  <a href="/digitakt">Digitakt packs</a>
-</nav>
 
 <main>
 <form class="new-form" method="POST" action="/analyze">
@@ -545,9 +735,11 @@ def render_homepage(port: int = 8765) -> str:
       <option value="quick">Quick</option>
       <option value="full">Full</option>
     </select>
+    <label class="file-pick" title="Analyze an audio file from this computer">Choose file<input type="file" accept="audio/*,.webm,.mp4,.opus,.flac" hidden></label>
     <button type="submit">Run analysis</button>
   </div>
-  <div class="hint">Standard adds lyrics and stem MIDI. Quick skips them. Full also runs the slower MuScriptor model.</div>
+  <div class="hint">Or drop an audio file here. Standard adds lyrics and stem MIDI. Quick skips them. Full also runs the slower MuScriptor model.</div>
+  <div class="upload-status" role="status" hidden></div>
 </form>
 
 {jobs_html}
@@ -563,19 +755,57 @@ def render_homepage(port: int = 8765) -> str:
 
 </div>
 <script>
-  // refresh while jobs run so they show progress, but never over a URL being typed
+  // refresh while jobs run so they show progress, but never over a URL being typed or an upload
   if ({('true' if active_jobs else 'false')}) setInterval(() => {{
-    if (!document.querySelector('.new-form input[type=url]').value) location.reload();
+    if (!document.querySelector('.new-form input[type=url]').value && !document.querySelector('.new-form.busy')) location.reload();
   }}, 5000);
 </script>
 <script>
-// Compact signal loops. Three clean paths replace the old full-width flock.
+// local files: the picker or a drop sends the file to /upload, which starts the job
+(() => {{
+  const form = document.querySelector('.new-form');
+  const pick = form.querySelector('input[type=file]');
+  const status = form.querySelector('.upload-status');
+  async function upload(file) {{
+    const profile = form.querySelector('select[name=profile]').value;
+    status.hidden = false;
+    status.textContent = 'Uploading ' + file.name + '…';
+    form.classList.add('busy');
+    try {{
+      const r = await fetch('/upload?name=' + encodeURIComponent(file.name) + '&profile=' + encodeURIComponent(profile),
+                            {{method: 'POST', body: file}});
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || r.statusText);
+      location.href = data.job;
+    }} catch (e) {{
+      status.textContent = 'Upload failed: ' + e.message;
+      form.classList.remove('busy');
+    }}
+  }}
+  pick.addEventListener('change', () => {{ if (pick.files[0]) upload(pick.files[0]); }});
+  // a file dropped anywhere else would replace the page with the raw file
+  addEventListener('dragover', e => e.preventDefault());
+  addEventListener('drop', e => e.preventDefault());
+  form.addEventListener('dragover', () => form.classList.add('drop'));
+  form.addEventListener('dragleave', () => form.classList.remove('drop'));
+  form.addEventListener('drop', e => {{
+    form.classList.remove('drop');
+    const f = e.dataTransfer.files[0];
+    if (f) upload(f);
+  }});
+}})();
+</script>
+<script>
+// Header: a harmonograph ribbon. Threads of layered sines, tapered to points at both ends
+// and twisted so neighbours cross into loops; they swell on the beat like a waveform.
 (() => {{
   const canvas = document.querySelector('.mast-art');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const colours = ['#7a1b14', '#c89529', '#16140f'];
+  const INK = '22,20,15', OX = '122,27,20', GOLD = '200,149,41';
+  const BPM = 96, BEAT = 60 / BPM, BEAT_PX = 64, TOP = 13, THREADS = 22;
+  const ACCENT = {{ 6: OX, 15: GOLD }};  // two coloured threads carry travelling dots
   let W = 0, H = 0, dpr = 1;
 
   function resize() {{
@@ -587,42 +817,57 @@ def render_homepage(port: int = 8765) -> str:
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }}
 
-  function point(loop, u, t) {{
-    const phase = loop * 0.72;
-    return [
-      W * 0.52 + Math.sin(u * 2 + t + phase) * W * (0.29 - loop * 0.025)
-        + Math.sin(u * 5 - t * 0.35) * W * 0.025,
-      H * 0.50 + Math.sin(u * 3 - t * 0.7 + phase) * H * (0.31 - loop * 0.025),
-    ];
+  function thread(v, u, t) {{
+    const taper = Math.pow(Math.sin(Math.PI * u), 0.7);
+    const pulse = 0.78 + 0.22 * Math.abs(Math.sin(Math.PI * (u * W / BEAT_PX - t / BEAT)));
+    const wave = Math.sin(2 * Math.PI * u * 2.5 + t * 0.55 + v * 2.4) * 0.62
+               + Math.sin(2 * Math.PI * u * 7 - t * 0.9 + v * 5.1) * 0.22
+               + Math.sin(2 * Math.PI * u * 13 + t * 1.7) * 0.06;
+    const twist = Math.cos(2 * Math.PI * u * 1.5 - t * 0.25) * v * 1.4;
+    return taper * (wave * pulse + twist);
   }}
 
-  function draw(now = 9000) {{
-    const t = reduced ? 1.1 : now * 0.00009;
+  function draw(now = 20000) {{
+    const t = reduced ? 20 : now / 1000;
+    const mid = TOP + (H - TOP) / 2, span = (H - TOP) / 2 - 3;
     ctx.clearRect(0, 0, W, H);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (let loop = 0; loop < 3; loop++) {{
-      ctx.beginPath();
-      for (let step = 0; step <= 150; step++) {{
-        const u = step / 150 * Math.PI * 2;
-        const [x, y] = point(loop, u, t);
-        if (step === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }}
-      ctx.globalAlpha = 0.26 + loop * 0.12;
-      ctx.strokeStyle = colours[loop];
-      ctx.lineWidth = 1 + loop * 0.35;
-      ctx.stroke();
 
-      const markerU = (t * (1.4 + loop * 0.18) + loop * 1.7) % (Math.PI * 2);
-      const [mx, my] = point(loop, markerU, t);
-      ctx.globalAlpha = 0.82;
-      ctx.fillStyle = colours[loop];
-      ctx.beginPath();
-      ctx.arc(mx, my, 2.2 + loop * 0.35, 0, Math.PI * 2);
-      ctx.fill();
+    // ruler: beat ticks drifting left along the bottom, taller on each bar
+    const beat = Math.floor(t / BEAT), shift = (t / BEAT - beat) * BEAT_PX;
+    ctx.fillStyle = `rgba(${{INK}},0.22)`;
+    for (let k = 0, x = -shift; x < W; k++, x += BEAT_PX) {{
+      const tall = (beat + k) % 4 === 0;
+      ctx.fillRect(Math.round(x), H - (tall ? 6 : 3), 1, tall ? 6 : 3);
     }}
-    ctx.globalAlpha = 1;
+
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < THREADS; i++) {{
+      const v = i / (THREADS - 1) - 0.5;
+      const accent = ACCENT[i];
+      const y = x => mid + thread(v, x / W, t) * span;
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 2) x ? ctx.lineTo(x, y(x)) : ctx.moveTo(x, y(x));
+      ctx.lineWidth = accent ? 1.2 : 0.8;
+      ctx.strokeStyle = accent ? `rgba(${{accent}},0.75)` : `rgba(${{INK}},${{0.06 + 0.12 * (1 - Math.abs(v) * 2)}})`;
+      ctx.stroke();
+      if (accent) {{
+        const x = ((t * 0.035 + i * 0.37) % 1) * W;
+        ctx.fillStyle = `rgb(${{accent}})`;
+        ctx.beginPath();
+        ctx.arc(x, y(x), 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }}
+    }}
+
+    ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
+    ctx.textBaseline = 'top';
+    const secs = t % 3600;
+    ctx.fillStyle = `rgba(${{INK}},0.4)`;
+    ctx.fillText(`${{String(Math.floor(secs / 60)).padStart(2, '0')}}:${{(secs % 60).toFixed(1).padStart(4, '0')}}`, 0, 0);
+    ctx.fillStyle = `rgb(${{GOLD}})`;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${{BPM}} BPM · BAR ${{Math.floor(beat / 4) + 1}}.${{beat % 4 + 1}}`, W, 0);
+    ctx.textAlign = 'left';
     if (!reduced) requestAnimationFrame(draw);
   }}
 
@@ -1006,8 +1251,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/" or self.path.startswith("/?"):
             html = render_homepage(port=self.port)
-            # inject HMR poll on the homepage too — used to be only on report.html
-            html = html.replace("</body>", _HMR_SCRIPT + "</body>", 1)
+            # nav bar plus the HMR poll, like every other page
+            html = _with_chrome(html, "Library")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -1061,7 +1306,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not job:
                 self.send_error(404, "no such job")
                 return
-            html = render_job_log(job)
+            html = _with_chrome(render_job_log(job), f"job {jid}")
             data = html.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -1098,7 +1343,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path == "/samples" or self.path.startswith("/samples?"):
-            html = render_samples_browser().replace("</body>", _HMR_SCRIPT + "</body>", 1).encode("utf-8")
+            html = _with_chrome(render_samples_browser(), "Samples").encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -1107,7 +1352,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/digitakt":
             html = (Path(__file__).parent / "digitakt.html").read_text()
-            body = html.replace("</body>", _HMR_SCRIPT + "</body>", 1).encode("utf-8")
+            body = _with_chrome(html, "Digitakt").encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -1186,7 +1431,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             html = report_path.read_text()
         except Exception:
             return False
-        html = html.replace("</body>", _HMR_SCRIPT + "</body>", 1)
+        try:
+            title = Path(json.loads((report_path.parent / "analysis.json").read_text())["input"]).stem
+        except (OSError, ValueError, KeyError):
+            title = report_path.parent.name
+        html = _with_chrome(html, title)
         data = html.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -1229,6 +1478,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not self._same_origin():
             self.send_error(403, "Cross-origin requests are not allowed")
             return
+        if urlsplit(self.path).path == "/upload":
+            self._post_upload()
+            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -1259,49 +1511,56 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except ValueError as exc:
             self.send_error(400, str(exc))
             return
-        source_key = _source_key(src)
-        for existing in _refresh_jobs():
-            if existing.get("status") in ACTIVE_STATUSES and existing.get("source_key") == source_key:
-                self.send_response(303)
-                self.send_header("Location", f"/jobs/{existing['id']}")
-                self.end_headers()
-                return
+        self._redirect_to_job(_queue_job(src, is_url, profile))
 
-        jid = uuid.uuid4().hex[:8]
-        log_path = JOBS_DIR / f"{jid}.log"
-        events_path = JOBS_DIR / f"{jid}.events.jsonl"
-        # store a short label for the jobs table — file basename for local re-analyses
-        label = src if is_url else Path(src).name
-        job = {
-            "id": jid, "url": label, "src": src, "is_url": is_url,
-            "profile": profile,
-            "source_key": source_key,
-            "status": "queued", "log": str(log_path), "events": str(events_path),
-            "stage": "queued", "progress": 0,
-            "started": time.time(), "pid": None, "child_pid": None, "rc": None,
-        }
-        _persist_job(job)
-        print(f"  [job {jid}] queued · {label} · log → {log_path.relative_to(ROOT)}")
-        try:
-            proc = subprocess.Popen(
-                [sys.executable, str(CODE_ROOT / "job_runner.py"), str(job_path(JOBS_DIR, jid))],
-                cwd=ROOT,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-            # reap the runner so its pid stops existing when it exits; a zombie
-            # still passes os.kill(pid, 0) and would hide a crashed runner
-            threading.Thread(target=proc.wait, daemon=True).start()
-        except Exception as e:
-            job.update({
-                "status": "error", "error": f"Could not start the job runner: {e}",
-                "ended": time.time(),
-            })
-            _persist_job(job)
+    def _redirect_to_job(self, jid: str) -> None:
         self.send_response(303)
         self.send_header("Location", f"/jobs/{jid}")
         self.end_headers()
+
+    def _post_upload(self) -> None:
+        """Save an audio file sent as the raw request body into media/, then analyze it.
+        The page sends the file name and profile in the query string."""
+        qs = parse_qs(urlsplit(self.path).query)
+        name = Path(qs.get("name", [""])[0]).name.strip()
+        profile = qs.get("profile", ["standard"])[0]
+        if profile not in {"quick", "standard", "full"}:
+            self._send_json(400, {"error": "Unknown analysis profile"})
+            return
+        if name.startswith(".") or Path(name).suffix.lower() not in AUDIO_EXTENSIONS:
+            self._send_json(400, {"error": "Pick an audio file: " + ", ".join(sorted(AUDIO_EXTENSIONS))})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = -1
+        if not 0 < length <= MAX_UPLOAD_BYTES:
+            self._send_json(413, {"error": f"Files must be under {MAX_UPLOAD_BYTES // 1_000_000} MB"})
+            return
+        media = ROOT / "media"
+        media.mkdir(parents=True, exist_ok=True)
+        dest = media / name
+        # the same name and size is the same song again, so its analysis is reused
+        n = 2
+        while dest.exists() and dest.stat().st_size != length:
+            dest = media / f"{Path(name).stem} ({n}){Path(name).suffix}"
+            n += 1
+        tmp = media / f".{dest.name}.{uuid.uuid4().hex[:8]}.uploading"
+        remaining = length
+        with tmp.open("wb") as f:
+            while remaining:
+                chunk = self.rfile.read(min(1 << 20, remaining))
+                if not chunk:
+                    break
+                f.write(chunk)
+                remaining -= len(chunk)
+        if remaining:
+            tmp.unlink()
+            self._send_json(400, {"error": "The upload was cut short"})
+            return
+        os.replace(tmp, dest)
+        print(f"  [upload] {dest.name} ({length / 1e6:.1f} MB)")
+        self._send_json(200, {"job": f"/jobs/{_queue_job(str(dest.resolve()), False, profile)}"})
 
     def _post_more_samples(self, body: str) -> None:
         """Cut more samples for one song (see more_samples.py). Runs in the request, one at a

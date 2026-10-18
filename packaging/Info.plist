@@ -6,6 +6,7 @@
   <key>CFBundleDisplayName</key><string>Cipher</string>
   <key>CFBundleIdentifier</key><string>com.jamiew.cipher</string>
   <key>CFBundleExecutable</key><string>Cipher</string>
+  <key>CFBundleIconFile</key><string>Cipher</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
   <key>CFBundleVersion</key><string>@VERSION@</string>

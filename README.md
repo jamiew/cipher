@@ -6,20 +6,19 @@ Paste a YouTube link and Cipher splits the song into stems, finds its key, chord
 
 ## Quick start
 
-You need a Mac and [uv](https://docs.astral.sh/uv/). The first run installs everything else.
+**Desktop app:** download the build for your OS from [Releases](https://github.com/jamiew/cipher/releases) and open it. The first launch downloads Python and the audio libraries, about 1 GB.
 
-**Use the web UI:**
+**From source:** you need [uv](https://docs.astral.sh/uv/). The scripts are for macOS and Linux.
 
 ```bash
-./serve.sh
+./serve.sh                     # opens http://127.0.0.1:8765 in your browser
+uv run python desktop.py       # or the same UI in a native window
 ```
 
-1. It opens http://127.0.0.1:8765.
-2. Paste a YouTube link and click **Run analysis**. A song takes about a minute.
-3. The job page shows progress, then opens the report.
-4. Like a part? Click **+ samples** on a stem or **+ similar** on a sample to cut more. **whole stem** cuts all of it.
-5. Use **Browse samples** to dig through what it cut across every song.
-6. Use **Digitakt packs** to pick samples and build a pack for your Digitakt.
+1. Paste a YouTube link, click **Choose file**, or drop an audio file on the box. An empty library also suggests a few songs to try.
+2. The job page shows progress, then opens the report. A song takes about a minute.
+3. Like a part? Click **+ samples** on a stem or **+ similar** on a sample to cut more. **whole stem** cuts all of it.
+4. The bar at the top of every page gets you back, to **samples** across every song, and to **digitakt** packs.
 
 **Or use the CLI:**
 
@@ -40,13 +39,14 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 
 ## Desktop app
 
-`uv run python desktop.py` opens the same UI in a native window. It uses the system web view, so no browser ships with it. On Linux without GTK or Qt bindings it opens your browser instead.
+The app runs the same server inside the system web view: WebKit on macOS and Edge WebView2 on Windows. No browser ships with it. On Linux without GTK or Qt bindings, it opens your browser instead.
 
-`uv run python packaging/build.py` builds a small app for your OS into `dist/`. It holds the launcher, the source and uv. The first launch installs Python and the libraries, about 1 GB. After that it starts in a second.
+`uv run python packaging/build.py` builds a small app for your OS into `dist/`. It holds a launcher, the source and uv, which installs the rest on first launch.
 
-- The app keeps its library outside the repo: `~/Library/Application Support/Cipher` on macOS, `%LOCALAPPDATA%\Cipher` on Windows, `~/.local/share/Cipher` on Linux. Set `CIPHER_HOME` to use another folder.
-- The Mac build is only ad-hoc signed. The first time you open it, macOS blocks it. Allow it under System Settings → Privacy & Security.
-- To release, bump `version` in `pyproject.toml` and push a matching tag, such as `v0.2.0`. CI then builds macOS, Windows and Linux, and attaches them to a draft release for you to publish.
+- It keeps its library in `~/Library/Application Support/Cipher` on macOS, `%LOCALAPPDATA%\Cipher` on Windows and `~/.local/share/Cipher` on Linux. Set `CIPHER_HOME` to use another folder, such as this repo.
+- The Mac build is only ad-hoc signed, so macOS blocks it the first time. Allow it under System Settings → Privacy & Security.
+- CI builds and smoke-tests all three on every push. To release, bump `version` in `pyproject.toml` and push a matching tag, such as `v0.2.0`. CI attaches the builds to a draft release for you to publish.
+
 ## Digitakt packs
 
 Pick samples, choose Digitakt or Digitakt II, and click **Build pack**. You get a folder per song in `exports/<pack>/` and a zip you can drag into Elektron Transfer.
@@ -65,7 +65,7 @@ Pick samples, choose Digitakt or Digitakt II, and click **Build pack**. You get 
 
 - `media/` holds downloaded audio.
 - `analysis/<song>/` holds the report, stems, MIDI and samples.
-- The desktop app keeps both in its own folder (see above).
 - `exports/<pack>/` holds Digitakt packs and their zips.
+- The desktop app keeps all three in its own folder (see above).
 
 [PLAN.md](PLAN.md) covers how the pipeline works and what's next.
