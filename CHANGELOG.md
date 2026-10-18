@@ -8,10 +8,14 @@
 ## 2026-10-17
 
 - Add a Digitakt packs page. Pick samples, and loops come out locked to the song's BPM.
-- Add server, report and job tests, plus type checking.
+- Add server, report and job tests, plus type checking. They caught and fixed:
+  - job files that broke when two saves landed at once
+  - other sites reading local files through the server
+  - lyrics that could break the report page
+  - duplicate jobs for the same YouTube video
 - Drop the rating game, favorites and reward model.
 - Cut about twice as many samples, from every stem that plays.
-- Rewrite the README around the web app.
+- Rewrite the README around the web app, with a demo GIF.
 
 ## 2026-10-10
 
