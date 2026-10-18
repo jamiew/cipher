@@ -30,6 +30,8 @@ ICON = Path(__file__).with_name("assets") / "icon.png"
 def _mac_identity() -> None:
     """The window lives inside a python process, so name it Cipher (not python3.11)
     and give it the Cipher icon in the Dock and menu bar."""
+    if sys.platform != "darwin":  # also tells the type checker these imports are macOS-only
+        return
     # pyobjc builds these classes at runtime, so the type checker can't see them
     from AppKit import NSApplication, NSImage  # pyright: ignore[reportAttributeAccessIssue]
     from Foundation import NSBundle, NSProcessInfo  # pyright: ignore[reportAttributeAccessIssue]
@@ -120,8 +122,7 @@ def main() -> int:
 
     # reports link stems and MIDI files for download
     webview.settings["ALLOW_DOWNLOADS"] = True
-    if sys.platform == "darwin":
-        _mac_identity()
+    _mac_identity()
     window = webview.create_window("Cipher", url, width=1280, height=860, min_size=(800, 600))
     if window is None:
         raise RuntimeError("pywebview did not create a window")
