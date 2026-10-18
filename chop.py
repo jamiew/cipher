@@ -847,20 +847,13 @@ def _highlights(out_dir: Path, manifest: list[dict], stem_dir: Path, n_sections:
     return picks_clean
 
 
-def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: set[str],
-               analysis: dict | None = None, strategy: str | None = None) -> Path:
-    """Slice each stem in stem_dir into samples/ subdirs by mode. Writes index.json.
-    `analysis` is the song-level summary dict (bpm, key, sections, …) — passed through to each
-    sample's metadata for provenance + scoring."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    t_total = time.perf_counter()
-    timings: dict = {"per_stem": {}, "totals": {}}
-
+def load_song_stems(stem_dir: Path, song_dir: Path, beat_times: list[float], analysis: dict | None,
+                    timings: dict | None = None) -> tuple[dict[str, np.ndarray], int, ChopCtx]:
+    """Load every stem as mono float32, phase-align the downbeat grid on the drums and apply
+    one song-level loudness gain. Returns (stems, sr, ctx). Shared by the first chop and by
+    the on-demand "more samples" cuts, so both cut the same audio on the same grid."""
+    totals = (timings if timings is not None else {}).setdefault("totals", {})
     a = analysis or {}
-    # out_dir is <song>/samples, an atomic staging dir beside it, or <song>/eval/samples-<strategy>
-    song_dir = out_dir.parent
-    if song_dir.name == "eval":
-        song_dir = song_dir.parent
     ctx = ChopCtx(
         source_song=song_dir.name,
         source_dir=str(stem_dir),
@@ -871,9 +864,10 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: se
         sections=list(a.get("sections") or []),
     )
 
-    # Pass 1: load every stem into memory so we can measure the full-mix loudness
+    # load every stem into memory so we can measure the full-mix loudness
     # and apply one shared gain across all stems before chopping.
-    loaded: dict[str, tuple[np.ndarray, int, float]] = {}  # stem -> (y, sr, load_seconds)
+    stems: dict[str, np.ndarray] = {}
+    sr = 0
     for stem in STEMS:
         wav = stem_dir / f"{stem}.wav"
         if not wav.exists():
@@ -881,51 +875,62 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: se
             continue
         t0 = time.perf_counter()
         y, sr = sf.read(str(wav), always_2d=False)
-        if y.ndim > 1:
-            y = y.mean(axis=1).astype(np.float32)
-        else:
-            y = y.astype(np.float32)
-        loaded[stem] = (y, sr, time.perf_counter() - t0)
+        stems[stem] = (y.mean(axis=1) if y.ndim > 1 else y).astype(np.float32)
+        if timings is not None:
+            timings.setdefault("per_stem", {}).setdefault(stem, {})["load"] = round(time.perf_counter() - t0, 3)
 
     # phase-align the downbeat grid using the drum stem (most reliable transients)
     phase = 0
-    if "drums" in loaded:
+    if "drums" in stems:
         t0 = time.perf_counter()
-        d_y, d_sr, _ = loaded["drums"]
-        phase = _pick_grid_phase(d_y, d_sr, beat_times)
-        timings["totals"]["phase_detect"] = time.perf_counter() - t0
-        print(f"  grid phase: {phase} (offset beats; chose in {timings['totals']['phase_detect']:.2f}s)")
-    downbeats = _downbeats(beat_times, phase)
-    ctx.downbeats = list(downbeats)
+        phase = _pick_grid_phase(stems["drums"], sr, beat_times)
+        totals["phase_detect"] = time.perf_counter() - t0
+        print(f"  grid phase: {phase} (offset beats; chose in {totals['phase_detect']:.2f}s)")
+    ctx.downbeats = _downbeats(beat_times, phase)
 
     # per-song loudness gain: measure the summed mix, derive one scalar, apply to every stem.
-    if loaded:
+    if stems:
         t0 = time.perf_counter()
-        any_sr = next(iter(loaded.values()))[1]
-        stem_arrays = {k: v[0] for k, v in loaded.items()}
-        gain, measured_lufs, gain_db, clamped = _compute_song_gain(stem_arrays, any_sr)
-        timings["totals"]["loudness"] = round(time.perf_counter() - t0, 3)
+        gain, measured_lufs, gain_db, clamped = _compute_song_gain(stems, sr)
+        totals["loudness"] = round(time.perf_counter() - t0, 3)
         ctx.song_lufs_measured = measured_lufs
         ctx.song_gain_db = gain_db
         clamp_str = " (clamped)" if clamped else ""
         print(f"  loudness: measured {measured_lufs:6.2f} LUFS → {gain_db:+5.2f} dB gain{clamp_str} "
-              f"in {timings['totals']['loudness']:.2f}s")
+              f"in {totals['loudness']:.2f}s")
         if gain != 1.0:
-            for stem, (y, sr, t_load) in loaded.items():
-                loaded[stem] = (y * gain, sr, t_load)
+            stems = {k: y * gain for k, y in stems.items()}
+    return stems, sr, ctx
+
+
+def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: set[str],
+               analysis: dict | None = None, strategy: str | None = None) -> Path:
+    """Slice each stem in stem_dir into samples/ subdirs by mode. Writes index.json.
+    `analysis` is the song-level summary dict (bpm, key, sections, …) — passed through to each
+    sample's metadata for provenance + scoring."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    t_total = time.perf_counter()
+    timings: dict = {"per_stem": {}, "totals": {}}
+
+    # out_dir is <song>/samples, an atomic staging dir beside it, or <song>/eval/samples-<strategy>
+    song_dir = out_dir.parent
+    if song_dir.name == "eval":
+        song_dir = song_dir.parent
+    loaded, sr, ctx = load_song_stems(stem_dir, song_dir, beat_times, analysis, timings)
+    downbeats = ctx.downbeats
 
     manifest: list[dict] = []
     if strategy == "musical":
         # curated selection competes across stems, so it runs once per song
         from chop_strategies import curate_song
-        sr = next(iter(loaded.values()))[1] if loaded else 0
         with _timer("strategy:musical", timings["totals"], "strategy"):
-            manifest = curate_song({s: v[0] for s, v in loaded.items()}, sr, downbeats, out_dir, ctx)
+            manifest = curate_song(loaded, sr, downbeats, out_dir, ctx)
         print(f"        ({len(manifest)} slices)")
     for stem in STEMS:
         if stem not in loaded or strategy == "musical":
             continue
-        y, sr, t_load = loaded[stem]
+        y = loaded[stem]
+        t_load = timings["per_stem"][stem]["load"]
         t_stem = time.perf_counter()
         print(f"  → {stem}.wav")
         print(f"      {'load':<22} {t_load:6.2f}s")

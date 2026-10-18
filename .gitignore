@@ -33,3 +33,5 @@ __pycache__/
 
 # desktop builds
 dist/
+# digitakt packs
+exports/

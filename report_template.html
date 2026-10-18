@@ -452,6 +452,9 @@
   }
   .stem-dl:hover { color: var(--paper); background: var(--accent); border-color: var(--accent); }
   .stem-dl svg { flex-shrink: 0; }
+  .stem-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
+  .stem-cut { cursor: pointer; }
+  .stem-cut:disabled, .sp-more:disabled { opacity: 0.6; cursor: progress; }
   .stem-meta { min-width: 0; }
   .stem-label {
     font-family: 'Fraunces', Georgia, serif;
@@ -744,9 +747,12 @@
   .sp-kind { font-family: 'Fraunces', Georgia, serif; font-style: italic; font-size: 0.98rem; color: var(--ink); }
   .sp-dur, .sp-foot { font-family: 'JetBrains Mono', monospace; font-size: 0.66rem; color: var(--ink-faint); }
   .sp-wave { display: block; width: 100%; height: 44px; }
-  .sp-foot { display: flex; justify-content: space-between; padding: 0 0.65rem 0.45rem; }
-  .sp-dl { color: var(--ink-faint); text-decoration: none; }
-  .sp-dl:hover { color: var(--accent); }
+  .sp-foot { display: flex; justify-content: space-between; align-items: baseline; padding: 0 0.65rem 0.45rem; }
+  .sp-acts { display: flex; gap: 0.7rem; }
+  .sp-dl, .sp-more { color: var(--ink-faint); text-decoration: none; }
+  .sp-more { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+  .sp-dl:hover, .sp-more:hover { color: var(--accent); }
+  .sp-card.is-new { border-color: var(--accent); border-left-color: var(--c); box-shadow: 0 0 0 1px var(--accent); }
   .sp-empty { font-family: 'Fraunces', Georgia, serif; font-style: italic; color: var(--ink-soft); }
   .sp-keys { display: none; }
 
@@ -1401,32 +1407,68 @@ function spLabel(s) {
   if (s.mode === 'phrase') return (s.bars ? s.bars + '-bar ' : '') + s.stem;
   return s.stem + ' ' + s.mode;
 }
-// drums first (main loop, then hits in song order), then everything else by stem
-const spGroups = [
-  ['Drums', spAll.filter(s => s.stem === 'drums')
-    .sort((a, b) => (b.mode === 'loop') - (a.mode === 'loop') || a.start - b.start)],
-  ['Phrases', spAll.filter(s => s.stem !== 'drums')
-    .sort((a, b) => a.stem.localeCompare(b.stem) || a.start - b.start)],
-].filter(([, list]) => list.length);
+// one group per stem in stem order, drums first; loops lead, then song order
+const spStemOrder = ['drums', ...(data.stems || []).map(s => s.name).filter(n => n !== 'drums')];
+const spRank = stem => (spStemOrder.indexOf(stem) + 1) || spStemOrder.length + 1;
+const spGroups = [...new Set(spAll.map(s => s.stem))]
+  .sort((a, b) => spRank(a) - spRank(b) || a.localeCompare(b))
+  .map(stem => [stem, spAll.filter(s => s.stem === stem)
+    .sort((a, b) => (b.mode === 'loop') - (a.mode === 'loop') || a.start - b.start)]);
 const spOrder = spGroups.flatMap(([, list]) => list);
+// samples the last "more" click cut, so they stand out after the reload
+const spFresh = (() => {
+  try {
+    const fresh = JSON.parse(sessionStorage.getItem('cipher-new-samples') || 'null');
+    sessionStorage.removeItem('cipher-new-samples');
+    return new Set(fresh && fresh.slug === data.slug ? fresh.files : []);
+  } catch (e) { return new Set(); }
+})();
 
 spBody.innerHTML = spOrder.length
-  ? spGroups.map(([title, list]) =>
-      '<div class="sp-group"><h3 class="sp-group-h">' + title + '</h3><div class="sp-cards">'
+  ? spGroups.map(([stem, list]) =>
+      '<div class="sp-group"><h3 class="sp-group-h">' + spEsc(stem) + ' · ' + list.length + '</h3><div class="sp-cards">'
       + list.map(s => {
-          const label = spLabel(s);
-          return '<div class="sp-card" style="--c:' + spEsc(spColor(s)) + '">'
-            + '<button type="button" class="sp-play" data-i="' + spOrder.indexOf(s) + '" aria-label="play '
+          const label = spLabel(s), i = spOrder.indexOf(s);
+          return '<div class="sp-card' + (spFresh.has(s.file) ? ' is-new' : '') + '" style="--c:' + spEsc(spColor(s)) + '">'
+            + '<button type="button" class="sp-play" data-i="' + i + '" aria-label="play '
             + spEsc(label) + ' from ' + fmt(s.start) + '">'
             + '<span class="sp-row"><span class="sp-kind">' + spEsc(label) + '</span>'
             + '<span class="sp-dur">' + (spLoops(s) ? 'loop · ' : '') + s.dur.toFixed(s.dur < 1 ? 2 : 1) + 's</span></span>'
             + '<canvas class="sp-wave"></canvas></button>'
-            + '<div class="sp-foot"><span>' + spEsc(s.stem) + ' · ' + fmt(s.start) + '</span>'
-            + '<a class="sp-dl" href="' + spEsc(s.url) + '" download title="download wav">download</a></div>'
+            + '<div class="sp-foot"><span>' + fmt(s.start) + '</span><span class="sp-acts">'
+            + '<button type="button" class="sp-more" data-i="' + i + '" title="cut more samples that sound like this one">+ similar</button>'
+            + '<a class="sp-dl" href="' + spEsc(s.url) + '" download title="download wav">wav</a></span></div>'
             + '</div>';
         }).join('')
       + '</div></div>').join('')
-  : '<p class="sp-empty">No samples yet. Run <code class="kbd">./chop.sh ' + spEsc(data.slug || '') + '</code> to make some.</p>';
+  : '<p class="sp-empty">No samples yet. Use <b>+ samples</b> on a stem above to cut some.</p>';
+
+// cut more samples on the server, then reload so the report shows them
+async function spCut(btn, payload) {
+  const label = btn.textContent;
+  const reset = text => {
+    btn.textContent = text;
+    setTimeout(() => { btn.textContent = label; btn.disabled = false; }, 2500);
+  };
+  btn.disabled = true;
+  btn.textContent = 'cutting…';
+  try {
+    const r = await fetch('/api/samples/more', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ song: data.slug, ...payload }),
+    });
+    const out = await r.json();
+    if (!r.ok) throw new Error(out.error || r.statusText);
+    if (!out.added.length) return reset('nothing new');
+    sessionStorage.setItem('cipher-new-samples', JSON.stringify({ slug: data.slug, files: out.added }));
+    location.reload();
+  } catch (e) {
+    btn.title = String(e.message || e);
+    reset('failed');
+  }
+}
+document.querySelectorAll('.stem-cut').forEach(btn =>
+  btn.addEventListener('click', () => spCut(btn, { action: btn.dataset.action, stem: btn.dataset.stem })));
 
 const spCards = [...spBody.querySelectorAll('.sp-play')];
 spFsBtn.hidden = !spCards.length;
@@ -1509,9 +1551,17 @@ function spPlay(i) {
 spAudio.addEventListener('ended', spStop);
 mainWs.on('play', spStop);
 spBody.addEventListener('click', e => {
+  const more = e.target.closest('.sp-more');
+  if (more) return spCut(more, { action: 'like', file: spOrder[Number(more.dataset.i)].file });
   const btn = e.target.closest('.sp-play');
   if (btn) spPlay(Number(btn.dataset.i));
 });
+const spFirstFresh = spBody.querySelector('.sp-card.is-new');
+if (spFirstFresh) {
+  // the reload would otherwise put the scroll back where the click happened
+  history.scrollRestoration = 'manual';
+  requestAnimationFrame(() => spFirstFresh.scrollIntoView({ block: 'center' }));
+}
 
 // fullscreen: native element fullscreen where available, else a fixed overlay
 const spIsFs = () => document.fullscreenElement === spSection || spSection.classList.contains('is-fs');

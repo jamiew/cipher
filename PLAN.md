@@ -26,7 +26,23 @@ YouTube link or audio file
 
 Sample writes build in a staging folder and swap in at the end. A failed run keeps the last good set.
 
+More on demand: `more_samples.py` adds to a song's set without touching what's there. The report calls it through `POST /api/samples/more`.
+
+- **+ samples** (stem): the next 4. Drums give a new groove and 3 different hits. Other stems give patterns the first pass skipped, then other bars.
+- **whole stem**: back-to-back 2-bar pieces over every part that isn't silent. Vocals give every phrase.
+- **+ similar** (sample): 4 other takes that sound closest. Hits compare tone; phrases and loops compare MFCCs.
+
+Re-running `chop.sh` or `refresh_samples.py` replaces these with a fresh curated set.
+
 `chop.py --mode` still has the old raw modes (`grid`, `oneshots`, `loops`, `highlights`). They write thousands of slices per song. `evaluate_chops.py` compares the `phrase`, `onset-snap` and `musical` strategies with `mir_eval` onset scores and writes `eval/review.html`.
+
+## Digitakt packs
+
+`digitakt.py` re-cuts each picked sample from its full stereo stem, so packs never inherit the mono slice.
+
+- **Loop check (`loop_plan`):** a loop or phrase qualifies when it holds 1, 2, 4, 8 or 16 bars and has one downbeat per bar. Its bars must be within 8% of each other, and its length within 6% of the song's whole-number BPM.
+- **Stretch:** Rubber Band gets a key-frame map that puts every downbeat on the grid. Without it, librosa does one even stretch. Then the file is resampled to 48 kHz and cut to the exact frame count.
+- **Send:** `elektroid-cli ld` finds the device. Then `elektron:sample:mkdir` and `elektron:sample:ul` copy each song folder to `+Drive/cipher/<pack>/`.
 
 ## Next
 
@@ -36,3 +52,4 @@ Sample writes build in a staging folder and swap in at the end. A failed run kee
 4. Replace the 4/4 assumption with real downbeat tracking, such as `madmom`.
 5. Store stems as FLAC once decode cost is measured.
 6. Play samples as regions of the source stem and only render WAVs on download. That saves about 1 GB per song.
+7. Let a Digitakt loop run 8 or 16 bars from the same downbeat, using the song's full beat grid.

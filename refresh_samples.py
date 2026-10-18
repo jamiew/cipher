@@ -30,7 +30,7 @@ def _atomic_audit(data: dict) -> None:
     os.replace(tmp, AUDIT_PATH)
 
 
-def _stem_dir(song_dir: Path, analysis: dict) -> Path:
+def find_stem_dir(song_dir: Path, analysis: dict) -> Path:
     stored = Path(analysis.get("stems_dir", ""))
     if stored.is_dir():
         return stored
@@ -45,7 +45,7 @@ def refresh(song_dir: Path) -> dict:
     if song_dir.parent.resolve() != ANALYSIS_ROOT or song_dir.is_symlink():
         raise ValueError(f"Unsafe analysis path: {song_dir}")
     analysis = json.loads((song_dir / "analysis.json").read_text())
-    stems = _stem_dir(song_dir, analysis)
+    stems = find_stem_dir(song_dir, analysis)
     beats = [float(value) for value in (song_dir / "beats.txt").read_text().split()]
     samples = song_dir / "samples"
     evaluation = song_dir / "eval"

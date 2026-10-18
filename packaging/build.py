@@ -27,7 +27,8 @@ DIST = ROOT / "dist"
 
 def _app_files() -> list[Path]:
     sources = sorted(p for p in ROOT.glob("*.py") if not p.name.startswith("test_"))
-    return [*sources, *(ROOT / name for name in ("report_template.html", "pyproject.toml", "uv.lock"))]
+    templates = sorted(ROOT.glob("*.html"))
+    return [*sources, *templates, ROOT / "pyproject.toml", ROOT / "uv.lock"]
 
 
 def _stage_runtime(runtime: Path) -> None:
