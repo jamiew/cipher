@@ -16,7 +16,7 @@
   #status.on::before { color:#3a7a47 }
   .secondary { width:100%; padding:0.65rem; border-radius:3px; cursor:pointer; font:0.78rem 'JetBrains Mono',monospace; text-transform:uppercase; letter-spacing:0.16em; margin-top:0.4rem; background:var(--paper); color:var(--ink); border:1px solid var(--ink) }
   .layout { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:2rem; padding:1.2rem 2rem 4rem }
-  .filters { display:flex; flex-wrap:wrap; gap:0.6rem 1rem; align-items:center; padding:0.7rem 0; position:sticky; top:0; background:var(--paper); z-index:5; border-bottom:1px solid var(--rule-soft) }
+  .filters { display:flex; flex-wrap:wrap; gap:0.6rem 1rem; align-items:center; padding:0.7rem 0; position:sticky; top:var(--cx-bar, 0px); background:var(--paper); z-index:5; border-bottom:1px solid var(--rule-soft) }
   .filters label { font:0.72rem 'JetBrains Mono',monospace; text-transform:uppercase; letter-spacing:0.12em; color:var(--ink-soft); display:inline-flex; gap:0.4rem; align-items:center }
   select, input[type=text] { font:inherit; font-size:0.85rem; text-transform:none; letter-spacing:0; padding:0.3rem 0.5rem; border:1px solid var(--rule); background:var(--paper); color:var(--ink); border-radius:3px }
   .linkish { border:none; background:none; color:var(--accent); cursor:pointer; font:0.72rem 'JetBrains Mono',monospace; text-transform:uppercase; letter-spacing:0.12em; padding:0 }
@@ -33,7 +33,7 @@
   .badge { font:0.62rem 'JetBrains Mono',monospace; letter-spacing:0.12em; text-transform:uppercase; padding:1px 6px; border-radius:2px; margin-left:0.5rem; vertical-align:middle }
   .badge.loop { background:var(--ink); color:var(--paper) }
   .meta { font:0.72rem 'JetBrains Mono',monospace; color:var(--ink-faint); white-space:nowrap }
-  aside { position:sticky; top:1rem; align-self:start; background:var(--paper-2); border:1px solid var(--rule); border-radius:6px; padding:1.1rem 1.2rem }
+  aside { position:sticky; top:calc(1rem + var(--cx-bar, 0px)); align-self:start; background:var(--paper-2); border:1px solid var(--rule); border-radius:6px; padding:1.1rem 1.2rem }
   aside h3 { margin:0 0 0.8rem; font:500 0.72rem 'JetBrains Mono',monospace; text-transform:uppercase; letter-spacing:0.2em; color:var(--accent) }
   aside .field { display:flex; flex-direction:column; gap:0.3rem; margin-bottom:0.8rem; font:0.7rem 'JetBrains Mono',monospace; text-transform:uppercase; letter-spacing:0.12em; color:var(--ink-soft) }
   .seg { display:flex; border:1px solid var(--rule); border-radius:3px; overflow:hidden }
@@ -64,7 +64,7 @@
 <div class="layout">
 <main>
   <div class="filters">
-    <label>song <select id="f-song"><option value="">all</option></select></label>
+    <label>song <select id="f-song" data-shortcut="filter"><option value="">all</option></select></label>
     <label>stem <select id="f-stem"><option value="">all</option></select></label>
     <label><input type="checkbox" id="f-loops"> loops only</label>
     <button class="linkish" id="add-shown">add all shown</button>
@@ -196,7 +196,10 @@ $('list').addEventListener('click', e => {
   const row = e.target.closest('.row');
   if (row) toggle(row.dataset.k);
 });
-$('player').addEventListener('ended', () => document.querySelectorAll('.play.on').forEach(b => { b.classList.remove('on'); b.textContent = '▶'; }));
+const clearPlaying = () => document.querySelectorAll('.play.on').forEach(b => { b.classList.remove('on'); b.textContent = '▶'; });
+$('player').addEventListener('ended', clearPlaying);
+// Esc (see ui_common) pauses the player
+addEventListener('cipher:stop', clearPlaying);
 $('picked').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) toggle(b.dataset.rm); });
 ['f-song', 'f-stem', 'f-loops'].forEach(id => $(id).addEventListener('change', renderList));
 $('add-shown').addEventListener('click', () => {

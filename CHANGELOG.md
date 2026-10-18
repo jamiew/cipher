@@ -2,6 +2,8 @@
 
 ## 2026-10-18
 
+- Make the desktop app feel native. On macOS the nav bar becomes a translucent toolbar in the title bar, with the system font, back and forward chevrons, and light and dark mode. File, View, Go, Window and Help menus get the usual shortcuts, like ⌘O to analyze a file, ⇧⌘V to analyze a copied YouTube link and ⌘1/2/3 to switch pages. The Dock icon bounces and shows a badge when an analysis finishes in the background.
+- Add keyboard shortcuts on every page: `?` lists them, `/` focuses the samples filter, Esc stops audio.
 - Add a desktop app for macOS, Windows and Linux. It opens Cipher in the system web view, so it's a small download. CI builds and tests all three, and `v*` tags draft a GitHub release.
 - Analyze audio files from your computer: **Choose file**, or drop one on the analyze box.
 - Suggest six songs to try when the library is empty.

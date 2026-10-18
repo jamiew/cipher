@@ -41,6 +41,8 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 
 The app runs the same server inside the system web view: WebKit on macOS and Edge WebView2 on Windows. No browser ships with it. On Linux without GTK or Qt bindings, it opens your browser instead.
 
+On macOS the toolbar sits in the title bar next to the traffic lights and follows light and dark mode. The menu bar has **File → Analyze File…** (⌘O) and **Analyze Clipboard URL** (⇧⌘V), **Go** (⌘1/2/3 for the library, samples and Digitakt, ⌘[ and ⌘] for back and forward), **View → Reload** (⌘R) and **Open Library Folder** (⇧⌘F). Windows shows the same menus in the window and the same keys with Ctrl. Press `?` on any page for the full list. When an analysis finishes while the app is in the background, its Dock icon bounces and shows a badge.
+
 `uv run python packaging/build.py` builds a small app for your OS into `dist/`. It holds a launcher, the source and uv, which installs the rest on first launch.
 
 - It keeps its library in `~/Library/Application Support/Cipher` on macOS, `%LOCALAPPDATA%\Cipher` on Windows and `~/.local/share/Cipher` on Linux. Set `CIPHER_HOME` to use another folder, such as this repo.

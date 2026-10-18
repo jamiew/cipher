@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import socketserver
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import threading
 import time
 import tomllib
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -41,6 +43,10 @@ SUGGESTIONS = (
 )
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 PUBLIC_ROOTS = (ROOT / "analysis", ROOT / "media", ROOT / "exports")
+# Filled in by desktop.py: native actions the pages can ask for with POST /api/shell/<name>
+# (file dialog, clipboard, Finder). Each returns {"go": url} to navigate, {"message": text}
+# to show, or {}. Non-empty means we run inside the desktop app, which changes the chrome.
+SHELL_ACTIONS: dict[str, Callable[[], dict]] = {}
 
 
 def _persist_job(job: dict) -> None:
@@ -151,6 +157,41 @@ def _queue_job(src: str, is_url: bool, profile: str) -> str:
     return jid
 
 
+def _media_dest(name: str, size: int) -> Path:
+    """Where an incoming audio file of this name and size goes in media/. The same name
+    and size is the same song again, so it reuses that file (and its analysis)."""
+    media = ROOT / "media"
+    media.mkdir(parents=True, exist_ok=True)
+    dest = media / name
+    n = 2
+    while dest.exists() and dest.stat().st_size != size:
+        dest = media / f"{Path(name).stem} ({n}){Path(name).suffix}"
+        n += 1
+    return dest
+
+
+def _check_audio_name(name: str) -> None:
+    if name.startswith(".") or Path(name).suffix.lower() not in AUDIO_EXTENSIONS:
+        raise ValueError("Pick an audio file: " + ", ".join(sorted(AUDIO_EXTENSIONS)))
+
+
+def import_audio_file(src: Path, profile: str = "standard") -> str:
+    """Copy a local audio file into media/ and start analyzing it; returns the job id.
+    The desktop app's File > Analyze File… uses this, like an upload without the HTTP."""
+    src = src.expanduser().resolve()
+    _check_audio_name(src.name)
+    if not src.is_relative_to((ROOT / "media").resolve()):
+        dest = _media_dest(src.name, src.stat().st_size)
+        if not dest.exists():
+            tmp = dest.with_name(f".{dest.name}.{uuid.uuid4().hex[:8]}.uploading")
+            shutil.copyfile(src, tmp)
+            os.replace(tmp, dest)
+            print(f"  [import] {dest.name}")
+        src = dest.resolve()
+    return _queue_job(str(src), False, profile)
+
+
+
 def _tail(path: Path, n: int = 12) -> str:
     """Return the last n lines of a log file. Empty string if the file is missing."""
     if not path.exists():
@@ -211,9 +252,20 @@ _HMR_SCRIPT = """<script>
 </script>"""
 
 
+def _shell_os() -> str | None:
+    """The OS name the desktop chrome styles for, or None in a plain browser."""
+    if not SHELL_ACTIONS:
+        return None
+    return {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
+
+
 def _with_chrome(page: str, here: str) -> str:
-    """Add the shared nav bar after <body> and the HMR poll before </body>."""
-    page = re.sub(r"<body[^>]*>", lambda m: m.group(0) + nav_bar(here), page, count=1)
+    """Add the shared nav bar after <body> and the HMR poll before </body>. In the
+    desktop app <html> also gets data-shell/data-os so the pages can make room for the toolbar."""
+    shell = _shell_os()
+    if shell:
+        page = re.sub(r"<html\b", f'<html data-shell="desktop" data-os="{shell}"', page, count=1)
+    page = re.sub(r"<body[^>]*>", lambda m: m.group(0) + nav_bar(here, shell), page, count=1)
     return page.replace("</body>", _HMR_SCRIPT + "</body>", 1)
 
 
@@ -729,13 +781,13 @@ def render_homepage(port: int = 8765) -> str:
 <form class="new-form" method="POST" action="/analyze">
   <h2>Analyze a new song</h2>
   <div class="row">
-    <input type="url" name="url" placeholder="https://www.youtube.com/watch?v=..." required autofocus>
+    <input type="url" name="url" placeholder="https://www.youtube.com/watch?v=..." required autofocus data-shortcut="url">
     <select name="profile" aria-label="Analysis profile">
       <option value="standard">Standard</option>
       <option value="quick">Quick</option>
       <option value="full">Full</option>
     </select>
-    <label class="file-pick" title="Analyze an audio file from this computer">Choose file<input type="file" accept="audio/*,.webm,.mp4,.opus,.flac" hidden></label>
+    <label class="file-pick" title="Analyze an audio file from this computer">Choose file<input type="file" accept="audio/*,.webm,.mp4,.opus,.flac" hidden data-shortcut="file"></label>
     <button type="submit">Run analysis</button>
   </div>
   <div class="hint">Or drop an audio file here. Standard adds lyrics and stem MIDI. Quick skips them. Full also runs the slower MuScriptor model.</div>
@@ -922,12 +974,12 @@ def render_samples_browser() -> str:
 <style>
   body { font: 13px/1.4 system-ui, sans-serif; margin: 0; padding: 16px 16px 76px; background: #fafafa; color: #222; overflow-x:hidden; }
   h1 { font-size: 16px; margin: 0 0 12px; }
-  .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 12px; background: #fff; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 12px; position: sticky; top: 0; z-index: 10; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 12px; background: #fff; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 12px; position: sticky; top: var(--cx-bar, 0px); z-index: 10; }
   .filters label { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: #555; }
   .filters select, .filters input { font: inherit; padding: 2px 4px; border: 1px solid #ccc; border-radius: 3px; }
   table { width: 100%; border-collapse: collapse; background: #fff; font-size: 12px; }
   th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #eee; white-space: nowrap; }
-  th { background: #f0f0f0; cursor: pointer; user-select: none; position: sticky; top: 60px; z-index: 5; }
+  th { background: #f0f0f0; cursor: pointer; user-select: none; position: sticky; top: calc(60px + var(--cx-bar, 0px)); z-index: 5; }
   th.sorted { color: #06f; }
   td.num { font-variant-numeric: tabular-nums; text-align: right; }
   .preview { min-width:42px; min-height:36px; border:1px solid #aaa; background:#fff; border-radius:999px; cursor:pointer; }
@@ -956,7 +1008,7 @@ def render_samples_browser() -> str:
     .filters label:first-child select { width:calc(100% - 38px); max-width:none; }
     table { table-layout:fixed; }
     th,td { padding:6px 4px; overflow:hidden; text-overflow:ellipsis; }
-    th { top:0; }
+    th { top:var(--cx-bar, 0px); }
     th:nth-child(n+9),td:nth-child(n+9),th:nth-child(3),td:nth-child(3),th:nth-child(16),td:nth-child(16) { display:none; }
     th:nth-child(1),td:nth-child(1) { width:50px; }
     th:nth-child(2),td:nth-child(2) { width:34px; }
@@ -969,7 +1021,7 @@ def render_samples_browser() -> str:
 <main>
 <h1><a href="/" style="color:inherit">Cipher</a> · samples <span class="count" id="count"></span></h1>
 <div class="filters">
-  <label>song <select id="f-song"><option value="">all</option></select></label>
+  <label>song <select id="f-song" data-shortcut="filter"><option value="">all</option></select></label>
   <label>stem <select id="f-stem"><option value="">all</option></select></label>
   <label>mode <select id="f-mode"><option value="">all</option></select></label>
   <label>min score <input id="f-score" type="number" step="0.01" min="0" max="1" value="0" style="width: 60px"></label>
@@ -1133,9 +1185,10 @@ document.addEventListener('click', e => {
   if (btn) { showInfo(parseInt(btn.dataset.i), btn); e.stopPropagation(); return; }
   if (!pop.contains(e.target)) pop.style.display = 'none';
 });
-document.getElementById('player').addEventListener('ended', () => {
-  document.querySelectorAll('.preview.playing').forEach(b => b.classList.remove('playing'));
-});
+const clearPlaying = () => document.querySelectorAll('.preview.playing').forEach(b => b.classList.remove('playing'));
+document.getElementById('player').addEventListener('ended', clearPlaying);
+// Esc (see ui_common) pauses the player
+addEventListener('cipher:stop', clearPlaying);
 document.querySelectorAll('.filters select, .filters input').forEach(el => {
   el.addEventListener('input', refresh);
   el.addEventListener('change', refresh);
@@ -1478,8 +1531,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not self._same_origin():
             self.send_error(403, "Cross-origin requests are not allowed")
             return
-        if urlsplit(self.path).path == "/upload":
+        path = urlsplit(self.path).path
+        if path == "/upload":
             self._post_upload()
+            return
+        if path.startswith("/api/shell/"):
+            self._post_shell(path.removeprefix("/api/shell/"))
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -1518,6 +1575,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Location", f"/jobs/{jid}")
         self.end_headers()
 
+    def _post_shell(self, name: str) -> None:
+        """Run a desktop app action (see SHELL_ACTIONS). It may block on a native dialog,
+        which only holds up this request's thread."""
+        action = SHELL_ACTIONS.get(name)
+        if action is None:
+            self._send_json(404, {"error": "Not running in the desktop app"})
+            return
+        try:
+            self._send_json(200, action())
+        except Exception as e:  # show it on the page rather than as a bare 500
+            print(f"  [shell] {name} failed: {e}", file=sys.stderr)
+            self._send_json(500, {"message": str(e)})
+
     def _post_upload(self) -> None:
         """Save an audio file sent as the raw request body into media/, then analyze it.
         The page sends the file name and profile in the query string."""
@@ -1527,8 +1597,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if profile not in {"quick", "standard", "full"}:
             self._send_json(400, {"error": "Unknown analysis profile"})
             return
-        if name.startswith(".") or Path(name).suffix.lower() not in AUDIO_EXTENSIONS:
-            self._send_json(400, {"error": "Pick an audio file: " + ", ".join(sorted(AUDIO_EXTENSIONS))})
+        try:
+            _check_audio_name(name)
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -1537,15 +1609,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not 0 < length <= MAX_UPLOAD_BYTES:
             self._send_json(413, {"error": f"Files must be under {MAX_UPLOAD_BYTES // 1_000_000} MB"})
             return
-        media = ROOT / "media"
-        media.mkdir(parents=True, exist_ok=True)
-        dest = media / name
-        # the same name and size is the same song again, so its analysis is reused
-        n = 2
-        while dest.exists() and dest.stat().st_size != length:
-            dest = media / f"{Path(name).stem} ({n}){Path(name).suffix}"
-            n += 1
-        tmp = media / f".{dest.name}.{uuid.uuid4().hex[:8]}.uploading"
+        dest = _media_dest(name, length)
+        tmp = dest.with_name(f".{dest.name}.{uuid.uuid4().hex[:8]}.uploading")
         remaining = length
         with tmp.open("wb") as f:
             while remaining:
