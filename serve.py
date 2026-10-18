@@ -920,14 +920,15 @@ def render_samples_browser() -> str:
     return """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Samples · Cipher</title>
 <style>
-  body { font: 13px/1.4 system-ui, sans-serif; margin: 0; padding: 16px 16px 76px; background: #fafafa; color: #222; overflow-x:hidden; }
+  body { font: 13px/1.4 system-ui, sans-serif; margin: 0; padding: 0 0 76px; background: #fafafa; color: #222; overflow-x:hidden; }
+  main { padding: 16px 16px 0; }  /* padding lives here so the shared nav bar spans the full width */
   h1 { font-size: 16px; margin: 0 0 12px; }
   .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 12px; background: #fff; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 12px; position: sticky; top: 0; z-index: 10; }
   .filters label { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: #555; }
   .filters select, .filters input { font: inherit; padding: 2px 4px; border: 1px solid #ccc; border-radius: 3px; }
   table { width: 100%; border-collapse: collapse; background: #fff; font-size: 12px; }
   th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #eee; white-space: nowrap; }
-  th { background: #f0f0f0; cursor: pointer; user-select: none; position: sticky; top: 60px; z-index: 5; }
+  th { background: #f0f0f0; cursor: pointer; user-select: none; position: sticky; top: var(--filters-h, 60px); z-index: 5; }
   th.sorted { color: #06f; }
   td.num { font-variant-numeric: tabular-nums; text-align: right; }
   .preview { min-width:42px; min-height:36px; border:1px solid #aaa; background:#fff; border-radius:999px; cursor:pointer; }
@@ -948,7 +949,7 @@ def render_samples_browser() -> str:
   .info-pop .kv b { font-weight: 500; color: #666; }
   .info-pop .kv span { color: #222; word-break: break-word; }
   @media (max-width: 700px) {
-    body { padding:10px 8px 76px; }
+    main { padding:10px 8px 0; }
     .filters { position:static; gap:8px; padding:10px; }
     .filters label { min-height:36px; min-width:0; }
     .filters select { max-width:210px; }
@@ -1012,6 +1013,9 @@ def render_samples_browser() -> str:
 </main>
 <footer id="playerbar"><span id="now">Choose a sample</span><audio id="player" controls preload="none"></audio></footer>
 <script>
+// the filters wrap onto more lines on narrow windows; keep the sticky table header just below them
+new ResizeObserver(([e]) => document.body.style.setProperty('--filters-h', e.target.offsetHeight + 'px'))
+  .observe(document.querySelector('.filters'));
 let DATA = null;
 async function load() {
   const r = await fetch('/api/samples');
