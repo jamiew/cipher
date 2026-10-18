@@ -40,11 +40,9 @@ AUDIO_FILE_TYPES = ("Audio files (" + ";".join(f"*{e}" for e in sorted(serve.AUD
 def _mac_identity() -> None:
     """The window lives inside a python process, so name it Cipher (not python3.11)
     and give it the Cipher icon in the Dock and menu bar."""
-    # macOS only; this also tells the type checker on other OSes to skip the pyobjc imports
-    assert sys.platform == "darwin"
     # pyobjc builds these classes at runtime, so the type checker can't see them
-    from AppKit import NSApplication, NSImage  # pyright: ignore[reportAttributeAccessIssue]
-    from Foundation import NSBundle, NSProcessInfo  # pyright: ignore[reportAttributeAccessIssue]
+    from AppKit import NSApplication, NSImage  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from Foundation import NSBundle, NSProcessInfo  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
     NSProcessInfo.processInfo().setProcessName_("Cipher")
     info = NSBundle.mainBundle().infoDictionary()
@@ -57,10 +55,9 @@ def _mac_window_chrome(window: webview.Window) -> None:
     """Runs on the main thread just before the window first shows: hide the title and
     let the page run up under a transparent title bar, so the page's toolbar (see
     ui_common.nav_bar) sits next to the traffic lights like a native unified toolbar."""
-    assert sys.platform == "darwin"
-    from AppKit import NSColor, NSToolbar, NSWindowTitleHidden  # pyright: ignore[reportAttributeAccessIssue]
-    from AppKit import NSWindowStyleMaskFullSizeContentView as FULL_SIZE  # pyright: ignore[reportAttributeAccessIssue]
-    from AppKit import NSWindowToolbarStyleUnifiedCompact as COMPACT  # pyright: ignore[reportAttributeAccessIssue]
+    from AppKit import NSColor, NSToolbar, NSWindowTitleHidden  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from AppKit import NSWindowStyleMaskFullSizeContentView as FULL_SIZE  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from AppKit import NSWindowToolbarStyleUnifiedCompact as COMPACT  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
     win: Any = window.native
     win.setStyleMask_(win.styleMask() | FULL_SIZE)
@@ -100,7 +97,7 @@ def _open_folder(path: Path) -> None:
 
 def _clipboard_text() -> str:
     if sys.platform == "darwin":
-        from AppKit import NSPasteboard, NSPasteboardTypeString  # pyright: ignore[reportAttributeAccessIssue]
+        from AppKit import NSPasteboard, NSPasteboardTypeString  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
         return NSPasteboard.generalPasteboard().stringForType_(NSPasteboardTypeString) or ""
     if sys.platform == "win32":
@@ -150,9 +147,8 @@ class Shell:
 
     def zoom(self) -> dict:
         """Double-clicking the toolbar does what the user picked for title bars in System Settings."""
-        assert sys.platform == "darwin"
-        from AppKit import NSUserDefaults  # pyright: ignore[reportAttributeAccessIssue]
-        from PyObjCTools import AppHelper
+        from AppKit import NSUserDefaults  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+        from PyObjCTools import AppHelper  # pyright: ignore[reportMissingImports]
 
         pref = NSUserDefaults.standardUserDefaults().stringForKey_("AppleActionOnDoubleClick")
         win: Any = self.window.native
@@ -214,8 +210,7 @@ def _native_menu(spec) -> list[Menu]:
 def _mac_menus() -> list[tuple[str, Any]]:
     """(name, item) for each menu in the macOS menu bar. pywebview leaves its default
     menus' bar items untitled; their submenus carry the name."""
-    assert sys.platform == "darwin"
-    from AppKit import NSApp  # pyright: ignore[reportAttributeAccessIssue]
+    from AppKit import NSApp  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
     items = NSApp.mainMenu().itemArray()
     return [(item.submenu().title(), item) for item in items if item.submenu() is not None]
@@ -225,10 +220,9 @@ def _mac_menu_polish(spec) -> None:
     """Main thread, once pywebview has built the menu bar: add the key equivalents
     pywebview can't, put File first, fold our View into the default one, and add the
     standard Undo/Redo, Close Window and Window menu."""
-    assert sys.platform == "darwin"
-    from AppKit import NSApp, NSMenu, NSMenuItem  # pyright: ignore[reportAttributeAccessIssue]
-    from AppKit import NSEventModifierFlagCommand as CMD  # pyright: ignore[reportAttributeAccessIssue]
-    from AppKit import NSEventModifierFlagShift as SHIFT  # pyright: ignore[reportAttributeAccessIssue]
+    from AppKit import NSApp, NSMenu, NSMenuItem  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from AppKit import NSEventModifierFlagCommand as CMD  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from AppKit import NSEventModifierFlagShift as SHIFT  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
     keys = {(menu, item[0]): item[2] for menu, items in spec for item in items if item}
     bar = NSApp.mainMenu()
@@ -297,9 +291,8 @@ def _mac_menu_state(spec) -> tuple[int, list[str]]:
 def _watch_jobs() -> None:
     """Badge the Dock icon and bounce it once when an analysis finishes while Cipher is
     in the background; the badge clears when the app comes to the front."""
-    assert sys.platform == "darwin"
-    from AppKit import NSApp, NSInformationalRequest  # pyright: ignore[reportAttributeAccessIssue]
-    from PyObjCTools import AppHelper
+    from AppKit import NSApp, NSInformationalRequest  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from PyObjCTools import AppHelper  # pyright: ignore[reportMissingImports]
 
     status = {j["id"]: j.get("status") for j in serve._refresh_jobs()}
     unseen = 0
@@ -328,7 +321,7 @@ def _on_start(spec) -> None:
     """pywebview's worker thread, once the GUI loop runs."""
     if sys.platform != "darwin":
         return
-    from PyObjCTools import AppHelper
+    from PyObjCTools import AppHelper  # pyright: ignore[reportMissingImports]
 
     AppHelper.callAfter(_mac_menu_polish, spec)
     threading.Thread(target=_watch_jobs, daemon=True).start()
@@ -336,8 +329,7 @@ def _on_start(spec) -> None:
 
 def _on_main(fn: Callable[[], Any]) -> Any:
     """Run fn on the macOS main thread and wait for its result."""
-    assert sys.platform == "darwin"
-    from PyObjCTools import AppHelper
+    from PyObjCTools import AppHelper  # pyright: ignore[reportMissingImports]
 
     out, done = [], threading.Event()
 
