@@ -11,6 +11,10 @@
   header h1 { margin:0; font:380 2.2rem/1 'Fraunces',Georgia,serif; letter-spacing:-0.03em }
   header h1 a { color:inherit; text-decoration:none }
   header h1 em { color:var(--accent); font-weight:320 }
+  #status { margin-left:auto; font:0.72rem 'JetBrains Mono',monospace; text-transform:uppercase; letter-spacing:0.14em; color:var(--ink-soft) }
+  #status::before { content:"●"; margin-right:0.45em; color:var(--ink-faint) }
+  #status.on::before { color:#3a7a47 }
+  .secondary { width:100%; padding:0.65rem; border-radius:3px; cursor:pointer; font:0.78rem 'JetBrains Mono',monospace; text-transform:uppercase; letter-spacing:0.16em; margin-top:0.4rem; background:var(--paper); color:var(--ink); border:1px solid var(--ink) }
   .layout { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:2rem; padding:1.2rem 2rem 4rem }
   .filters { display:flex; flex-wrap:wrap; gap:0.6rem 1rem; align-items:center; padding:0.7rem 0; position:sticky; top:0; background:var(--paper); z-index:5; border-bottom:1px solid var(--rule-soft) }
   .filters label { font:0.72rem 'JetBrains Mono',monospace; text-transform:uppercase; letter-spacing:0.12em; color:var(--ink-soft); display:inline-flex; gap:0.4rem; align-items:center }
@@ -55,6 +59,7 @@
 <body>
 <header>
   <h1><a href="/">Cipher</a> · <em>Digitakt</em></h1>
+  <span id="status">Looking for a Digitakt…</span>
 </header>
 <div class="layout">
 <main>
@@ -79,6 +84,7 @@
   <ul id="picked"></ul>
   <div id="totals"></div>
   <button class="primary" id="build" disabled>Build pack</button>
+  <button class="secondary" id="send" disabled>Send to Digitakt</button>
   <div id="result"></div>
 </aside>
 </div>
@@ -87,7 +93,7 @@
 const STEM_COLORS = { drums:'#c0392b', bass:'#2c6fb7', vocals:'#7d3c98', guitar:'#d35400', piano:'#2e8b57', other:'#7f7f7f' };
 const $ = id => document.getElementById(id);
 const key = s => s.song_slug + '|' + s.file;
-let SAMPLES = [], BY_KEY = new Map();
+let SAMPLES = [], BY_KEY = new Map(), DEVICE = null, BUILT = null;
 let picked = JSON.parse(localStorage.getItem('cipher.digitakt.picked') || '[]');
 let model = localStorage.getItem('cipher.digitakt.model') || 'digitakt2';
 $('pack-name').value = localStorage.getItem('cipher.digitakt.name') || 'Cipher ' + new Date().toISOString().slice(0, 10);
@@ -99,6 +105,17 @@ function save() {
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function secs(s) { return s == null ? '' : s < 10 ? s.toFixed(2) + 's' : s.toFixed(1) + 's'; }
+
+async function checkDevice() {
+  const status = await fetch('/api/digitakt/status').then(r => r.json()).catch(() => ({ cli: false, device: null }));
+  const found = status.device && (!DEVICE || DEVICE.id !== status.device.id);
+  DEVICE = status.device;
+  const st = $('status');
+  st.classList.toggle('on', !!DEVICE);
+  st.textContent = DEVICE ? DEVICE.name + ' connected' : status.cli ? 'No Digitakt connected' : 'elektroid-cli not installed';
+  if (found && DEVICE.model !== model) { model = DEVICE.model; BUILT = null; renderModel(); }
+  renderPicked();
+}
 
 async function load() {
   SAMPLES = (await fetch('/api/digitakt/samples').then(r => r.json())).samples;
@@ -155,12 +172,14 @@ function renderPicked() {
     ? `${items.length} samples · ${loops} loops · about ${mb.toFixed(1)} MB`
     : 'Click samples on the left to add them.';
   $('build').disabled = !items.length;
+  $('send').disabled = !(BUILT && DEVICE);
+  $('send').title = !DEVICE ? 'Connect a Digitakt over USB' : !BUILT ? 'Build the pack first' : '';
   save();
 }
 
 function toggle(k) {
   picked = picked.includes(k) ? picked.filter(x => x !== k) : [...picked, k];
-  $('result').textContent = '';
+  BUILT = null; $('result').textContent = '';
   renderList(); renderPicked();
 }
 
@@ -182,13 +201,13 @@ $('picked').addEventListener('click', e => { const b = e.target.closest('[data-r
 ['f-song', 'f-stem', 'f-loops'].forEach(id => $(id).addEventListener('change', renderList));
 $('add-shown').addEventListener('click', () => {
   shown().forEach(s => { if (!picked.includes(key(s))) picked.push(key(s)); });
-  renderList(); renderPicked();
+  BUILT = null; renderList(); renderPicked();
 });
 $('model').addEventListener('click', e => {
   const b = e.target.closest('[data-model]');
-  if (b) { model = b.dataset.model; renderModel(); renderPicked(); }
+  if (b) { model = b.dataset.model; BUILT = null; renderModel(); renderPicked(); }
 });
-$('pack-name').addEventListener('input', renderPicked);
+$('pack-name').addEventListener('input', () => { BUILT = null; renderPicked(); });
 
 async function post(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -202,10 +221,10 @@ $('build').addEventListener('click', async () => {
   $('result').textContent = '';
   try {
     const items = picked.map(k => { const s = BY_KEY.get(k); return { song: s.song_slug, file: s.file }; });
-    const pack = await post('/api/digitakt/pack', { name: $('pack-name').value, model, items });
-    const loops = pack.samples.filter(s => s.loop).length;
-    $('result').innerHTML = `Built ${pack.samples.length} samples (${loops} loops) for ${esc(pack.model)}.<br>
-      <a href="${esc(pack.zip_url)}" download>Download zip</a> · folder <code>${esc(pack.dir)}</code>`;
+    BUILT = await post('/api/digitakt/pack', { name: $('pack-name').value, model, items });
+    const loops = BUILT.samples.filter(s => s.loop).length;
+    $('result').innerHTML = `Built ${BUILT.samples.length} samples (${loops} loops) for ${esc(BUILT.model)}.<br>
+      <a href="${esc(BUILT.zip_url)}" download>Download zip</a> · folder <code>${esc(BUILT.dir)}</code>`;
   } catch (err) {
     $('result').innerHTML = `<span class="err">${esc(err.message)}</span>`;
   } finally {
@@ -213,6 +232,19 @@ $('build').addEventListener('click', async () => {
   }
 });
 
-load();
+$('send').addEventListener('click', async () => {
+  const btn = $('send'); btn.disabled = true; btn.textContent = 'Sending…';
+  try {
+    const r = await post('/api/digitakt/send', { pack: BUILT.name });
+    $('result').insertAdjacentHTML('beforeend', `<br>Sent ${r.uploaded} samples to <code>+Drive${esc(r.dest)}</code>.`);
+  } catch (err) {
+    $('result').insertAdjacentHTML('beforeend', `<br><span class="err">${esc(err.message)}</span>`);
+  } finally {
+    btn.textContent = 'Send to Digitakt'; renderPicked();
+  }
+});
+
+load().then(checkDevice);
+setInterval(() => { if (!document.hidden) checkDevice(); }, 5000);
 </script>
 </body></html>

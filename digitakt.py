@@ -1,4 +1,4 @@
-"""Build Digitakt-ready sample packs to drag into Elektron Transfer.
+"""Build Digitakt-ready sample packs and send them over USB with elektroid-cli.
 
 A pack is a folder per song of 48 kHz 16-bit WAVs (mono for Digitakt, stereo for
 Digitakt II), each peak-normalized to -1 dBFS, plus a zip of the same files.
@@ -31,6 +31,7 @@ MAX_STRETCH = 0.06                    # past ±6% a loop sounds stretched; keep 
 MAX_BAR_SPREAD = 0.08                 # bars inside a loop may differ by this much before stretching
 MODELS = {"digitakt": ("Digitakt", 1), "digitakt2": ("Digitakt II", 2)}
 STEM_WORD = {"drums": "drum", "vocals": "vocal"}
+DEVICE_DIR = "/cipher"                # where packs land on the +Drive
 
 
 def loop_plan(sample: dict) -> dict | None:
@@ -218,3 +219,47 @@ def build_pack(name: str, items: list[dict], model: str, analysis_root: Path | N
             z.write(f, f"{pack}/{f.relative_to(pack_dir)}")
     tmp_zip.replace(zip_path)
     return json.loads((pack_dir / "pack.json").read_text()) | {"dir": str(pack_dir), "zip": zip_path.name}
+
+
+def find_device() -> dict:
+    """Whether elektroid-cli is installed and which Digitakt it sees over USB."""
+    cli = shutil.which("elektroid-cli")
+    if not cli:
+        return {"cli": False, "device": None}
+    try:
+        out = subprocess.run([cli, "ld"], capture_output=True, text=True, timeout=15).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {"cli": True, "device": None}
+    for line in out.splitlines():
+        m = re.match(r"\s*(\d+):.*\bDigitakt( II)?\b", line)
+        if m:
+            model = "digitakt2" if m.group(2) else "digitakt"
+            return {"cli": True, "device": {"id": m.group(1), "model": model, "name": MODELS[model][0]}}
+    return {"cli": True, "device": None}
+
+
+def send_pack(pack: str, device_id: str, export_root: Path | None = None) -> dict:
+    """Upload exports/<pack> to +Drive:/cipher/<pack>/<song>/ on the Digitakt."""
+    export_root = (export_root or ROOT / "exports").resolve()
+    pack_dir = (export_root / pack).resolve()
+    if pack_dir.parent != export_root or not (pack_dir / "pack.json").is_file():
+        raise ValueError(f"Unknown pack: {pack}")
+    if not re.fullmatch(r"\d+", device_id):
+        raise ValueError("Bad device id")
+    cli = shutil.which("elektroid-cli")
+    if not cli:
+        raise RuntimeError("elektroid-cli is not installed")
+
+    def run(*args: str) -> None:
+        r = subprocess.run([cli, *args], capture_output=True, text=True, timeout=600)
+        if r.returncode:
+            raise RuntimeError(f"elektroid-cli {args[0]} failed: {(r.stderr or r.stdout).strip()[-500:]}")
+
+    uploaded = 0
+    for folder in sorted(p for p in pack_dir.iterdir() if p.is_dir()):
+        dest = f"{device_id}:{DEVICE_DIR}/{pack_dir.name}/{folder.name}"
+        run("elektron:sample:mkdir", dest)
+        for wav in sorted(folder.glob("*.wav")):
+            run("elektron:sample:ul", str(wav), dest)
+            uploaded += 1
+    return {"uploaded": uploaded, "dest": f"{DEVICE_DIR}/{pack_dir.name}"}

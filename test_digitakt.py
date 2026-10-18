@@ -1,8 +1,10 @@
-"""Digitakt packs: which samples become loops and what lands on disk."""
+"""Digitakt packs: which samples become loops, what lands on disk, and what gets sent."""
 
 from __future__ import annotations
 
 import json
+import os
+import stat
 import zipfile
 from pathlib import Path
 
@@ -108,3 +110,38 @@ def test_pack_rejects_samples_outside_the_library(library, tmp_path, item):
     with pytest.raises(ValueError):
         digitakt.build_pack("p", [item], "digitakt", library, tmp_path / "exports")
     assert not (tmp_path / "exports" / "p").exists()
+
+
+def _fake_elektroid(tmp_path, monkeypatch, devices: str) -> Path:
+    """A stand-in elektroid-cli that prints a device list and logs every call."""
+    log = tmp_path / "calls.txt"
+    cli = tmp_path / "bin" / "elektroid-cli"
+    cli.parent.mkdir()
+    cli.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\n[ "$1" = ld ] && printf %b "{devices}"\nexit 0\n')
+    cli.chmod(cli.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{cli.parent}{os.pathsep}{os.environ['PATH']}")
+    return log
+
+
+@pytest.mark.parametrize("line, device", [
+    ("2: id: hw:2,0,0; name: hw:2,0,0: Elektron Digitakt, Elektron Digitakt MIDI 1",
+     {"id": "2", "model": "digitakt", "name": "Digitakt"}),
+    ("2: id: Elektron Digitakt II; name: Elektron Digitakt II", {"id": "2", "model": "digitakt2", "name": "Digitakt II"}),
+    ("1: id: volca-sample; name: KORG Volca Sample", None),
+])
+def test_finds_the_connected_digitakt(tmp_path, monkeypatch, line, device):
+    _fake_elektroid(tmp_path, monkeypatch, f"0: id: SYSTEM_ID; name: m3max.local\\n{line}\\n")
+    assert digitakt.find_device() == {"cli": True, "device": device}
+
+
+def test_send_makes_each_song_folder_then_uploads_into_it(library, tmp_path, monkeypatch):
+    items = [{"song": "song-x1", "file": "drums/oneshots/001.wav"}]
+    digitakt.build_pack("p", items, "digitakt", library, tmp_path / "exports")
+    log = _fake_elektroid(tmp_path, monkeypatch, "")
+    result = digitakt.send_pack("p", "3", tmp_path / "exports")
+    calls = log.read_text().splitlines()
+    assert calls[0] == "elektron:sample:mkdir 3:/cipher/p/Song"
+    assert calls[1].startswith("elektron:sample:ul ") and calls[1].endswith("drum hit.wav 3:/cipher/p/Song")
+    assert result == {"uploaded": 1, "dest": "/cipher/p"}
+    with pytest.raises(ValueError):
+        digitakt.send_pack("../p", "3", tmp_path / "exports")

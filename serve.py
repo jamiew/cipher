@@ -955,7 +955,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _digitakt_pack(self, length: int) -> None:
+    def _digitakt_post(self, length: int) -> None:
         import digitakt  # lazy: pulls in librosa
         try:
             data = json.loads(self.rfile.read(length).decode("utf-8"))
@@ -965,17 +965,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self._send_json(400, {"error": "Request body must be a JSON object"})
             return
         try:
-            items = data.get("items")
-            if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
-                raise ValueError("items must be a list of {song, file}")
-            pack = digitakt.build_pack(str(data.get("name") or ""), items, str(data.get("model") or ""),
-                                       ROOT / "analysis", ROOT / "exports")
-            pack["zip_url"] = "/exports/" + quote(pack["zip"])
-            self._send_json(200, pack)
+            if self.path == "/api/digitakt/pack":
+                items = data.get("items")
+                if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+                    raise ValueError("items must be a list of {song, file}")
+                pack = digitakt.build_pack(str(data.get("name") or ""), items, str(data.get("model") or ""),
+                                           ROOT / "analysis", ROOT / "exports")
+                pack["zip_url"] = "/exports/" + quote(pack["zip"])
+                self._send_json(200, pack)
+                return
+            device = digitakt.find_device()["device"]
+            if device is None:
+                self._send_json(409, {"error": "No Digitakt found. Connect it over USB and close Elektron Transfer."})
+                return
+            self._send_json(200, digitakt.send_pack(str(data.get("pack") or ""), device["id"], ROOT / "exports"))
         except ValueError as e:
             self._send_json(400, {"error": str(e)})
-        except Exception as e:  # show audio failures on the page, not a bare 500
-            print(f"  [digitakt] pack failed: {e}", file=sys.stderr)
+        except Exception as e:  # show audio or elektroid failures on the page, not a bare 500
+            print(f"  [digitakt] {self.path} failed: {e}", file=sys.stderr)
             self._send_json(500, {"error": str(e)})
 
     def _safe_static_path(self) -> Path | None:
@@ -1119,6 +1126,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                             | {"song_title": titles[slug], "label": digitakt.label(row, loop), "loop": bool(loop)})
             self._send_json(200, {"samples": rows})
             return
+        if self.path == "/api/digitakt/status":
+            import digitakt
+            self._send_json(200, digitakt.find_device())
+            return
         # media seeking needs 206 partial responses; stdlib http.server ignores
         # Range, which makes <audio> seeks (section buttons, waveform clicks)
         # snap to the buffered edge instead of the target time
@@ -1225,8 +1236,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if length < 0 or length > MAX_REQUEST_BYTES:
             self.send_error(413, "Request body is too large")
             return
-        if self.path == "/api/digitakt/pack":
-            self._digitakt_pack(length)
+        if self.path in ("/api/digitakt/pack", "/api/digitakt/send"):
+            self._digitakt_post(length)
             return
         if self.path != "/analyze":
             self.send_error(404)
