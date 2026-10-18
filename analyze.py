@@ -820,10 +820,14 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         f'<div class="stem-meta"><div class="stem-label">{s["label"]}</div></div>'
         f'<div class="stem-ws" id="ws-stem-{s["name"]}"></div>'
         f'<div class="stem-time" id="time-stem-{s["name"]}">0:00</div>'
+        f'<div class="stem-acts">'
+        f'<button type="button" class="stem-dl stem-cut" data-action="more" data-stem="{s["name"]}" title="cut a few more samples from the {s["name"]}">+ samples</button>'
+        f'<button type="button" class="stem-dl stem-cut" data-action="whole" data-stem="{s["name"]}" title="cut the whole {s["name"]} into back-to-back samples">whole stem</button>'
         f'<a class="stem-dl" href="{s["url"]}" download title="download {s["name"]}.wav" aria-label="download {s["name"]}.wav">'
         f'<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1 V10 M4 7 L8 11 L12 7 M2 13 H14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
         f'<span class="stem-dl-label">wav</span>'
         f'</a>'
+        f'</div>'
         f'</div>\n'
         for s in stems_data
     )
@@ -887,6 +891,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     info_voicings = "Two octaves of keyboard. Click any chord below; the triad lights up. Useful for studying transitions or learning the changes by ear."
     info_samples = ('A few samples per song: distinct drum hits, the main drum loop and the best phrases '
                     'from the other stems. Click a card to play it; loops repeat until you click again. '
+                    '<b>+ similar</b> cuts other takes that sound like that sample. On a stem above, '
+                    '<b>+ samples</b> cuts a few more and <b>whole stem</b> cuts all of it into 2-bar pieces. '
                     'Fullscreen adds arrow-key browsing.')
     info_chroma = "Energy in each of the 12 pitch classes across time. Bright horizontal bands reveal which notes dominate when; the brightest rows often correlate with the song's tonal center."
     info_energy = "Top: RMS loudness in decibels — peaks mark emotional crescendos. Bottom: spectral centroid in Hz — rises with treble content, cymbals, distortion, vocal sibilance."

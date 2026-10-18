@@ -158,6 +158,13 @@ def test_bad_analyze_input_is_400(server, fields):
     assert server.launched == []
 
 
+@pytest.mark.parametrize("body", ["not json", "[]", json.dumps({"song": "../etc", "action": "more", "stem": "bass"})])
+def test_bad_more_samples_input_is_400_with_a_reason(server, body):
+    status, _, data = request(server, "POST", "/api/samples/more", {"Content-Type": "application/json"}, body)
+    assert status == 400
+    assert json.loads(data)["error"]
+
+
 def test_local_file_outside_media_and_library_is_400(server):
     (server.root / "stray.mp3").write_bytes(b"x")
     status, _, _ = post_analyze(server, {"src": str(server.root / "stray.mp3")})

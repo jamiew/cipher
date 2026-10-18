@@ -24,6 +24,7 @@ JOBS_DIR = ROOT / ".jobs"
 JOBS_DIR.mkdir(exist_ok=True)
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
+MORE_SAMPLES_LOCK = threading.Lock()
 MAX_REQUEST_BYTES = 64 * 1024
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 PUBLIC_ROOTS = (ROOT / "analysis", ROOT / "media", ROOT / "exports")
@@ -1239,10 +1240,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path in ("/api/digitakt/pack", "/api/digitakt/send"):
             self._digitakt_post(length)
             return
+        body = self.rfile.read(length).decode("utf-8", errors="replace")
+        if self.path == "/api/samples/more":
+            self._post_more_samples(body)
+            return
         if self.path != "/analyze":
             self.send_error(404)
             return
-        body = self.rfile.read(length).decode("utf-8", errors="replace")
         params = parse_qs(body)
         # accept either `src` (new, used by re-analyze) or `url` (existing form field)
         src = (params.get("src", [""])[0] or params.get("url", [""])[0]).strip()
@@ -1298,6 +1302,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_response(303)
         self.send_header("Location", f"/jobs/{jid}")
         self.end_headers()
+
+    def _post_more_samples(self, body: str) -> None:
+        """Cut more samples for one song (see more_samples.py). Runs in the request, one at a
+        time, since each cut rewrites the song's sample index; a click takes a few seconds."""
+        try:
+            params = json.loads(body)
+            if not isinstance(params, dict):
+                raise ValueError("Expected a JSON object")
+            from more_samples import add_samples  # lazy: pulls in librosa
+            with MORE_SAMPLES_LOCK:
+                rows = add_samples(str(params.get("song", "")), str(params.get("action", "")),
+                                   stem=params.get("stem"), file=params.get("file"))
+        except (ValueError, FileNotFoundError) as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        self._send_json(200, {"added": [r["file"] for r in rows]})
 
 
 class ThreadedServer(socketserver.ThreadingMixIn, http.server.HTTPServer):

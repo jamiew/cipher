@@ -26,6 +26,14 @@ YouTube link or audio file
 
 Sample writes build in a staging folder and swap in at the end. A failed run keeps the last good set.
 
+More on demand: `more_samples.py` adds to a song's set without touching what's there. The report calls it through `POST /api/samples/more`.
+
+- **+ samples** (stem): the next 4. Drums give a new groove and 3 different hits. Other stems give patterns the first pass skipped, then other bars.
+- **whole stem**: back-to-back 2-bar pieces over every part that isn't silent. Vocals give every phrase.
+- **+ similar** (sample): 4 other takes that sound closest. Hits compare tone; phrases and loops compare MFCCs.
+
+Re-running `chop.sh` or `refresh_samples.py` replaces these with a fresh curated set.
+
 `chop.py --mode` still has the old raw modes (`grid`, `oneshots`, `loops`, `highlights`). They write thousands of slices per song. `evaluate_chops.py` compares the `phrase`, `onset-snap` and `musical` strategies with `mir_eval` onset scores and writes `eval/review.html`.
 
 ## Digitakt packs

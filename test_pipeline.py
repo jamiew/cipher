@@ -163,9 +163,14 @@ def test_failed_directory_build_keeps_previous_output():
         assert not list(target.parent.glob(".samples.*"))
 
 
-def test_curated_chop_samples_every_playing_stem():
-    sr = 22050
-    beats = [i * 0.5 for i in range(33)]  # 120 bpm, 8 bars
+SR = 22050
+BEATS = [i * 0.5 for i in range(33)]  # 120 bpm, 8 bars
+
+
+def _synthetic_stems(stems: Path) -> None:
+    """Write a small song: kick/hat drums, a repeating guitar, short vocal bursts, a piano
+    that never repeats and an "other" stem that is only faint guitar bleed."""
+    sr, beats = SR, BEATS
     n = int(16.5 * sr)
     t = np.arange(n) / sr
     rng = np.random.default_rng(0)
@@ -197,12 +202,17 @@ def test_curated_chop_samples_every_playing_stem():
         piano[s:e] = 0.3 * np.sin(2 * np.pi * freq * t[s:e]) * np.exp(-np.arange(e - s) / 8000)
     # bleed: a faint copy of the guitar, far below every other stem
     other = guitar * 0.003
+    stems.mkdir(parents=True)
+    for name, audio in {"drums": drums, "guitar": guitar, "vocals": vocals,
+                        "piano": piano, "other": other}.items():
+        sf.write(stems / f"{name}.wav", audio, sr)
+
+
+def test_curated_chop_samples_every_playing_stem():
+    beats = BEATS
     with tempfile.TemporaryDirectory() as value:
         stems = Path(value) / "stems"
-        stems.mkdir()
-        for name, audio in {"drums": drums, "guitar": guitar, "vocals": vocals,
-                            "piano": piano, "other": other}.items():
-            sf.write(stems / f"{name}.wav", audio, sr)
+        _synthetic_stems(stems)
         target = Path(value) / "my-song" / "samples"
         index = atomic_build_directory(
             target, lambda staging: chop_stems(stems, staging, beats, set(), strategy="musical"))
@@ -217,3 +227,76 @@ def test_curated_chop_samples_every_playing_stem():
         assert max(Counter(s["stem"] for s in others).values()) <= CURATED_PER_STEM_CAP
         on_disk = {str(p.relative_to(target)) for p in target.rglob("*.wav")}
         assert on_disk == {s["file"] for s in samples}
+
+
+@pytest.fixture
+def curated_song(tmp_path, monkeypatch):
+    """A synthetic song with its curated sample set, under a throwaway analysis root."""
+    import more_samples
+
+    stems = tmp_path / "stems"
+    _synthetic_stems(stems)
+    song = tmp_path / "analysis" / "my-song"
+    song.mkdir(parents=True)
+    (song / "analysis.json").write_text(json.dumps({"stems_dir": str(stems)}))
+    (song / "beats.txt").write_text("\n".join(map(str, BEATS)))
+    chop_stems(stems, song / "samples", BEATS, set(), strategy="musical")
+    monkeypatch.setattr(more_samples, "ANALYSIS_ROOT", tmp_path / "analysis")
+    return song
+
+
+def _index(song: Path) -> list[dict]:
+    return json.loads((song / "samples" / "index.json").read_text())["samples"]
+
+
+def test_more_samples_appends_new_cuts_that_do_not_overlap(curated_song):
+    from more_samples import add_samples
+
+    before = _index(curated_song)
+    first = add_samples("my-song", "more", stem="vocals")
+    second = add_samples("my-song", "more", stem="vocals")
+    after = _index(curated_song)
+
+    assert first and second
+    assert after == before + first + second
+    spans = sorted((r["start_sec"], r["start_sec"] + r["dur_sec"]) for r in after if r["stem"] == "vocals")
+    assert all(a[1] <= b[0] for a, b in zip(spans, spans[1:]))
+    on_disk = {str(p.relative_to(curated_song / "samples")) for p in (curated_song / "samples").rglob("*.wav")}
+    assert on_disk == {r["file"] for r in after}
+
+
+def test_like_a_drum_hit_cuts_more_of_the_same_drum(curated_song):
+    from more_samples import add_samples
+
+    hits = [r for r in _index(curated_song) if r["mode"] == "oneshot"]
+    kick = min(hits, key=lambda r: r["spectral_centroid_hz"])
+    rows = add_samples("my-song", "like", file=kick["file"])
+
+    assert rows and {r["like_of"] for r in rows} == {kick["file"]}
+    # kicks land on even beats, hats on odd ones
+    assert all(round(r["start_sec"] / 0.5) % 2 == 0 for r in rows)
+
+
+def test_whole_stem_cuts_back_to_back_pieces_once(curated_song):
+    from more_samples import add_samples
+
+    rows = add_samples("my-song", "whole", stem="guitar")
+
+    assert rows and {r["bars"] for r in rows} == {2}
+    # with any identical 2-bar cut the curated set already had, the pieces tile the stem
+    pieces = sorted((r for r in _index(curated_song) if r["stem"] == "guitar" and r.get("bars") == 2),
+                    key=lambda r: r["start_sec"])
+    assert len(pieces) == 4  # 8 bars
+    assert all(abs(a["start_sec"] + a["dur_sec"] - b["start_sec"]) < 0.01 for a, b in zip(pieces, pieces[1:]))
+    assert add_samples("my-song", "whole", stem="guitar") == []
+
+
+def test_add_samples_rejects_unknown_input(curated_song):
+    from more_samples import add_samples
+
+    with pytest.raises(ValueError):
+        add_samples("../my-song", "more", stem="guitar")
+    with pytest.raises(ValueError):
+        add_samples("my-song", "more", stem="kazoo")
+    with pytest.raises(ValueError):
+        add_samples("my-song", "like", file="drums/nope.wav")

@@ -17,8 +17,9 @@ You need a Mac and [uv](https://docs.astral.sh/uv/). The first run installs ever
 1. It opens http://127.0.0.1:8765.
 2. Paste a YouTube link and click **Run analysis**. A song takes about a minute.
 3. The job page shows progress, then opens the report.
-4. Use **Browse samples** to dig through what it cut across every song.
-5. Use **Digitakt packs** to pick samples and build a pack for your Digitakt.
+4. Like a part? Click **+ samples** on a stem or **+ similar** on a sample to cut more. **whole stem** cuts all of it.
+5. Use **Browse samples** to dig through what it cut across every song.
+6. Use **Digitakt packs** to pick samples and build a pack for your Digitakt.
 
 **Or use the CLI:**
 
@@ -26,6 +27,7 @@ You need a Mac and [uv](https://docs.astral.sh/uv/). The first run installs ever
 ./analyze.sh "https://www.youtube.com/watch?v=..."   # analyze a link
 ./analyze.sh path/to/song.mp3                        # or a local file
 ./chop.sh <song>                                     # re-cut one song's samples
+uv run python more_samples.py <song> more --stem bass  # cut a few more from one stem
 uv run python refresh_samples.py --all               # re-cut every song
 make check                                           # lint and tests
 ```
