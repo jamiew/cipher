@@ -61,15 +61,25 @@ def _build_macos(version: str, stage: Path, name: str) -> Path:
 
 
 def _write_icns(out: Path) -> None:
-    """Finder and Dock icon from assets/icon.png, at every size macOS asks for."""
+    """Finder and Dock icon from assets/icon.png, at every size macOS asks for.
+
+    macOS 26 puts any icon with see-through edges inside a gray tile. So the .icns
+    gets a full-bleed, fully opaque square (the icon's tile, stretched to the edges),
+    and macOS rounds the corners itself. Older macOS shows that square as is."""
+    from PIL import Image  # Pillow comes with matplotlib; only the Mac build needs it
+
+    icon = Image.open(ROOT / "assets" / "icon.png").convert("RGBA")
+    tile = icon.crop(icon.getbbox())
+    corner_fill = tile.getpixel((tile.width // 2, tile.height // 12))  # the tile's background color
+    flat = Image.new("RGBA", tile.size, corner_fill)
+    flat.alpha_composite(tile)
     iconset = out.with_suffix(".iconset")
     iconset.mkdir()
     for size in (16, 32, 128, 256, 512):
         for scale in (1, 2):
-            px = str(size * scale)
+            px = size * scale
             name = f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
-            subprocess.run(["sips", "-z", px, px, str(ROOT / "assets" / "icon.png"), "--out", str(iconset / name)],
-                           check=True, capture_output=True)
+            flat.resize((px, px), Image.LANCZOS).save(iconset / name)
     subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(out)], check=True)
     shutil.rmtree(iconset)
 
