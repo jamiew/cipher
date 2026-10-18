@@ -32,9 +32,10 @@ def _mac_identity() -> None:
     and give it the Cipher icon in the Dock and menu bar."""
     if sys.platform != "darwin":  # also tells the type checker these imports are macOS-only
         return
-    # pyobjc builds these classes at runtime, so the type checker can't see them
-    from AppKit import NSApplication, NSImage  # pyright: ignore[reportAttributeAccessIssue]
-    from Foundation import NSBundle, NSProcessInfo  # pyright: ignore[reportAttributeAccessIssue]
+    # pyobjc builds these classes at runtime (and only exists on macOS), so the type
+    # checker can't see them
+    from AppKit import NSApplication, NSImage  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from Foundation import NSBundle, NSProcessInfo  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
     NSProcessInfo.processInfo().setProcessName_("Cipher")
     info = NSBundle.mainBundle().infoDictionary()
