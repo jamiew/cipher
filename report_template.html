@@ -53,7 +53,7 @@
   }
   .topbar-row {
     display: grid;
-    grid-template-columns: 2.4rem minmax(140px, 1fr) minmax(220px, 2fr) 5rem;
+    grid-template-columns: 2.4rem minmax(140px, 1fr) minmax(220px, 2fr) 5rem auto;
     gap: 0.9rem; align-items: center;
     max-height: 0; overflow: hidden;
     opacity: 0;
@@ -106,13 +106,43 @@
     font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.15em;
     color: var(--ink-faint); margin-top: 0.1rem;
   }
-  .topbar-ws { min-width: 0; }
+  .topbar-ws { min-width: 0; position: relative; }
   #ws-mini { height: 32px; cursor: pointer; }
+  /* a playing sample: its stem's own peaks drawn over a ghost of the mix,
+     plus a box for its place in the song and a moving playhead */
+  #mini-stem {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    pointer-events: none; display: none;
+  }
+  .topbar-ws.has-sample #mini-stem { display: block; }
+  .mini-mark {
+    position: absolute; top: -3px; bottom: -3px; min-width: 2px;
+    background: color-mix(in srgb, var(--c) 12%, transparent);
+    border-left: 1px solid var(--c); border-right: 1px solid var(--c);
+    pointer-events: none;
+  }
+  .mini-head {
+    position: absolute; top: 0; bottom: 0; left: 0; width: 1.5px;
+    margin-left: -0.75px; background: var(--accent);
+  }
   .topbar-time {
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.72rem; color: var(--ink-soft);
     text-align: right; letter-spacing: 0.04em;
   }
+  .topbar-time.is-sample { color: var(--accent); }
+  .mini-view { display: flex; border: 1px solid var(--rule); border-radius: 2px; }
+  .mini-view button {
+    font-family: 'JetBrains Mono', monospace; font-size: 0.6rem;
+    text-transform: uppercase; letter-spacing: 0.12em;
+    padding: 0.28rem 0.5rem; border: 0; border-radius: 0;
+    background: none; color: var(--ink-faint); cursor: pointer;
+  }
+  .mini-view button + button { border-left: 1px solid var(--rule); }
+  .mini-view button:hover { color: var(--ink); }
+  .mini-view button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  /* stems shown for the playing sample, not by the user's pick */
+  .mini-view button.is-auto:not([aria-pressed="true"]) { color: var(--accent); box-shadow: inset 0 -2px 0 var(--gold); }
   .topbar-tabs {
     display: flex; gap: 0; overflow-x: auto;
     align-items: center;
@@ -817,7 +847,7 @@
       gap: 0.55rem;
     }
     .topbar-wrap.with-mini .topbar-row { max-height: 3rem; }
-    .topbar-ws { display: none; }
+    .topbar-ws, .mini-view { display: none; }
     .tab { padding: 0.35rem 0.6rem 0.3rem; font-size: 0.62rem; letter-spacing: 0.1em; }
     .topbar-title { font-size: 0.88rem; }
     .topbar-title .topbar-sub { font-size: 0.55rem; }
@@ -844,8 +874,9 @@
     <div class="topbar-row">
       <button class="topbar-play" id="topbar-play" aria-label="play"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
       <div class="topbar-title">@@title_plain@@<span class="topbar-sub">@@sharp_key@@ · @@bpm@@ bpm · @@fmt_mss_duration@@</span></div>
-      <div class="topbar-ws"><div id="ws-mini"></div></div>
-      <div class="topbar-time"><span id="time-mini">0:00</span></div>
+      <div class="topbar-ws" id="topbar-ws"><div id="ws-mini"></div><canvas id="mini-stem" aria-hidden="true"></canvas><div class="mini-mark" id="mini-mark" hidden><span class="mini-head" id="mini-head"></span></div></div>
+      <div class="topbar-time" id="topbar-time"><span id="time-mini">0:00</span></div>
+      <div class="mini-view" role="group" aria-label="color the mini waveform by"><button type="button" data-view="sections" aria-pressed="true">sections</button><button type="button" data-view="stems" aria-pressed="false">stems</button></div>
     </div>
   </div>
 </header>
@@ -1129,16 +1160,16 @@ function darkenHex(hex, factor) {
   const b = Math.round((n&255) * factor);
   return `rgb(${r}, ${g}, ${b})`;
 }
-// build a horizontal CanvasGradient where each section gets its own band.
-// uses the actual rendered-canvas pixel width so stops align with wavesurfer's bars.
-function buildSectionGradient(canvas, makeColor) {
-  if (!canvas || !canvas.width || !data.sections || data.sections.length === 0) return null;
+// build a horizontal CanvasGradient where each band ({start, end, color} in seconds)
+// gets its own solid color. uses the actual rendered-canvas pixel width so stops align
+// with wavesurfer's bars.
+function buildBandGradient(canvas, bands, makeColor) {
+  if (!canvas || !canvas.width || !bands.length) return null;
   const ctx = canvas.getContext('2d');
   const dur = data.main.duration || 1;
-  const w = canvas.width;
-  const g = ctx.createLinearGradient(0, 0, w, 0);
-  data.sections.forEach((s, i) => {
-    const c = makeColor(SECT_PALETTE[i % SECT_PALETTE.length], i);
+  const g = ctx.createLinearGradient(0, 0, canvas.width, 0);
+  bands.forEach(s => {
+    const c = makeColor(s.color);
     const a = Math.max(0, Math.min(1, s.start / dur));
     const b = Math.max(0, Math.min(1, s.end / dur));
     g.addColorStop(a, c);
@@ -1146,10 +1177,42 @@ function buildSectionGradient(canvas, makeColor) {
   });
   return g;
 }
+const sectionBands = (data.sections || []).map((s, i) =>
+  ({ start: s.start, end: s.end, color: SECT_PALETTE[i % SECT_PALETTE.length] }));
+// for the mini waveform's 'stems' view: in each slice of the song, the stem that is
+// busiest relative to its own loudest moment, merged into runs of one color
+const stemBands = (() => {
+  const stems = (data.stems || []).filter(s => s.peaks && s.peaks.length && s.duration);
+  const dur = data.main.duration || 0;
+  const bands = [], n = 240;
+  if (!stems.length || !dur) return bands;
+  for (let k = 0; k < n; k++) {
+    const start = k * dur / n, end = (k + 1) * dur / n;
+    let best = null, bestV = 0.05;
+    for (const s of stems) {
+      const len = s.peaks.length;
+      const i0 = Math.floor(start / s.duration * len);
+      const i1 = Math.min(len, Math.max(i0 + 1, Math.floor(end / s.duration * len)));
+      let sum = 0;
+      for (let j = i0; j < i1; j++) sum += s.peaks[j];
+      const v = i1 > i0 ? sum / (i1 - i0) : 0;
+      if (v > bestV) { bestV = v; best = s; }
+    }
+    const color = best ? best.color : '#a09c92';
+    const last = bands[bands.length - 1];
+    if (last && last.color === color) last.end = end;
+    else bands.push({ start, end, color });
+  }
+  return bands;
+})();
 // remember the canvas-width we last built each gradient against so we skip
 // reapplying when nothing has changed — otherwise setOptions → redraw → setOptions loops
 let mainGradientW = 0;
-let miniGradientW = 0;
+// mini waveform coloring: the user's pick ('sections' or 'stems'); a playing sample
+// (miniSample) overrides it until it stops. miniKey guards against redraw loops.
+let miniView = 'sections';
+let miniSample = null;
+let miniKey = '';
 // wavesurfer 7 renders into a shadow root inside its container, so a regular
 // querySelector('#ws-main canvas') returns nothing. dig through the shadow tree.
 function widestCanvas(containerSel) {
@@ -1170,8 +1233,8 @@ function widestCanvas(containerSel) {
 function applySectionGradient() {
   const mainCanvas = widestCanvas('#ws-main');
   if (mainCanvas && mainCanvas.width && mainCanvas.width !== mainGradientW) {
-    const gMain = buildSectionGradient(mainCanvas, hex => hexToRgba(hex, 0.85));
-    const gMainProg = buildSectionGradient(mainCanvas, hex => darkenHex(hex, 0.45));
+    const gMain = buildBandGradient(mainCanvas, sectionBands, hex => hexToRgba(hex, 0.85));
+    const gMainProg = buildBandGradient(mainCanvas, sectionBands, hex => darkenHex(hex, 0.45));
     if (gMain) {
       mainGradientW = mainCanvas.width;
       const opts = { waveColor: gMain };
@@ -1179,17 +1242,29 @@ function applySectionGradient() {
       mainWs.setOptions(opts);
     }
   }
-  const miniCanvas = widestCanvas('#ws-mini');
-  if (miniCanvas && miniCanvas.width && miniCanvas.width !== miniGradientW && typeof miniWs !== 'undefined') {
-    const gMini = buildSectionGradient(miniCanvas, hex => hexToRgba(hex, 0.6));
-    const gMiniProg = buildSectionGradient(miniCanvas, hex => darkenHex(hex, 0.55));
-    if (gMini) {
-      miniGradientW = miniCanvas.width;
-      const o = { waveColor: gMini };
-      if (gMiniProg) o.progressColor = gMiniProg;
-      miniWs.setOptions(o);
+  if (typeof miniWs !== 'undefined') applyMiniColors();
+}
+// color the mini waveform for the current view. while a sample plays, the full mix
+// fades to a ghost and drawMiniSample paints the sample's stem on top.
+function applyMiniColors() {
+  const cv = widestCanvas('#ws-mini');
+  if (!cv || !cv.width) return;
+  const view = miniSample ? 'sample' : miniView;
+  const key = view + ':' + cv.width;
+  if (key === miniKey) return;
+  let o = { waveColor: '#a09c92', progressColor: '#16140f', cursorWidth: 1.5 };
+  if (view === 'sample') {
+    o = { waveColor: 'rgba(22, 20, 15, 0.07)', progressColor: 'rgba(22, 20, 15, 0.07)', cursorWidth: 0 };
+  } else {
+    const bands = view === 'stems' && stemBands.length ? stemBands : sectionBands;
+    const g = buildBandGradient(cv, bands, hex => hexToRgba(hex, 0.6));
+    if (g) {
+      o.waveColor = g;
+      o.progressColor = buildBandGradient(cv, bands, hex => darkenHex(hex, 0.55));
     }
   }
+  miniKey = key;
+  miniWs.setOptions(o);
 }
 mainWs.on('ready', () => applySectionGradient());
 // 'redrawcomplete' fires after wavesurfer has painted to a sized canvas — the only
@@ -1281,6 +1356,94 @@ topPlay.addEventListener('click', () => {
   if (mainWs.isPlaying()) mainWs.pause();
   else { stemPlayers.forEach(p => p.pause()); mainWs.play(); }
 });
+
+// SAMPLE MARKER ON THE MINI WAVEFORM: while a sample plays, box its place in the song,
+// run a playhead through that box, and draw its stem's own peaks over a ghost of the mix
+const miniWrap = document.getElementById('topbar-ws');
+const miniStem = document.getElementById('mini-stem');
+const miniMark = document.getElementById('mini-mark');
+const miniHead = document.getElementById('mini-head');
+const topTime = document.getElementById('topbar-time');
+const miniViewBtns = Array.from(document.querySelectorAll('.mini-view button'));
+const stemByName = new Map((data.stems || []).map(s => [s.name, s]));
+let miniFrac = 0;
+let miniBars = null;  // { key, heights } cached per sample and canvas width
+
+// bar heights (0..1) for the sample's stem across the whole song, one per drawn bar
+function miniStemBars(s, bars) {
+  const key = s.file + ':' + bars;
+  if (miniBars && miniBars.key === key) return miniBars.heights;
+  const stem = stemByName.get(s.stem);
+  const useStem = stem && stem.peaks && stem.peaks.length && stem.duration;
+  const peaks = useStem ? stem.peaks : data.main.peaks;
+  const pdur = useStem ? stem.duration : data.main.duration;
+  const dur = data.main.duration || 1;
+  const heights = new Float32Array(bars);
+  for (let k = 0; k < bars; k++) {
+    const i0 = Math.floor(k * dur / bars / pdur * peaks.length);
+    const i1 = Math.min(peaks.length, Math.max(i0 + 1, Math.floor((k + 1) * dur / bars / pdur * peaks.length)));
+    let m = 0;
+    for (let j = i0; j < i1; j++) m = Math.max(m, peaks[j]);
+    heights[k] = m;
+  }
+  miniBars = { key, heights };
+  return heights;
+}
+function drawMiniSample() {
+  const s = miniSample;
+  const w = miniStem.clientWidth, h = miniStem.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (!s || !w || !h) return;
+  if (miniStem.width !== Math.round(w * dpr) || miniStem.height !== Math.round(h * dpr)) {
+    miniStem.width = Math.round(w * dpr); miniStem.height = Math.round(h * dpr);
+  }
+  const ctx = miniStem.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const dur = data.main.duration || 1, color = spColor(s);  // spColor: samples section below
+  const a = s.start / dur, b = (s.start + s.dur) / dur, at = a + (b - a) * miniFrac;
+  const step = 2.5, bars = Math.max(1, Math.floor(w / step));
+  const heights = miniStemBars(s, bars), played = darkenHex(color, 0.6);
+  for (let k = 0; k < bars; k++) {
+    const x0 = k / bars, x1 = (k + 1) / bars;
+    const inside = x1 > a && x0 < b;
+    ctx.fillStyle = !inside ? color + '55' : x0 <= at ? played : color;
+    const bh = Math.max(1, heights[k] * (h - 2));
+    ctx.fillRect(k * step, (h - bh) / 2, 1.5, bh);
+  }
+}
+// s: a sample row from data.samples, or null to go back to the user's view
+function setMiniSample(s) {
+  miniSample = s;
+  miniFrac = 0;
+  miniWrap.classList.toggle('has-sample', !!s);
+  topTime.classList.toggle('is-sample', !!s);
+  miniMark.hidden = !s;
+  miniViewBtns.forEach(b => b.classList.toggle('is-auto', !!s && b.dataset.view === 'stems'));
+  if (s) {
+    const dur = data.main.duration || 1;
+    miniMark.style.setProperty('--c', spColor(s));
+    miniMark.style.left = (s.start / dur * 100) + '%';
+    miniMark.style.width = (s.dur / dur * 100) + '%';
+    tickMiniSample(0);
+  } else if (miniTime) {
+    miniTime.textContent = fmt(mainWs.getCurrentTime());
+  }
+  applyMiniColors();
+}
+// frac: 0..1 through the playing sample
+function tickMiniSample(frac) {
+  if (!miniSample) return;
+  miniFrac = Math.max(0, Math.min(1, frac));
+  miniHead.style.left = (miniFrac * 100) + '%';
+  if (miniTime) miniTime.textContent = fmt(miniSample.start + miniFrac * miniSample.dur);
+  drawMiniSample();
+}
+if ('ResizeObserver' in window) new ResizeObserver(drawMiniSample).observe(miniWrap);
+miniViewBtns.forEach(btn => btn.addEventListener('click', () => {
+  miniView = btn.dataset.view;
+  miniViewBtns.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+  applyMiniColors();
+}));
 
 // spacebar toggles main play/pause (muscle memory from DAWs / youtube)
 document.addEventListener('keydown', (e) => {
@@ -1526,13 +1689,15 @@ if (spOrder.length) {
 
 function spTick() {
   if (spCur < 0) return;
-  spDraw(spCur, spProgress());
+  const p = spProgress();
+  spDraw(spCur, p);
+  tickMiniSample(p);
   spRaf = requestAnimationFrame(spTick);
 }
 function spStop() {
   spAudio.pause();
   cancelAnimationFrame(spRaf);
-  if (spCur >= 0) { spCards[spCur].parentElement.classList.remove('playing'); spDraw(spCur, 0); }
+  if (spCur >= 0) { spCards[spCur].parentElement.classList.remove('playing'); spDraw(spCur, 0); setMiniSample(null); }
   spCur = -1;
 }
 function spPlay(i) {
@@ -1546,7 +1711,9 @@ function spPlay(i) {
   mainWs.pause();
   stemPlayers.forEach(p => p.pause());
   spCards[i].parentElement.classList.add('playing');
-  spAudio.play().then(spTick).catch(() => {});
+  setMiniSample(s);
+  // a rejected play (not just one cut short by the next click) clears the marker too
+  spAudio.play().then(spTick).catch(() => { if (spCur === i) spStop(); });
 }
 spAudio.addEventListener('ended', spStop);
 mainWs.on('play', spStop);

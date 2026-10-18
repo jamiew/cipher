@@ -9,6 +9,7 @@
 - Add a nav bar to every page with back, a breadcrumb, and links to the library, samples and Digitakt pages. The desktop app also gets a native **Go** menu and window titles that follow the page.
 - Give the job page a terminal look: ASCII banner, stage checklist with spinners and timings, a block progress meter and a colored log.
 - Give the desktop app its own name and icon in the Dock and menu bar instead of Python's.
+- Playing a sample in the report marks where it sits on the top-bar waveform and switches it to that stem. A **sections / stems** toggle switches the coloring by hand.
 - Fix Windows: text files, job saves, process checks, and stem MIDI without Core ML.
 - Cut more samples on demand from the report. **+ samples** on a stem cuts the next 4. **whole stem** cuts all of it into 2-bar pieces. **+ similar** on a sample cuts 4 more that sound like it.
 - Send Digitakt packs straight to the device over USB with `elektroid-cli`.
