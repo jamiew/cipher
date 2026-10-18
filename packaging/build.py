@@ -79,7 +79,7 @@ def _write_icns(out: Path) -> None:
         for scale in (1, 2):
             px = size * scale
             name = f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
-            flat.resize((px, px), Image.LANCZOS).save(iconset / name)
+            flat.resize((px, px), Image.Resampling.LANCZOS).save(iconset / name)
     subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(out)], check=True)
     shutil.rmtree(iconset)
 
