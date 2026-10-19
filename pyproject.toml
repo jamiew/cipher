@@ -1,6 +1,6 @@
 [project]
 name = "cipher"
-version = "0.1.0"
+version = "0.1.1"
 description = "Songs → stems → key, chords, lyrics, MIDI and curated samples"
 # 3.11 pin is load-bearing: on macOS, basic-pitch on >=3.12 pulls tensorflow-macos,
 # which only ships cp311 wheels; on 3.11 it uses coremltools and needs no tensorflow

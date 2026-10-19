@@ -206,7 +206,7 @@ wheels = [
 
 [[package]]
 name = "cipher"
-version = "0.1.0"
+version = "0.1.1"
 source = { virtual = "." }
 default-groups = ["desktop", "dev"]
 dependencies = [
@@ -2053,7 +2053,6 @@ dependencies = [
     { name = "six" },
     { name = "tensorboard" },
     { name = "tensorflow-estimator" },
-    { name = "tensorflow-io-gcs-filesystem", version = "0.31.0", source = { registry = "https://pypi.org/simple" }, marker = "python_version < '0'" },
     { name = "tensorflow-io-gcs-filesystem", version = "0.37.1", source = { registry = "https://pypi.org/simple" } },
     { name = "termcolor" },
     { name = "typing-extensions" },
@@ -2095,7 +2094,6 @@ dependencies = [
     { name = "tensorboard" },
     { name = "tensorflow-estimator" },
     { name = "tensorflow-io-gcs-filesystem", version = "0.31.0", source = { registry = "https://pypi.org/simple" } },
-    { name = "tensorflow-io-gcs-filesystem", version = "0.37.1", source = { registry = "https://pypi.org/simple" }, marker = "python_version < '0'" },
     { name = "termcolor" },
     { name = "typing-extensions" },
     { name = "wrapt" },
