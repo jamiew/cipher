@@ -60,7 +60,7 @@ def _mac_window_chrome(window: webview.Window) -> None:
     ui_common.nav_bar) sits next to the traffic lights like a native unified toolbar."""
     from AppKit import NSColor, NSToolbar, NSWindowTitleHidden  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from AppKit import NSWindowStyleMaskFullSizeContentView as FULL_SIZE  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
-    from AppKit import NSWindowToolbarStyleUnifiedCompact as COMPACT  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from AppKit import NSWindowToolbarStyleUnified as UNIFIED  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
     win: Any = window.native
     win.setStyleMask_(win.styleMask() | FULL_SIZE)
@@ -68,12 +68,12 @@ def _mac_window_chrome(window: webview.Window) -> None:
     win.setTitleVisibility_(NSWindowTitleHidden)
     # pywebview paints the title bar in the window colour; clear it so the page shows through
     win.contentView().superview().subviews().lastObject().setBackgroundColor_(NSColor.clearColor())
-    # an empty compact toolbar makes the strip 38pt tall (the page's --cx-bar) and
-    # centres the traffic lights in it
+    # an empty unified toolbar makes the strip 52pt tall (the page's --cx-bar) and
+    # centres the traffic lights in it, over the page's sidebar
     toolbar = NSToolbar.alloc().initWithIdentifier_("cipher")
     toolbar.setShowsBaselineSeparator_(False)
     win.setToolbar_(toolbar)
-    win.setToolbarStyle_(COMPACT)
+    win.setToolbarStyle_(UNIFIED)
     # pywebview rebuilds the menu bar the first time the window becomes key, which would
     # undo _mac_menu_polish; tell it this window's menu is already the one showing
     from webview.platforms.cocoa import BrowserView
@@ -192,7 +192,10 @@ def _menu_spec(shell: Shell) -> list[tuple[str, list[tuple[str, Callable[[], Non
             None,
             ("Open Library Folder", shell.run(shell.open_folder), "shift+f"),
         ]),
-        ("View", [("Reload", shell.js("location.reload()"), "r")]),
+        ("View", [
+            ("Reload", shell.js("location.reload()"), "r"),
+            ("Toggle Sidebar", shell.js("document.querySelector('.cx-toggle')?.click()"), "ctrl+s"),
+        ]),
         ("Go", [
             ("Back", shell.js("history.back()"), "["),
             ("Forward", shell.js("history.forward()"), "]"),
@@ -226,6 +229,7 @@ def _mac_menu_polish(spec) -> None:
     from AppKit import NSApp, NSMenu, NSMenuItem  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from AppKit import NSEventModifierFlagCommand as CMD  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from AppKit import NSEventModifierFlagShift as SHIFT  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from AppKit import NSEventModifierFlagControl as CONTROL  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
     keys = {(menu, item[0]): item[2] for menu, items in spec for item in items if item}
     bar = NSApp.mainMenu()
@@ -243,8 +247,9 @@ def _mac_menu_polish(spec) -> None:
         for item in menu.submenu().itemArray():
             key = keys.get((name, item.title()))
             if key:
-                item.setKeyEquivalent_(key.split("+")[-1])
-                item.setKeyEquivalentModifierMask_(CMD | (SHIFT if key.startswith("shift+") else 0))
+                parts = key.split("+")
+                item.setKeyEquivalent_(parts[-1])
+                item.setKeyEquivalentModifierMask_(CMD | (SHIFT if "shift" in parts else 0) | (CONTROL if "ctrl" in parts else 0))
 
     default_view, our_view = top("View"), top("View", last=True)
     if default_view is not None and our_view is not None and default_view is not our_view:

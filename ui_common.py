@@ -65,54 +65,86 @@ _NAV_SCRIPT = """<script>
 })();
 </script>"""
 
-# --cx-bar is the toolbar height. The toolbar is fixed to the top of the window and
-# <html> gets that much padding, so it works whatever margins a page gives <body>. Pages
-# add it to their own sticky offsets (top: var(--cx-bar, 0px)); in a browser it is unset.
+# The desktop app follows the macOS layout people know from Music, Finder and Mail:
+# a translucent sidebar on the leading edge for the app's areas (the traffic lights sit
+# over it), and a toolbar with back/forward and the page title on the leading side and
+# the primary action (+, analyze a song) on the trailing side. <html> gets padding for
+# both; pages add --cx-bar to their own sticky offsets, and in a browser both are unset.
 _BAR_STYLE = """<style>
-html[data-shell=desktop]{--cx-bar:38px;padding-top:var(--cx-bar)}
-.cx-bar{--ink:#1d1b18;--dim:#86817a;--fill:rgba(0,0,0,.06);--seg:#fff;--line:rgba(0,0,0,.1);
-  position:fixed;top:0;left:0;right:0;z-index:1000;box-sizing:border-box;height:var(--cx-bar);
-  display:flex;align-items:center;gap:10px;
-  padding:0 10px;background:rgba(246,243,236,.78);-webkit-backdrop-filter:saturate(180%) blur(20px);
-  backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line);color:var(--ink);
-  font:13px/1 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
-  -webkit-user-select:none;user-select:none;cursor:default}
-html[data-os=mac] .cx-bar{padding-left:80px}
-.cx-bar button,.cx-bar a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;cursor:default}
-.cx-bar .cx-hist{display:flex;gap:2px}
-.cx-bar .cx-hist button{width:28px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--ink)}
-.cx-bar .cx-hist button:hover:not(:disabled),.cx-bar .cx-help:hover{background:var(--fill)}
-.cx-bar .cx-hist button:disabled{color:var(--dim);opacity:.55}
-.cx-bar .cx-hist svg{width:9px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.cx-bar .cx-title{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:12px 0}
-.cx-bar .cx-seg{display:flex;padding:2px;border-radius:7px;background:var(--fill)}
-.cx-bar .cx-seg a{padding:4px 11px;border-radius:5px;font-size:12px}
-.cx-bar .cx-seg a[aria-current]{background:var(--seg);box-shadow:0 1px 2px rgba(0,0,0,.14),0 0 0 .5px rgba(0,0,0,.06)}
-.cx-bar .cx-help{width:24px;height:24px;border-radius:50%;font-size:13px;font-weight:600;color:var(--dim)}
-html.cx-inactive .cx-bar{--ink:#a7a29a;background:rgba(240,237,231,.9)}
-html.cx-inactive .cx-bar .cx-seg a[aria-current]{box-shadow:none}
+html[data-shell=desktop]{--cx-bar:52px;--cx-side:212px;padding-top:var(--cx-bar);padding-left:var(--cx-side)}
+html[data-shell=desktop].cx-noside{--cx-side:0px}
+html[data-shell=desktop] #playerbar{left:calc(var(--cx-side) + 12px)}
+.cx-side,.cx-bar{--ink:#1d1d22;--dim:#8a8d99;--fill:rgba(0,0,0,.06);--line:rgba(0,0,0,.09);--sel:rgba(106,79,216,.16);--tint:#6a4fd8;
+  font:13px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;color:var(--ink);
+  -webkit-user-select:none;user-select:none;cursor:default;box-sizing:border-box}
+.cx-side{position:fixed;top:0;left:0;bottom:0;width:var(--cx-side);z-index:1001;overflow:auto;
+  padding:calc(var(--cx-bar) + 4px) 10px 16px;background:rgba(236,238,245,.82);
+  -webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);border-right:1px solid var(--line)}
+html.cx-noside .cx-side{display:none}
+.cx-side h3{margin:14px 8px 4px;font-size:11px;font-weight:600;color:var(--dim)}
+.cx-side h3:first-child{margin-top:2px}
+.cx-side a{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px;color:inherit;text-decoration:none;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cx-side a:hover{background:var(--fill)}
+.cx-side a[aria-current]{background:var(--sel);background:color-mix(in srgb,AccentColor 20%,transparent)}
+.cx-side svg{flex:none;width:16px;height:16px;fill:none;stroke:var(--tint);stroke:AccentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.cx-side .cx-song svg{stroke:var(--dim)}
+.cx-side .cx-song span{overflow:hidden;text-overflow:ellipsis}
+.cx-bar{position:fixed;top:0;left:var(--cx-side);right:0;z-index:1000;height:var(--cx-bar);display:flex;align-items:center;gap:6px;
+  padding:0 12px;background:rgba(250,250,253,.8);-webkit-backdrop-filter:saturate(180%) blur(20px);
+  backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line)}
+html[data-os=mac].cx-noside .cx-bar{padding-left:84px}
+.cx-bar button,.cx-bar a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;cursor:default;
+  width:30px;height:28px;border-radius:7px;display:grid;place-items:center;flex:none}
+.cx-bar button:hover:not(:disabled),.cx-bar a:hover{background:var(--fill)}
+.cx-bar button:disabled{opacity:.35}
+.cx-bar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.cx-bar .cx-title{flex:1;min-width:0;margin-left:4px;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:16px 0}
+html.cx-inactive .cx-bar,html.cx-inactive .cx-side{--ink:#a3a6b0;--tint:#a3a6b0}
 @media (prefers-color-scheme:dark){
-  .cx-bar{--ink:#ebe7e0;--dim:#8f8a82;--fill:rgba(255,255,255,.08);--seg:rgba(255,255,255,.2);--line:rgba(0,0,0,.6);
-    background:rgba(38,36,33,.8)}
-  .cx-bar .cx-seg a[aria-current]{box-shadow:0 1px 2px rgba(0,0,0,.4)}
-  html.cx-inactive .cx-bar{--ink:#8d887f;--seg:rgba(255,255,255,.1);background:rgba(32,30,28,.92)}
+  .cx-side,.cx-bar{--ink:#ececf1;--dim:#8d909c;--fill:rgba(255,255,255,.08);--line:rgba(0,0,0,.55);--sel:rgba(169,155,255,.25);--tint:#a99bff}
+  .cx-side{background:rgba(36,37,44,.82)}
+  .cx-bar{background:rgba(30,31,37,.82)}
+  html.cx-inactive .cx-bar,html.cx-inactive .cx-side{--ink:#7d808b;--tint:#7d808b}
 }
+@media (max-width:760px){html[data-shell=desktop]{--cx-side:0px}html[data-shell=desktop] .cx-side{display:none}}
 </style>"""
 
-_CHEVRON = '<svg viewBox="0 0 9 14" aria-hidden="true"><path d="{}"/></svg>'
+# 16px line glyphs in the spirit of SF Symbols
+_ICONS = {
+    "Library": '<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/>'
+               '<rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>',
+    "Samples": '<path d="M2 8h1M5 5v6M8 2v12M11 5v6M14 8h-1"/>',
+    "Digitakt": '<path d="M8 1.8 14 5v6l-6 3.2L2 11V5z"/><path d="M2 5l6 3.2L14 5M8 8.2V14"/>',
+    "song": '<path d="M6 12.5V3.5l7-1.5v9"/><circle cx="4.5" cy="12.5" r="1.8"/><circle cx="11.5" cy="11" r="1.8"/>',
+    "back": '<path d="M10 3 5 8l5 5"/>',
+    "forward": '<path d="M6 3l5 5-5 5"/>',
+    "sidebar": '<rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M6 3v10"/>',
+    "add": '<path d="M8 3v10M3 8h10"/>',
+}
 
-# Back/forward greyed out like native buttons when there is nowhere to go, the toolbar
-# dims while the window is in the background, and double-clicking it zooms the window.
+
+def _icon(name: str) -> str:
+    return f'<svg viewBox="0 0 16 16" aria-hidden="true">{_ICONS[name]}</svg>'
+
+
+# Back/forward grey out like native buttons when there is nowhere to go, the chrome dims
+# while the window is in the background, the sidebar toggle remembers its state, and
+# double-clicking the toolbar zooms the window.
 _BAR_SCRIPT = """<script>
 (() => {
   const root = document.documentElement;
+  if (localStorage.getItem('cx-noside')) root.classList.add('cx-noside');
   const back = document.querySelector('.cx-back'), fwd = document.querySelector('.cx-fwd');
   const nav = window.navigation;
   back.disabled = nav && 'canGoBack' in nav ? !nav.canGoBack : history.length < 2;
   if (nav && 'canGoForward' in nav) fwd.disabled = !nav.canGoForward;
   back.addEventListener('click', () => history.back());
   fwd.addEventListener('click', () => history.forward());
-  document.querySelector('.cx-help').addEventListener('click', () => window.cipherShortcuts());
+  document.querySelector('.cx-toggle').addEventListener('click', () => {
+    const hidden = root.classList.toggle('cx-noside');
+    hidden ? localStorage.setItem('cx-noside', '1') : localStorage.removeItem('cx-noside');
+  });
   const active = () => root.classList.toggle('cx-inactive', !document.hasFocus());
   addEventListener('focus', active); addEventListener('blur', active); active();
   if (root.dataset.os === 'mac') document.querySelector('.cx-bar').addEventListener('dblclick', e => {
@@ -268,28 +300,31 @@ _KEYS_SCRIPT = """<script>
 </script>"""
 
 
-def nav_bar(here: str, shell: str | None = None) -> str:
-    """The shared top bar plus keyboard shortcuts. In a browser: back button, a
-    `cipher / <page>` breadcrumb and links. In the desktop app (`shell` names the OS:
-    mac, windows or linux) a toolbar that sits in the window's title bar instead."""
+def nav_bar(here: str, shell: str | None = None, recent: list[tuple[str, str]] | None = None) -> str:
+    """The shared chrome plus keyboard shortcuts. In a browser: back button, a breadcrumb
+    on sub-pages, and links. In the desktop app (`shell` names the OS: mac, windows or
+    linux) a macOS-style sidebar with the app's areas and `recent` songs (title, url),
+    and a toolbar in the window's title bar."""
     keys = _KEYS_STYLE + _KEYS_SCRIPT
     if shell:
-        links = "".join(
-            f'<a href="{href}"{" aria-current=page" if label == here else ""}>{label}</a>'
-            for label, href in _NAV_LINKS
-        )
+        def row(label: str, href: str, icon: str, current: bool, cls: str = "") -> str:
+            return (f'<a class="{cls}" href="{html.escape(href, quote=True)}"{" aria-current=page" if current else ""}>'
+                    f'{_icon(icon)}<span>{html.escape(label)}</span></a>')
+        areas = "".join(row("Digitakt Packs" if label == "Digitakt" else label, href, label, label == here)
+                        for label, href in _NAV_LINKS)
+        songs = "".join(row(title, url, "song", title == here, "cx-song") for title, url in recent or [])
+        drag = "pywebview-drag-region" if shell == "mac" else ""
+        side = (f'<aside class="cx-side {drag}" aria-label="Sidebar"><h3>Cipher</h3>{areas}'
+                + (f'<h3>Recent</h3>{songs}' if songs else "") + '</aside>')
         mod = "⌘" if shell == "mac" else "Ctrl+"
         # pywebview drags the window from elements with this class (see desktop.py); only
         # the macOS window lacks a normal title bar to drag
-        drag = "pywebview-drag-region" if shell == "mac" else ""
-        return (f'{_BAR_STYLE}<nav class="cx-bar {drag}" aria-label="Site"><div class="cx-hist">'
-                f'<button class="cx-back" type="button" title="Back ({mod}[)" aria-label="Back">'
-                f'{_CHEVRON.format("M7.5 1.5 2 7l5.5 5.5")}</button>'
-                f'<button class="cx-fwd" type="button" title="Forward ({mod}])" aria-label="Forward">'
-                f'{_CHEVRON.format("M1.5 1.5 7 7l-5.5 5.5")}</button></div>'
+        return (f'{_BAR_STYLE}{side}<nav class="cx-bar {drag}" aria-label="Toolbar">'
+                f'<button class="cx-toggle" type="button" title="Show or hide the sidebar" aria-label="Sidebar">{_icon("sidebar")}</button>'
+                f'<button class="cx-back" type="button" title="Back ({mod}[)" aria-label="Back">{_icon("back")}</button>'
+                f'<button class="cx-fwd" type="button" title="Forward ({mod}])" aria-label="Forward">{_icon("forward")}</button>'
                 f'<div class="cx-title {drag}">{html.escape(here)}</div>'
-                f'<div class="cx-seg">{links}</div>'
-                f'<button class="cx-help" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>'
+                f'<a class="cx-add" href="/" title="Analyze a song ({mod}O for a file)" aria-label="Analyze a song">{_icon("add")}</a>'
                 f'</nav>{_BAR_SCRIPT}{keys}')
     # the window or tab title already says Cipher, so the crumb only names sub-pages
     crumb = f'<a href="/">library</a> / <span>{html.escape(here)}</span>' if here != "Library" else ""

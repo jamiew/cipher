@@ -265,7 +265,8 @@ def _with_chrome(page: str, here: str) -> str:
     shell = _shell_os()
     if shell:
         page = re.sub(r"<html\b", f'<html data-shell="desktop" data-os="{shell}"', page, count=1)
-    page = re.sub(r"<body[^>]*>", lambda m: m.group(0) + nav_bar(here, shell), page, count=1)
+    recent = [(s["title"], s["report"]) for s in list_songs()[:6] if s.get("report")] if shell else None
+    page = re.sub(r"<body[^>]*>", lambda m: m.group(0) + nav_bar(here, shell, recent), page, count=1)
     return page.replace("</body>", _HMR_SCRIPT + "</body>", 1)
 
 
@@ -600,50 +601,27 @@ def render_homepage(port: int = 8765) -> str:
 
     jobs_html = ""
     if active_jobs or done_recent:
-        rows = []
-        # icon + class per status
-        status_icon = {"queued": "·", "running": "◌", "done": "✓", "error": "✗", "interrupted": "!"}
+        titles = {s["slug"]: s["title"] for s in songs}
         status_cls = {"queued": "running", "running": "running", "done": "ok", "error": "err", "interrupted": "orphan"}
 
-        def render_row(j: dict) -> str:
+        def render_card(j: dict) -> str:
             elapsed = int((j.get("ended") or time.time()) - j["started"])
-            icon = status_icon.get(j["status"], "·")
             cls = status_cls.get(j["status"], "")
-            progress = int(j.get("progress", 0) or 0)
-            stage = html.escape(str(j.get("message") or j.get("stage") or j["status"]))
-            progress_html = (
-                f'<div class="job-progress"><span style="width:{progress}%"></span></div>'
-                f'<div class="job-stage">{stage}</div>'
-            ) if j["status"] in ACTIVE_STATUSES else ""
-            # failed jobs show their last log lines so the cause is visible here
-            tail_html = ""
-            if j["status"] in ("error", "interrupted"):
-                tail = _tail(Path(j["log"]), 4)
-                if tail:
-                    tail_html = f'<div class="job-tail"><pre>{html.escape(tail)}</pre></div>'
-            report_url = _job_report_url(j)
-            if report_url:
-                links = (f'<a href="{html.escape(report_url, quote=True)}" class="job-log-link">report</a> '
-                         f'<a href="/api/jobs/{j["id"]}/log" class="job-log-link">log</a>')
-            else:
-                links = f'<a href="/jobs/{j["id"]}" class="job-log-link">log</a>'
-            return (
-                f'<tr class="job {cls}">'
-                f'<td>{icon}</td>'
-                f'<td><code>{html.escape(str(j["url"]))}</code>{progress_html}{tail_html}</td>'
-                f'<td>{html.escape(j["status"])} ({elapsed}s)</td>'
-                f'<td>{links}</td>'
-                f'</tr>'
-            )
+            name = titles.get(j.get("slug") or "") or str(j["url"])
+            live = j["status"] in ACTIVE_STATUSES
+            meta = (html.escape(str(j.get("message") or j.get("stage") or j["status"])) if live
+                    else f'{html.escape(j["status"])} · {elapsed}s')
+            progress = (f'<div class="job-progress"><span style="width:{int(j.get("progress", 0) or 0)}%"></span></div>'
+                        if live else "")
+            # a failed job keeps its last log lines in the tooltip, so the cause is a hover away
+            tip = _tail(Path(j["log"]), 4) if j["status"] in ("error", "interrupted") else name
+            href = _job_report_url(j) or f'/jobs/{j["id"]}'
+            return (f'<a class="job-card {cls}" href="{html.escape(href, quote=True)}" title="{html.escape(tip, quote=True)}">'
+                    f'<span class="job-name"><i class="job-dot"></i>{html.escape(name)}</span>'
+                    f'<span class="job-meta">{meta}</span>{progress}</a>')
 
-        for j in active_jobs:
-            rows.append(render_row(j))
-        for j in done_recent:
-            rows.append(render_row(j))
-        jobs_html = (
-            '<section class="jobs"><h2 class="display">Jobs</h2>'
-            '<table>' + "".join(rows) + "</table></section>"
-        )
+        cards = "".join(render_card(j) for j in [*active_jobs, *done_recent])
+        jobs_html = f'<section class="jobs"><h2>Recent jobs</h2><div class="job-row">{cards}</div></section>'
 
     suggestion_cards = "".join(
         f'<form method="POST" action="/analyze">'
@@ -666,6 +644,7 @@ def render_homepage(port: int = 8765) -> str:
     --ink:#16171d; --ink-soft:#545866; --ink-faint:#6e7280;
     --rule:#d9dce6; --rule-soft:#e8eaf1;
     --accent:#6a4fd8; --gold:#f2994a;
+    --rainbow:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff);
   }}
   *{{box-sizing:border-box}}
   html,body{{background:var(--paper);color:var(--ink);margin:0;font-family:'Instrument Sans',system-ui,sans-serif;font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}}
@@ -677,36 +656,36 @@ def render_homepage(port: int = 8765) -> str:
   .mast-art{{flex:1;min-width:0;height:100%;display:block}}
   .mast-info{{margin:0;font:0.66rem/1.55 'JetBrains Mono',ui-monospace,monospace;color:var(--ink-soft);text-align:right;white-space:pre}}
 
-  /* SUBMIT FORM */
-  .new-form{{background:var(--paper-2);border:1px solid var(--rule);padding:1.4rem 1.6rem;margin:0 0 3rem;border-radius:6px}}
-  .new-form h2{{margin:0 0 0.5rem;font-family:'JetBrains Mono',monospace;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.2em;color:var(--accent);font-weight:500}}
+  /* ANALYZE: the main thing to do here, so it leads the page */
+  .new-form{{position:relative;margin:0.4rem 0 2.2rem;padding:1.8rem 2rem 1.5rem;border-radius:18px;border:2px solid transparent;
+    background:linear-gradient(var(--paper),var(--paper)) padding-box,var(--rainbow) border-box;box-shadow:0 10px 40px -18px rgba(106,79,216,0.35)}}
+  .new-form h2{{margin:0 0 0.2rem;font-family:'Fraunces',Georgia,serif;font-weight:400;font-size:2rem;letter-spacing:-0.02em;color:var(--ink)}}
+  .new-form .sub{{margin:0 0 1.1rem;color:var(--ink-soft);font-size:0.98rem}}
   .new-form .row{{display:flex;gap:0.7rem;align-items:stretch}}
-  .new-form input[type=url]{{flex:1;font-family:'Fraunces',Georgia,serif;font-style:italic;font-size:1.15rem;padding:0.55rem 0.9rem;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:3px}}
-  .new-form select{{font:0.78rem 'JetBrains Mono',ui-monospace,monospace;padding:0 0.7rem;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:3px}}
-  .new-form input[type=url]:focus{{outline:none;border-color:var(--accent)}}
-  .new-form button{{font-family:'JetBrains Mono',monospace;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.16em;background:var(--ink);color:var(--paper);border:none;padding:0 1.4rem;cursor:pointer;border-radius:3px;transition:background 0.12s}}
-  .new-form button:hover{{background:var(--accent)}}
-  .new-form .hint{{margin-top:0.7rem;font-family:'Fraunces',Georgia,serif;font-style:italic;font-size:0.9rem;color:var(--ink-soft)}}
-  .new-form .hint code{{font-family:'JetBrains Mono',monospace;font-style:normal;background:var(--paper);padding:1px 5px;border:1px solid var(--rule-soft);border-radius:3px;font-size:0.85em}}
+  .new-form input[type=url]{{flex:1;min-width:0;font-size:1.2rem;padding:0.85rem 1.1rem;border:1px solid var(--rule);background:var(--paper-2);color:var(--ink);border-radius:12px}}
+  .new-form input[type=url]:focus{{outline:none;border-color:#a99bff;box-shadow:0 0 0 4px rgba(169,155,255,0.25);background:var(--paper)}}
+  .new-form .go{{font:600 1rem/1 system-ui,sans-serif;padding:0 1.6rem;border:0;border-radius:12px;cursor:pointer;color:#16171d;background:var(--rainbow);background-size:160% 100%;transition:background-position 0.4s,transform 0.1s}}
+  .new-form .go:hover{{background-position:100% 0}}
+  .new-form .go:active{{transform:scale(0.98)}}
+  .new-form .drop-row{{display:flex;align-items:center;gap:0.9rem;margin-top:0.9rem;padding:0.75rem 0.9rem;border:1.5px dashed var(--rule);border-radius:12px;color:var(--ink-soft);font-size:0.92rem}}
+  .new-form .drop-row .or{{flex:1}}
+  .new-form select{{font:0.8rem system-ui,sans-serif;padding:0.35rem 0.5rem;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:8px}}
 
-  /* JOBS */
-  .jobs{{margin:2rem 0}}
-  .jobs h2{{font-family:'Fraunces',Georgia,serif;font-weight:380;font-variation-settings:"opsz" 72;font-size:1.4rem;margin:0 0 0.6rem;color:var(--ink)}}
-  .jobs table{{width:100%;border-collapse:collapse;font-family:'JetBrains Mono',monospace;font-size:0.78rem}}
-  .jobs td{{padding:0.45rem 0.6rem;border-bottom:1px solid var(--rule-soft)}}
-  .jobs td:first-child{{width:1.8rem}}
-  .jobs .running td:first-child{{color:var(--gold)}}
-  .jobs .ok td:first-child{{color:#3a7a47}}
-  .jobs .err td:first-child{{color:var(--accent)}}
-  .jobs .orphan td:first-child{{color:var(--ink-faint)}}
-  .jobs code{{background:var(--paper-2);padding:1px 6px;border-radius:3px}}
-  .jobs .job-tail{{margin-top:0.4rem}}
-  .jobs .job-tail pre{{margin:0;padding:0.5rem 0.7rem;background:var(--paper-3);border-left:2px solid var(--rule);font-size:0.7rem;color:var(--ink-soft);white-space:pre-wrap;word-wrap:break-word;max-height:6rem;overflow:auto;border-radius:2px}}
-  .jobs .job-progress{{width:min(30rem,100%);height:3px;margin-top:0.55rem;background:var(--rule-soft);overflow:hidden}}
-  .jobs .job-progress span{{display:block;height:100%;background:var(--gold);transition:width 0.3s}}
-  .jobs .job-stage{{margin-top:0.25rem;color:var(--ink-soft);font-size:0.7rem}}
-  .jobs .job-log-link{{color:var(--accent);text-decoration:none;border-bottom:1px dotted var(--accent)}}
-  .jobs .job-log-link:hover{{color:var(--ink)}}
+  /* JOBS: a quiet row of small cards */
+  .jobs{{margin:0 0 2.4rem}}
+  .jobs h2{{margin:0 0 0.5rem;font:0.68rem 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:0.18em;color:var(--ink-faint);font-weight:400}}
+  .job-row{{display:flex;gap:0.6rem;overflow-x:auto;padding-bottom:0.3rem;scrollbar-width:thin}}
+  .job-card{{flex:0 0 14.5rem;display:flex;flex-direction:column;gap:0.25rem;padding:0.55rem 0.75rem;border:1px solid var(--rule-soft);border-radius:10px;background:var(--paper-2);color:var(--ink);text-decoration:none;font-size:0.82rem}}
+  .job-card:hover{{border-color:#a99bff;background:var(--paper)}}
+  .job-name{{display:flex;align-items:center;gap:0.45rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+  .job-dot{{flex:none;width:0.5rem;height:0.5rem;border-radius:50%;background:var(--ink-faint)}}
+  .job-card.ok .job-dot{{background:#5cc98a}}
+  .job-card.err .job-dot{{background:#e0645a}}
+  .job-card.running .job-dot{{background:#a99bff;animation:job-pulse 1.2s ease-in-out infinite}}
+  @keyframes job-pulse{{50%{{opacity:0.35}}}}
+  .job-meta{{font:0.68rem 'JetBrains Mono',monospace;color:var(--ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+  .job-progress{{height:3px;border-radius:2px;background:var(--rule-soft);overflow:hidden}}
+  .job-progress span{{display:block;height:100%;background:var(--rainbow);transition:width 0.3s}}
 
   /* SONG GRID */
   .lib-head{{display:flex;align-items:baseline;justify-content:space-between;margin:3rem 0 1.2rem;border-top:1px solid var(--rule);padding-top:1rem}}
@@ -741,30 +720,23 @@ def render_homepage(port: int = 8765) -> str:
   .suggestions form:nth-child(6n+4){{--h:140}} .suggestions form:nth-child(6n+5){{--h:205}} .suggestions form:nth-child(6n){{--h:260}}
   .suggestions button{{border-top:3px solid hsl(var(--h),75%,72%)}}
   .suggestions .song{{font-family:'Fraunces',Georgia,serif;font-size:1.05rem}}
-  .new-form .file-pick{{display:flex;align-items:center;font:0.78rem 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:0.12em;border:1px solid var(--rule);background:var(--paper);color:var(--ink);padding:0 1rem;border-radius:3px;cursor:pointer;white-space:nowrap}}
-  .new-form .file-pick:hover{{border-color:var(--accent);color:var(--accent)}}
-  .new-form.drop{{border-color:var(--accent);border-style:dashed;background:var(--paper)}}
+  .new-form .file-pick{{font:600 0.88rem system-ui,sans-serif;border:1px solid var(--rule);background:var(--paper-2);color:var(--ink);padding:0.45rem 0.9rem;border-radius:999px;cursor:pointer;white-space:nowrap}}
+  .new-form .file-pick:hover{{border-color:#a99bff;background:var(--paper)}}
+  .new-form.drop .drop-row{{border-color:#a99bff;background:rgba(169,155,255,0.1);color:var(--ink)}}
   .new-form.busy{{opacity:0.7;pointer-events:none}}
-  .new-form .upload-status{{margin-top:0.7rem;font:0.8rem 'JetBrains Mono',monospace;color:var(--accent)}}
+  .new-form .upload-status{{margin-top:0.7rem;font:0.85rem system-ui,sans-serif;color:var(--accent)}}
   @media (max-width:720px){{
     html,body{{font-size:15px}}
     .wrap{{padding:1rem 1rem 4rem}}
     .mast{{height:60px;gap:0.8rem}}
     .mast-info{{font-size:0.58rem}}
-    .new-form{{margin:0.75rem 0 2rem;padding:1rem}}
+    .new-form{{margin:0.75rem 0 2rem;padding:1.1rem}}
+    .new-form h2{{font-size:1.5rem}}
     .new-form .row{{flex-direction:column;gap:0.55rem}}
-    .new-form input[type=url]{{min-width:0;width:100%;font-size:1rem;padding:0.7rem 0.75rem}}
-    .new-form select,.new-form .file-pick{{min-height:44px;justify-content:center}}
-    .new-form button{{min-height:46px;padding:0 1rem}}
-    .new-form .hint{{font-size:0.82rem}}
-    .jobs table,.jobs tbody{{display:block}}
-    .jobs tr{{display:grid;grid-template-columns:1.4rem 1fr auto;align-items:start;border-bottom:1px solid var(--rule-soft);padding:0.65rem 0}}
-    .jobs td{{display:block;border:0;padding:0.1rem 0.25rem;min-width:0}}
-    .jobs td:nth-child(3){{grid-column:2;font-size:0.68rem;color:var(--ink-soft)}}
-    .jobs td:nth-child(4){{grid-column:3;grid-row:1}}
-    .jobs code{{display:block;overflow-wrap:anywhere;white-space:normal}}
-    .jobs .job-tail pre{{max-height:5rem}}
-    .jobs .job-tail{{display:none}}
+    .new-form input[type=url]{{width:100%;font-size:1rem;padding:0.75rem 0.85rem}}
+    .new-form .go{{min-height:46px}}
+    .new-form .drop-row{{flex-wrap:wrap}}
+    .job-card{{flex-basis:12rem}}
     .lib-head{{margin-top:2.2rem}}
     .lib-head h2{{font-size:1.8rem}}
     .lib-count{{display:none}}
@@ -784,18 +756,21 @@ def render_homepage(port: int = 8765) -> str:
 
 <main>
 <form class="new-form" method="POST" action="/analyze">
-  <h2>Analyze a new song</h2>
+  <h2>Analyze a song</h2>
+  <p class="sub">Paste a YouTube link, or bring your own audio. Cipher splits it into stems and cuts samples.</p>
   <div class="row">
-    <input type="url" name="url" placeholder="https://www.youtube.com/watch?v=..." required autofocus data-shortcut="url">
-    <select name="profile" aria-label="Analysis profile">
+    <input type="url" name="url" placeholder="https://www.youtube.com/watch?v=…" required autofocus data-shortcut="url" aria-label="YouTube link">
+    <button type="submit" class="go">Analyze</button>
+  </div>
+  <div class="drop-row">
+    <label class="file-pick" title="Analyze an audio file from this computer">Choose a file…<input type="file" accept="audio/*,.webm,.mp4,.opus,.flac" hidden data-shortcut="file"></label>
+    <span class="or">or drop one here: mp3, wav, flac, m4a…</span>
+    <select name="profile" aria-label="Analysis profile" title="Quick skips lyrics and MIDI. Full adds MuScriptor.">
       <option value="standard">Standard</option>
       <option value="quick">Quick</option>
       <option value="full">Full</option>
     </select>
-    <label class="file-pick" title="Analyze an audio file from this computer">Choose file<input type="file" accept="audio/*,.webm,.mp4,.opus,.flac" hidden data-shortcut="file"></label>
-    <button type="submit">Run analysis</button>
   </div>
-  <div class="hint">Or drop an audio file here. Quick skips lyrics and MIDI; Full adds MuScriptor.</div>
   <div class="upload-status" role="status" hidden></div>
 </form>
 
