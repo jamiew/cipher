@@ -34,7 +34,13 @@ def _app_files() -> list[Path]:
     return [*sources, *templates, ROOT / "pyproject.toml", ROOT / "uv.lock"]
 
 
-def _stage_runtime(runtime: Path) -> None:
+def project_version() -> str:
+    return tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+
+
+def stage_runtime(runtime: Path) -> None:
+    """Cipher's source, assets and uv: everything a launcher needs to run serve.py or
+    desktop.py. Also used by native/build.sh for the SwiftUI app."""
     app = runtime / "app"
     app.mkdir(parents=True)
     for f in _app_files():
@@ -52,8 +58,8 @@ def _build_macos(version: str, stage: Path, name: str) -> Path:
     (contents / "MacOS").mkdir(parents=True)
     shutil.copy2(HERE / "cipher.sh", contents / "MacOS" / "Cipher")
     (contents / "Info.plist").write_text((HERE / "Info.plist").read_text().replace("@VERSION@", version))
-    _stage_runtime(contents / "Resources" / "runtime")
-    _write_icns(contents / "Resources" / "Cipher.icns")
+    stage_runtime(contents / "Resources" / "runtime")
+    write_icns(contents / "Resources" / "Cipher.icns")
     shutil.copy2(HERE / "PrivacyInfo.xcprivacy", contents / "Resources")
     # ad-hoc signature: Apple Silicon refuses to run unsigned code. Notarizing
     # needs a paid Apple Developer ID and is not done here.
@@ -64,7 +70,7 @@ def _build_macos(version: str, stage: Path, name: str) -> Path:
     return out
 
 
-def _write_icns(out: Path) -> None:
+def write_icns(out: Path) -> None:
     """Finder and Dock icon from assets/icon.png, at every size macOS asks for.
 
     macOS 26 puts any icon with see-through edges inside a gray tile. So the .icns
@@ -92,7 +98,7 @@ def _build_linux(stage: Path, name: str) -> Path:
     folder = stage / "Cipher"
     folder.mkdir(parents=True)
     shutil.copy2(HERE / "cipher.sh", folder / "cipher")
-    _stage_runtime(folder / "runtime")
+    stage_runtime(folder / "runtime")
     out = DIST / f"{name}.tar.gz"
     with tarfile.open(out, "w:gz") as tar:
         tar.add(folder, arcname="Cipher")
@@ -105,7 +111,7 @@ def _build_windows(stage: Path, name: str) -> Path:
     # cmd.exe misreads some LF-only batch files, so write CRLF
     launcher = (HERE / "Cipher.cmd").read_text().replace("\r\n", "\n").replace("\n", "\r\n")
     (folder / "Cipher.cmd").write_bytes(launcher.encode())
-    _stage_runtime(folder / "runtime")
+    stage_runtime(folder / "runtime")
     out = DIST / f"{name}.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(folder.rglob("*")):
@@ -136,7 +142,7 @@ def build_dev_app(version: str) -> Path:
         plist = (HERE / "Info.plist").read_text().replace("@VERSION@", version)
         # its own id, so macOS doesn't mix it up with an installed release
         (contents / "Info.plist").write_text(plist.replace("com.jamiew.cipher", "com.jamiew.cipher.dev"))
-        _write_icns(contents / "Resources" / "Cipher.icns")
+        write_icns(contents / "Resources" / "Cipher.icns")
     return app
 
 
@@ -144,7 +150,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Build the desktop app for this OS into dist/.")
     parser.add_argument("--dev", action="store_true", help="macOS: build .build/Cipher.app for this checkout and print its path")
     args = parser.parse_args()
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    version = project_version()
     if args.dev:
         print(build_dev_app(version))
         return

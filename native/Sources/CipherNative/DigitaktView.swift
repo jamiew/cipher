@@ -145,13 +145,14 @@ struct PackInspector: View {
                 deviceLabel
             }
             Section {
-                Button {
-                    Task { await model.buildPack(name: packName, model: packModel) }
-                } label: {
-                    Text("Build Pack").frame(maxWidth: .infinity)
+                // a disabled prominent button keeps a faint accent tint, so it only turns
+                // prominent once there is something to build
+                let canBuild = !model.picked.isEmpty && !model.packBusy
+                if canBuild {
+                    buildButton.buttonStyle(.borderedProminent)
+                } else {
+                    buildButton.buttonStyle(.bordered).disabled(true)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(model.picked.isEmpty || model.packBusy)
                 Button {
                     Task { await model.sendPack() }
                 } label: {
@@ -170,6 +171,14 @@ struct PackInspector: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var buildButton: some View {
+        Button {
+            Task { await model.buildPack(name: packName, model: packModel) }
+        } label: {
+            Text("Build Pack").frame(maxWidth: .infinity)
+        }
     }
 
     @ViewBuilder private var deviceLabel: some View {

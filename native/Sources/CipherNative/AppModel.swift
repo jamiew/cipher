@@ -126,12 +126,20 @@ final class AppModel {
     var subtitle: String {
         if let notice { return notice }
         switch route {
-        case .area(.library): return songs.count == 1 ? "1 song" : "\(songs.count) songs"
-        case .area(.samples): return samples.count == 1 ? "1 sample" : "\(samples.count) samples"
+        case .area(.library): return Self.count(shownSongs.count, of: songs.count, "song", searching: isSearching)
+        case .area(.samples): return Self.count(shownSampleRows.count, of: samples.count, "sample", searching: isSearching)
         case .area(.digitakt): return pickedSamples.isEmpty ? "No samples picked" : "\(pickedSamples.count) picked"
         case let .song(slug): return song(slug)?.keyAndTempo ?? ""
-        case .job: return ""
+        case let .job(id): return jobs.first { $0.id == id }?.subtitle ?? ""
         }
+    }
+
+    var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// "166 samples", or "21 of 166 samples" while a search filters the list.
+    private static func count(_ shown: Int, of total: Int, _ noun: String, searching: Bool) -> String {
+        let nouns = total == 1 ? noun : noun + "s"
+        return searching ? "\(shown) of \(total) \(nouns)" : "\(total) \(nouns)"
     }
 
     var searchPrompt: String {
@@ -204,8 +212,11 @@ final class AppModel {
         jobs.filter(\.isActive) + jobs.filter { !$0.isActive }.prefix(5)
     }
 
+    /// Set to a job id to open that job's log the next time its page shows.
+    var expandLogForJob: String?
+
     func jobTitle(_ job: Job) -> String {
-        job.slug.flatMap { song($0)?.title } ?? job.sourceLabel
+        job.slug.flatMap { song($0)?.title } ?? job.title ?? job.sourceLabel
     }
 
     // MARK: Analyze
@@ -237,14 +248,21 @@ final class AppModel {
 
     static let audioExtensions: Set<String> = ["aac", "aif", "aiff", "flac", "m4a", "mp3", "mp4", "ogg", "opus", "wav", "webm"]
 
-    /// Files dropped on the window start an analysis with the profile last used in the sheet.
+    static let youTubeHosts: Set<String> = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"]
+
+    /// Audio files and YouTube links dropped on the window start an analysis with the
+    /// profile last used in the sheet. The server takes the same file types and hosts.
     func analyzeDropped(_ urls: [URL]) -> Bool {
         let audio = urls.filter { $0.isFileURL && Self.audioExtensions.contains($0.pathExtension.lowercased()) }
-        guard !audio.isEmpty else { return false }
+        let links = urls.filter { !$0.isFileURL && Self.youTubeHosts.contains($0.host()?.lowercased() ?? "") }
+        guard !audio.isEmpty || !links.isEmpty else { return false }
         let profile = UserDefaults.standard.string(forKey: "profile") ?? "standard"
         Task {
             for file in audio {
                 do { try await analyze(file: file, profile: profile) } catch { alert = error.localizedDescription }
+            }
+            for link in links {
+                do { try await analyze(url: link.absoluteString, profile: profile) } catch { alert = error.localizedDescription }
             }
         }
         return true

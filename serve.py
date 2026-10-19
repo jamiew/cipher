@@ -343,6 +343,9 @@ def _song_meta(slug_dir: Path, aj: Path) -> dict:
         "mtime": aj.stat().st_mtime,
         "has_samples": (slug_dir / "samples").exists(),
         "has_lyrics": (slug_dir / "lyrics.json").exists(),
+        # yt-dlp names downloads "Title [id].ext", so a YouTube song keeps its link
+        "source_url": (f"https://www.youtube.com/watch?v={m.group(1)}"
+                       if (m := re.search(r"\[([A-Za-z0-9_-]{11})\]$", Path(stored).stem)) else None),
     }
 
 
@@ -410,6 +413,31 @@ def _job_title(job: dict) -> str:
 
 def _job_subtitle(job: dict) -> str:
     return JOB_SUBTITLES.get(job.get("status", ""), "")
+
+
+# titles of finished jobs, which no longer change; reading them again on every poll
+# would load each song's analysis.json or each failed link's log
+_FINISHED_TITLES: dict[tuple[str, str], str] = {}
+
+
+def _public_job(job: dict) -> dict:
+    """One /api/status entry: the job without paths, plus what a client needs to show
+    it like the job page does: its title, its steps, and what Try Again resends."""
+    out = {key: value for key, value in job.items() if key not in {"src", "log", "events", "traceback"}}
+    out["report_url"] = _job_report_url(job)
+    status = job.get("status", "")
+    if status in ACTIVE_STATUSES:
+        # a link's song name shows up once it's downloaded, so ask again while it runs
+        out["title"] = _job_title(job)
+    else:
+        cache_key = (str(job.get("id")), status)
+        if cache_key not in _FINISHED_TITLES:
+            _FINISHED_TITLES[cache_key] = _job_title(job)
+        out["title"] = _FINISHED_TITLES[cache_key]
+    out["stages"] = [[key, label] for key, label in JOB_STAGES if job.get("is_url") or key != "download"]
+    if status in {"error", "interrupted", "canceled"}:
+        out["retry_src"] = job.get("url", "") if job.get("is_url") else str(job.get("src", ""))
+    return out
 
 
 def render_job_log(job: dict) -> str:
@@ -1243,8 +1271,275 @@ def library_json() -> dict:
             "cover_url": "/" + quote(s["cover"]) if s["cover"] else None,
             "report_url": "/" + quote(s["report"]) if report.is_file() else None,
             "samples": counts.get(slug, 0), "has_lyrics": s["has_lyrics"], "added": s["mtime"],
+            # the audio file Analyze Again sends back as `src`, and a YouTube song's link
+            "input": s["input"] or None, "source_url": s["source_url"],
         })
     return {"root": str(ROOT), "songs": songs}
+
+
+# the matplotlib charts every report shows, in page order: file, title, subtitle
+REPORT_CHARTS = (
+    ("chords.png", "Chord map", "Chords over time"),
+    ("chromagram.png", "Chromagram", "Energy in each note"),
+    ("energy.png", "Loudness and brightness", ""),
+    ("tempogram.png", "Tempogram", "Rhythm at each tempo"),
+)
+# the report lists stems rhythm section first, then leads, then the catch-all
+REPORT_STEM_ORDER = ("drums", "vocals", "bass", "guitar", "piano", "other")
+_MIDI_CACHE: dict[Path, tuple[int, dict]] = {}
+# audio the native app's player (AVFoundation) opens; other sources get an AAC copy
+NATIVE_PLAYABLE = {".aac", ".aif", ".aiff", ".caf", ".flac", ".m4a", ".mp3", ".mp4", ".wav"}
+PLAYBACK_LOCK = threading.Lock()
+
+
+def _public_url(path: Path | None) -> str | None:
+    """Server URL for a file under one of the public roots, or None if it can't be served."""
+    if path is None:
+        return None
+    resolved, root = path.resolve(), ROOT.resolve()
+    if not any(resolved.is_relative_to(p.resolve()) for p in PUBLIC_ROOTS):
+        return None
+    return "/" + quote(resolved.relative_to(root).as_posix())
+
+
+def _num(value, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _sample_label(stem: str, mode: str, bars) -> str:
+    """Card label for a sample, worded like the web report's spLabel."""
+    if mode == "loop":
+        return "drum loop"
+    if mode == "oneshot":
+        return "drum hit" if stem == "drums" else f"{stem} hit"
+    if mode == "vocal_phrase":
+        return "vocal phrase"
+    if mode == "phrase":
+        return (f"{bars}-bar " if bars else "") + stem
+    return f"{stem} {mode}".strip()
+
+
+def _midi_engine(name: str) -> str:
+    if name.endswith("_basic_pitch.mid"):
+        return "basic-pitch"
+    if name.endswith("_muscriptor.mid"):
+        return "muscriptor"
+    return "pyin" if name == "bass.mid" else "midi"
+
+
+def _midi_info(path: Path) -> dict:
+    """Note count of a MIDI file, plus muscriptor's labeled instrument tracks. Parsing takes
+    a moment, so the result is kept until the file changes."""
+    mtime = path.stat().st_mtime_ns
+    hit = _MIDI_CACHE.get(path)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    import pretty_midi  # lazy: only the report needs it
+    info: dict = {"notes": None, "parts": [], "minor_parts": 0}
+    try:
+        pm = pretty_midi.PrettyMIDI(str(path))
+        info["notes"] = sum(len(i.notes) for i in pm.instruments)
+        if _midi_engine(path.name) == "muscriptor":
+            insts = sorted(pm.instruments, key=lambda i: -len(i.notes))
+            shown = [i for i in insts if len(i.notes) >= 20]
+            info["parts"] = [{
+                "label": "drums" if i.is_drum else (i.name or pretty_midi.program_to_instrument_name(i.program)).lower(),
+                "notes": len(i.notes),
+            } for i in shown]
+            info["minor_parts"] = len(insts) - len(shown)
+    except Exception:
+        pass
+    _MIDI_CACHE[path] = (mtime, info)
+    return info
+
+
+def playback_audio(slug: str) -> Path | None:
+    """The song's audio in a format the native player opens: the original file, or an AAC
+    copy made once with ffmpeg (playback.m4a in the song folder). None without audio."""
+    song_dir = ROOT / "analysis" / slug
+    try:
+        stored = json.loads((song_dir / "analysis.json").read_text())["input"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    src = resolve_stored_input(str(stored), ROOT)
+    if src is None or src.suffix.lower() in NATIVE_PLAYABLE:
+        return src
+    out = song_dir / "playback.m4a"
+    with PLAYBACK_LOCK:
+        if not out.is_file() or out.stat().st_mtime < src.stat().st_mtime:
+            import imageio_ffmpeg  # lazy: only needed for these sources
+            tmp = song_dir / f".playback-{uuid.uuid4().hex[:8]}.m4a"
+            try:
+                subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-i", str(src), "-vn",
+                                "-c:a", "aac", "-b:a", "192k", str(tmp)], check=True, capture_output=True, timeout=600)
+                os.replace(tmp, out)
+            finally:
+                tmp.unlink(missing_ok=True)
+    return out
+
+
+def report_json(slug: str) -> dict | None:
+    """Everything the native report shows for one song, built from the same files and
+    analyze.py helpers as report.html so both agree. Waveform peaks and sections come from
+    ws_cache.json, which the report render keeps fresh. None if there is no such song."""
+    song_dir = ROOT / "analysis" / slug
+    try:
+        summary = json.loads((song_dir / "analysis.json").read_text())
+        key = str(summary["key"]["key"])
+        bpm = float(summary["bpm"])
+        duration = float(summary["duration_sec"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    _regenerate_report(song_dir, force=not (song_dir / "ws_cache.json").exists())
+    analyze = _fresh_module("analyze")  # lazy: pulls in librosa
+    stored = str(summary.get("input", ""))
+    src = resolve_stored_input(stored, ROOT)
+
+    # stems: the same fallback as analyze.render_report_from_cache
+    stems_dir = Path(summary["stems_dir"]) if summary.get("stems_dir") else None
+    if src is not None and (stems_dir is None or not stems_dir.is_relative_to(ROOT) or not stems_dir.is_dir()):
+        candidate = ROOT / "analysis" / "stems" / "htdemucs_6s" / src.stem
+        if candidate.is_dir():
+            stems_dir = candidate
+    stem_files = sorted(
+        stems_dir.glob("*.wav") if stems_dir and stems_dir.is_dir() else [],
+        key=lambda p: (REPORT_STEM_ORDER.index(p.stem) if p.stem in REPORT_STEM_ORDER else len(REPORT_STEM_ORDER), p.stem),
+    )
+    stem_colors = {k.removesuffix(".wav"): v for k, v in analyze.stem_colors.items()}
+    try:
+        cache = json.loads((song_dir / "ws_cache.json").read_text())
+    except (OSError, ValueError):
+        cache = {}
+    stem_peaks = cache.get("stems") or {}
+    palette = analyze.section_palette
+
+    # chords and the lead sheet, merged the way the report merges them
+    try:
+        raw_chords = json.loads((song_dir / "chords.json").read_text())
+    except (OSError, ValueError):
+        raw_chords = []
+    lyrics = None
+    try:
+        lyrics_data = json.loads((song_dir / "lyrics.json").read_text())
+        lyrics = lyrics_data if isinstance(lyrics_data, list) else lyrics_data.get("segments")
+    except (OSError, ValueError, AttributeError):
+        pass
+    raw_whisper = song_dir / "lyrics" / "vocals.json"
+    if lyrics and not any(seg.get("words") for seg in lyrics) and raw_whisper.exists():
+        try:
+            lyrics = analyze.parse_whisper(raw_whisper)
+        except Exception:
+            pass
+    try:
+        merged = analyze._merge_short_chords(raw_chords, min_dur=0.4)
+        prog = analyze._chord_progression_summary(merged, 60.0 / bpm if bpm > 0 else 0.5)
+        sheet = analyze._build_leadsheet(lyrics, prog)
+    except (ValueError, KeyError, TypeError):
+        merged, prog, sheet = [], [], []
+
+    def chip(c: dict) -> dict:
+        return {"name": c["chord"], "start": round(c["start"], 3), "end": round(c["start"] + c["duration"], 3),
+                "notes": c["notes"], "beats": c["beats"]}
+
+    rows = []
+    for r in sheet:
+        lyric = r.get("lyric") or {}
+        words = lyric.get("words") or None
+        chords = []
+        for c in r["chords"]:
+            entry = chip(c)
+            if r["kind"] == "lyric" and words:
+                # the word being sung when the chord starts, like the web lead sheet
+                entry["word"] = max((i for i, w in enumerate(words) if w["start"] <= c["start"]), default=0)
+            elif r["kind"] == "lyric":
+                # no word timings: how far along the line the chord starts (0 to 0.95)
+                span = max(r["end"] - lyric["start"], 0.5)
+                entry["pos"] = round(max(0.0, min(0.95, (c["start"] - lyric["start"]) / span)), 3)
+            chords.append(entry)
+        rows.append({
+            "kind": r["kind"], "start": round(r["time"], 3), "end": round(r["end"], 3),
+            "text": (lyric.get("text") or "").strip() if r["kind"] == "lyric" else None,
+            "words": [{"w": w["w"], "start": w["start"], "end": w["end"]} for w in words] if words else None,
+            "chords": chords,
+        })
+
+    # samples: one group per stem, drums first; loops lead, then song order
+    try:
+        index = json.loads((song_dir / "samples" / "index.json").read_text()).get("samples", [])
+    except (OSError, ValueError, AttributeError):
+        index = []
+    stem_rank = ["drums"] + [p.stem for p in stem_files if p.stem != "drums"]
+    samples = []
+    for s in index if isinstance(index, list) else []:
+        if not isinstance(s, dict) or not isinstance(s.get("file"), str):
+            continue
+        stem, mode = str(s.get("stem") or ""), str(s.get("mode") or "")
+        score = s.get("score")
+        samples.append({
+            "file": s["file"], "label": _sample_label(stem, mode, s.get("bars")), "stem": stem, "mode": mode,
+            "loop": mode in ("loop", "phrase"), "start": round(_num(s.get("start_sec")), 3),
+            "dur": round(_num(s.get("dur_sec")), 3), "bars": s.get("bars"),
+            "score": score if isinstance(score, (int, float)) else None,
+            "color": stem_colors.get(stem, "#888888"),
+            "url": f"/analysis/{slug}/samples/{quote(s['file'])}", "path": str(song_dir / "samples" / s["file"]),
+        })
+    samples.sort(key=lambda s: (stem_rank.index(s["stem"]) if s["stem"] in stem_rank else len(stem_rank),
+                                s["stem"], s["mode"] != "loop", s["start"]))
+
+    midi = []
+    for m in sorted((song_dir / "midi").glob("*.mid")):
+        track = m.name.removesuffix(".mid").removesuffix("_basic_pitch").removesuffix("_muscriptor")
+        midi.append({"file": m.name, "track": track, "engine": _midi_engine(m.name),
+                     "color": stem_colors.get(track, "#a09c92"), "url": _public_url(m), "path": str(m)}
+                    | _midi_info(m))
+
+    def data_file(path: Path, what: str) -> dict:
+        return {"name": path.name, "what": what, "url": _public_url(path), "path": str(path)}
+
+    analysis_files = (("analysis.json", "Key, tempo and length"), ("chords.json", "Chords with start and end times"),
+                      ("beats.txt", "Time of every beat"), ("lyrics.json", "Lyrics with timings"))
+    cover = next((song_dir / c for c in ("cover.jpg", "cover.svg") if (song_dir / c).exists()), None)
+    # sources AVFoundation can't open (WebM, Opus, Ogg) play through an AAC copy
+    audio_url = None
+    if src is not None:
+        audio_url = _public_url(src) if src.suffix.lower() in NATIVE_PLAYABLE else f"/api/report/{quote(slug)}/audio"
+    return {
+        "slug": slug,
+        "title": display_title(Path(stored).stem),
+        "key": key,
+        "alt_keys": [str(a["key"]) for a in summary["key"].get("alternatives", [])[1:3]],
+        "bpm": bpm,
+        # a fast reading is often double time, so the report offers the half as well
+        "half_bpm": round(bpm / 2) if bpm > 140 else None,
+        "duration": duration,
+        "profile": summary.get("profile"),
+        "cover_url": _public_url(cover),
+        "song_dir": str(song_dir),
+        "source": {"path": str(src) if src else None, "name": Path(stored).name, "url": _public_url(src)},
+        "audio": {"url": audio_url, "peaks": cache.get("main_peaks") or []},
+        "sections": [{"label": s["label"], "start": s["start"], "end": s["end"], "color": palette[i % len(palette)]}
+                     for i, s in enumerate(cache.get("sections") or [])],
+        "stems": [{
+            "name": p.stem, "url": _public_url(p), "path": str(p), "color": stem_colors.get(p.stem, "#5b8def"),
+            "peaks": stem_peaks.get(p.stem, {}).get("peaks", []),
+            "duration": stem_peaks.get(p.stem, {}).get("duration", 0.0),
+        } for p in stem_files],
+        "samples": samples,
+        "chords": [chip(c) for c in prog],
+        "chord_count": len({c["chord"] for c in merged}),
+        "rows": rows,
+        "midi": midi,
+        "charts": [{"title": title, "subtitle": sub, "url": _public_url(song_dir / "plots" / name)}
+                   for name, title, sub in REPORT_CHARTS if (song_dir / "plots" / name).is_file()],
+        "files": {
+            "source": ([data_file(src, "Original recording")] if src else [])
+            + [data_file(p, f"{p.stem.capitalize()} stem") for p in stem_files],
+            "analysis": [data_file(song_dir / n, what) for n, what in analysis_files if (song_dir / n).exists()],
+        },
+    }
 
 
 def render_samples_browser() -> str:
@@ -1734,15 +2029,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(html.encode("utf-8"))
             return
         if self.path.split("?", 1)[0] == "/api/status":
-            jobs = _refresh_jobs()
-            public_jobs = [
-                {key: value for key, value in job.items()
-                 if key not in {"src", "log", "events", "traceback"}}
-                | {"report_url": _job_report_url(job)}
-                # a link's song name shows up once it's downloaded, so the job page asks again
-                | ({"title": _job_title(job)} if job.get("status") in ACTIVE_STATUSES else {})
-                for job in jobs
-            ]
+            public_jobs = [_public_job(job) for job in _refresh_jobs()]
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -1812,6 +2099,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return
         if self.path == "/api/library":
             self._send_json(200, library_json())
+            return
+        m = re.fullmatch(r"/api/report/([^/]+)(/audio)?", url.path)
+        if m:
+            slug = unquote(m.group(1))  # non-ASCII titles arrive percent-escaped
+            report = None
+            if re.fullmatch(r"[\w-][\w.-]*", slug) and slug != "stems":
+                if m.group(2):
+                    self._redirect_to_playback(slug)
+                    return
+                report = report_json(slug)
+            if report is None:
+                self._send_json(404, {"error": "No such song"})
+            else:
+                self._send_json(200, report)
             return
         # samples browser: aggregate index across all songs + browse UI
         if self.path == "/api/samples":
@@ -1956,30 +2257,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return True
 
     def _maybe_regenerate_report(self):
-        try:
-            report_path = self._safe_static_path()
-            if report_path is None or report_path.name != "report.html" or not report_path.is_file():
-                return
-            rel = report_path.relative_to(ROOT)
-            src_mt = _report_sources_mtime(report_path.parent)
-            rep_mt = report_path.stat().st_mtime
-            if src_mt <= rep_mt:
-                return
-            t_total = time.perf_counter()
-            # lazy import: avoids loading librosa/torch at server start
-            t0 = time.perf_counter()
-            analyze = _fresh_module("analyze")
-            t_reload = time.perf_counter() - t0
-            if hasattr(analyze, "render_report_from_cache"):
-                t0 = time.perf_counter()
-                html = analyze.render_report_from_cache(report_path.parent)
-                t_render = time.perf_counter() - t0
-                if html:
-                    report_path.write_text(html)
-                    os.utime(report_path, None)
-                    print(f"  [hmr] {rel} regenerated in {time.perf_counter()-t_total:.2f}s (reload={t_reload*1000:.0f}ms, render={t_render*1000:.0f}ms)")
-        except Exception as e:
-            print(f"  [hmr] regenerate failed: {e}")
+        report_path = self._safe_static_path()
+        if report_path is not None and report_path.name == "report.html" and report_path.is_file():
+            _regenerate_report(report_path.parent)
 
     def do_POST(self):
         if not self._host_allowed():
@@ -2034,6 +2314,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_error(400, str(exc))
             return
         self._redirect_to_job(_queue_job(src, is_url, profile))
+
+    def _redirect_to_playback(self, slug: str) -> None:
+        """Send the native player to audio it can open: the original file or an AAC copy."""
+        try:
+            path = playback_audio(slug)
+        except (OSError, subprocess.SubprocessError) as exc:
+            self._send_json(500, {"error": f"Couldn't convert the audio: {exc}"})
+            return
+        location = _public_url(path)
+        if location is None:
+            self._send_json(404, {"error": "No audio for this song"})
+            return
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _redirect_to_job(self, jid: str) -> None:
         self.send_response(303)
@@ -2120,6 +2416,32 @@ def _report_sources_mtime(song_dir: Path) -> float:
     mt = max((CODE_ROOT / f).stat().st_mtime for f in ("analyze.py", "report_template.html"))
     index = song_dir / "samples" / "index.json"
     return max(mt, index.stat().st_mtime) if index.exists() else mt
+
+
+def _regenerate_report(song_dir: Path, force: bool = False) -> None:
+    """Re-render a song's report.html (and its ws_cache.json) from the cached analysis when
+    analyze.py, the template or the sample index changed since it was built. `force`
+    renders it anyway, for a song whose waveform cache is missing."""
+    report_path = song_dir / "report.html"
+    try:
+        if not force and (not report_path.is_file() or _report_sources_mtime(song_dir) <= report_path.stat().st_mtime):
+            return
+        rel = report_path.relative_to(ROOT)
+        t_total = time.perf_counter()
+        # lazy import: avoids loading librosa/torch at server start
+        t0 = time.perf_counter()
+        analyze = _fresh_module("analyze")
+        t_reload = time.perf_counter() - t0
+        if hasattr(analyze, "render_report_from_cache"):
+            t0 = time.perf_counter()
+            html = analyze.render_report_from_cache(song_dir)
+            t_render = time.perf_counter() - t0
+            if html:
+                report_path.write_text(html)
+                os.utime(report_path, None)
+                print(f"  [hmr] {rel} regenerated in {time.perf_counter()-t_total:.2f}s (reload={t_reload*1000:.0f}ms, render={t_render*1000:.0f}ms)")
+    except Exception as e:
+        print(f"  [hmr] regenerate failed: {e}")
 
 
 def _refresh_stale_reports():

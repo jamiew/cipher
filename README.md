@@ -51,17 +51,20 @@ On macOS the toolbar sits in the title bar next to the traffic lights, follows l
 
 ### Native Mac app (experimental)
 
-`native/` holds a SwiftUI version of the app for macOS 26. It runs `serve.py` from this checkout in the background and draws the library, samples and Digitakt packs with native controls. Song reports still show the web page.
+`native/` holds a SwiftUI version of the app. It needs macOS 26. It runs the same `serve.py` in the background and draws the library, samples and Digitakt packs with native controls. Song reports still show the web page.
 
 ```sh
-native/build.sh                      # needs Xcode; writes native/build/Cipher Native.app
+native/build.sh                      # needs Xcode 26; writes native/build/Cipher Native.app
 open native/build/Cipher\ Native.app
 ```
 
-- The build bakes in this repo's path, so rebuild if you move the checkout. Set `CIPHER_REPO` to override it.
-- It uses the same data folder as the server: this repo, or `CIPHER_HOME` if set (`open --env CIPHER_HOME=… native/build/Cipher\ Native.app`).
-- **⌘N** analyzes a song, **⌘O** an audio file, **⌘F** searches, **⌘R** refreshes, **⌃⌘S** toggles the sidebar and **⌘1/2/3** switch areas. You can also drop audio files on the window. In Samples, Space or a double-click plays the selected sample.
+- Like the other Mac app, it carries Cipher's source and uv, so it runs without this checkout. The first launch shows a setup screen while uv downloads Python and the audio models (about 2 GB). Later launches take a few seconds.
+- It shares the library and the Python environment with the other app in `~/Library/Application Support/Cipher`, so you can switch between them. Set `CIPHER_HOME` to use another folder (`open --env CIPHER_HOME=… native/build/Cipher\ Native.app`).
+- To try changes without rebuilding, set `CIPHER_REPO` to a checkout. The app then runs `uv run python serve.py` there with the checkout's own environment.
+- The menus match the other app: **⌘O** analyzes a file, **⇧⌘V** the link on the clipboard, **⇧⌘F** shows the library in Finder, **⌘R** reloads, **⌘[** and **⌘]** go back and forward, and **⌘1/2/3** switch areas. **⌘N** opens the Analyze sheet, **⌘F** searches and **⌃⌘S** toggles the sidebar. You can also drop audio files on the window. In Samples, Space or a double-click plays the selected sample.
+- **Settings** (⌘,) shows the library folder and sets the analysis profile for new songs.
 - The server log is in `~/Library/Logs/Cipher Native/server.log`.
+- CI builds it on macOS 26, starts its server once with `--smoke`, and uploads the zipped app. Release tags attach it to the draft release.
 
 ## Digitakt packs
 

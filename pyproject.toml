@@ -45,7 +45,7 @@ constraint-dependencies = ["tensorflow-io-gcs-filesystem<0.32 ; sys_platform == 
 [tool.ruff]
 target-version = "py311"
 line-length = 120
-extend-exclude = ["analysis", "media", "dist"]
+extend-exclude = ["analysis", "media", "dist", "native/build"]
 
 [tool.pytest.ini_options]
 addopts = "-q"
@@ -55,4 +55,4 @@ testpaths = ["."]
 [tool.basedpyright]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
-exclude = ["analysis", "media", "dist", ".venv", "**/__pycache__"]
+exclude = ["analysis", "media", "dist", "native/build", ".venv", "**/__pycache__"]

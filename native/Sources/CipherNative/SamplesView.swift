@@ -28,15 +28,22 @@ struct SampleRow: Identifiable {
     }
 }
 
+extension AppModel {
+    /// The sample rows the table shows for the current search, unsorted.
+    var shownSampleRows: [SampleRow] {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        let titles = Dictionary(songs.map { ($0.slug, $0.title) }, uniquingKeysWith: { first, _ in first })
+        let all = samples.map { SampleRow($0, song: titles[$0.songSlug] ?? $0.songSlug) }
+        return query.isEmpty ? all : all.filter { $0.matches(query) }
+    }
+}
+
 struct SamplesView: View {
     @Environment(AppModel.self) private var model
     @State private var sortOrder = [KeyPathComparator(\SampleRow.song)]
 
     private var rows: [SampleRow] {
-        let query = model.search.trimmingCharacters(in: .whitespaces)
-        let all = model.samples.map { SampleRow($0, song: model.title(forSong: $0.songSlug)) }
-        let filtered = query.isEmpty ? all : all.filter { $0.matches(query) }
-        return filtered.sorted(using: sortOrder)
+        model.shownSampleRows.sorted(using: sortOrder)
     }
 
     var body: some View {

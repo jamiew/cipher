@@ -1,19 +1,33 @@
 import AppKit
 import SwiftUI
 
-struct LibraryView: View {
-    @Environment(AppModel.self) private var model
-
-    private var songs: [Song] {
-        let query = model.search.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return model.songs }
-        return model.songs.filter {
-            $0.title.localizedCaseInsensitiveContains(query) || $0.key.sharpened.localizedCaseInsensitiveContains(query)
-                || $0.key.localizedCaseInsensitiveContains(query)
-        }
+extension Song {
+    /// "C major · 161 BPM · 2:30", like the web library's cards.
+    var details: String {
+        let seconds = max(0, Int(duration.rounded()))
+        return "\(keyAndTempo) · \(seconds / 60):\(String(format: "%02d", seconds % 60))"
     }
 
+    func matches(_ query: String) -> Bool {
+        title.localizedCaseInsensitiveContains(query) || key.sharpened.localizedCaseInsensitiveContains(query)
+            || key.localizedCaseInsensitiveContains(query)
+    }
+}
+
+extension AppModel {
+    /// The songs the library shows for the current search.
+    var shownSongs: [Song] {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        return query.isEmpty ? songs : songs.filter { $0.matches(query) }
+    }
+}
+
+struct LibraryView: View {
+    @Environment(AppModel.self) private var model
+    @State private var reanalyze: Song?
+
     var body: some View {
+        let songs = model.shownSongs
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 20, alignment: .top)],
                       alignment: .leading, spacing: 24) {
@@ -33,18 +47,27 @@ struct LibraryView: View {
                 ContentUnavailableView {
                     Label("No Songs Yet", systemImage: "music.note")
                 } description: {
-                    Text("Analyze a song from YouTube or drop an audio file on this window.")
+                    Text("Paste a YouTube link or choose an audio file. Cipher splits it into stems and cuts samples. You can also drop audio files on this window.")
                 } actions: {
                     Button("Analyze a Song…") { model.showAnalyzeSheet() }
+                    Button("Choose Audio File…") { model.showAnalyzeSheet(withFile: true) }
                 }
             } else if songs.isEmpty {
                 ContentUnavailableView.search(text: model.search)
             }
         }
+        .confirmationDialog("Analyze “\(reanalyze?.title ?? "")” again?",
+                            isPresented: Binding(get: { reanalyze != nil }, set: { if !$0 { reanalyze = nil } }),
+                            presenting: reanalyze) { song in
+            Button("Analyze") { analyzeAgain(song) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This splits the stems again and replaces its samples.")
+        }
     }
 
     @ViewBuilder private func menu(for song: Song) -> some View {
-        Button("Open Report") { model.navigate(to: .song(song.slug)) }
+        Button("Open") { model.navigate(to: .song(song.slug)) }
             .disabled(song.reportUrl == nil)
         Button("Show Samples") {
             model.navigate(to: .area(.samples))
@@ -52,11 +75,29 @@ struct LibraryView: View {
         }
         .disabled(song.samples == 0)
         Divider()
+        Button("Analyze Again…") { reanalyze = song }
+            .disabled(song.input == nil || model.phase != .ready)
+        Divider()
         Button("Show in Finder") {
             if let root = model.dataRoot { model.reveal([root.appendingPathComponent("analysis/\(song.slug)")]) }
         }
+        if let link = song.sourceUrl {
+            Button("Copy Source Link") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(link, forType: .string)
+            }
+        }
         if let report = song.reportUrl, let api = model.api {
             Button("Open in Browser") { NSWorkspace.shared.open(api.url(report)) }
+        }
+    }
+
+    /// Runs the song's audio file again (no new download), like the web library's button.
+    private func analyzeAgain(_ song: Song) {
+        guard let input = song.input else { return }
+        let profile = UserDefaults.standard.string(forKey: "profile") ?? "standard"
+        Task {
+            do { try await model.analyze(url: input, profile: profile) } catch { model.alert = error.localizedDescription }
         }
     }
 }
@@ -87,7 +128,7 @@ struct SongCard: View {
                 .font(.headline)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
-            Text(song.keyAndTempo)
+            Text(song.details)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -95,104 +136,5 @@ struct SongCard: View {
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
         .accessibilityElement(children: .combine)
-    }
-}
-
-// MARK: - Report
-
-struct ReportView: View {
-    @Environment(AppModel.self) private var model
-    let slug: String
-
-    var body: some View {
-        if let report = model.song(slug)?.reportUrl, let api = model.api {
-            let url = api.url(report + "?embed=1")
-            WebView(url: url, find: model.search)
-                .toolbar {
-                    ToolbarItem {
-                        Button("Show Samples", systemImage: "waveform") {
-                            let title = model.title(forSong: slug)
-                            model.navigate(to: .area(.samples))
-                            model.search = title
-                        }
-                        .help("Show this song's samples")
-                        .disabled((model.song(slug)?.samples ?? 0) == 0)
-                    }
-                    ToolbarItem {
-                        Button("Open in Browser", systemImage: "safari") { NSWorkspace.shared.open(api.url(report)) }
-                            .help("Open this report in your web browser")
-                    }
-                }
-        } else {
-            ContentUnavailableView("No Report", systemImage: "doc.questionmark",
-                                   description: Text("This song has no report yet."))
-        }
-    }
-}
-
-// MARK: - Job
-
-struct JobView: View {
-    @Environment(AppModel.self) private var model
-    let id: String
-    @State private var log = ""
-
-    var body: some View {
-        if let job = model.jobs.first(where: { $0.id == id }) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(model.jobTitle(job)).font(.title2.bold()).textSelection(.enabled)
-                        Text(job.url).font(.callout).foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
-                    }
-                    Spacer()
-                    if let slug = job.slug, job.reportUrl != nil {
-                        Button("Open Report") { model.navigate(to: .song(slug)) }
-                            .buttonStyle(.borderedProminent)
-                    }
-                }
-                if job.isActive {
-                    ProgressView(value: min(max(job.progress ?? 0, 0), 100), total: 100) {
-                        Text((job.message ?? job.stage ?? job.status).capitalizedFirst)
-                    }
-                } else {
-                    Label(statusText(job), systemImage: job.status == "done" ? "checkmark.circle" : "exclamationmark.triangle")
-                        .foregroundStyle(job.status == "done" ? Color.secondary : Color.orange)
-                }
-                GroupBox {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            Text(log.isEmpty ? " " : log)
-                                .font(.system(.caption, design: .monospaced))
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .id("log")
-                        }
-                        .onChange(of: log) { proxy.scrollTo("log", anchor: .bottom) }
-                    }
-                } label: {
-                    Text("Log")
-                }
-            }
-            .padding(20)
-            .task(id: id) {
-                while !Task.isCancelled {
-                    if let text = try? await model.api?.text("/api/jobs/\(id)/log?n=400") { log = text }
-                    let active = model.jobs.first(where: { $0.id == id })?.isActive ?? false
-                    if !active { break }
-                    try? await Task.sleep(for: .seconds(1.5))
-                }
-            }
-        } else {
-            ContentUnavailableView("No Such Job", systemImage: "questionmark.circle")
-        }
-    }
-
-    private func statusText(_ job: Job) -> String {
-        switch job.status {
-        case "done": "Finished"
-        case "interrupted": "Interrupted"
-        default: job.error ?? job.message ?? "Failed"
-        }
     }
 }

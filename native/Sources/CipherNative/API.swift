@@ -13,6 +13,10 @@ struct Song: Decodable, Identifiable, Hashable {
     let samples: Int
     let hasLyrics: Bool
     let added: Double
+    /// The audio file Analyze Again sends back to the server.
+    let input: String?
+    /// The YouTube link a downloaded song came from.
+    let sourceUrl: String?
 
     var id: String { slug }
     var keyAndTempo: String { "\(key.sharpened) · \(Int(bpm.rounded())) BPM" }
@@ -115,6 +119,13 @@ struct Job: Decodable, Identifiable, Hashable {
     let slug: String?
     let reportUrl: String?
     let profile: String?
+    /// The song name the server derives, like the web job page shows.
+    let title: String?
+    /// The pipeline steps as [key, label] pairs, without "download" for files.
+    let stages: [[String]]?
+    let isUrl: Bool?
+    /// What Try Again sends to /analyze; only set for failed and canceled jobs.
+    let retrySrc: String?
 
     var isActive: Bool { status == "queued" || status == "running" }
     var startedDate: Date? { started.map { Date(timeIntervalSince1970: $0) } }

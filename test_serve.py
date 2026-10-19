@@ -418,10 +418,45 @@ def test_library_api_lists_songs_with_urls_and_sample_counts(server):
     assert songs["song-a"] | {"added": 0} == {
         "slug": "song-a", "title": "Song A", "key": "C major", "bpm": 120.0, "duration": 30.0,
         "cover_url": "/analysis/song-a/cover.jpg", "report_url": "/analysis/song-a/report.html",
-        "samples": 2, "has_lyrics": False, "added": 0,
+        "samples": 2, "has_lyrics": False, "added": 0, "input": None, "source_url": None,
     }
     assert songs["song-b"]["cover_url"] is None and songs["song-b"]["report_url"] is None
     assert songs["song-b"]["samples"] == 0
+
+
+def test_library_api_gives_youtube_songs_their_link_and_input(server):
+    audio = server.root / "media/Song C (Official Audio) [dQw4w9WgXcQ].webm"
+    audio.write_bytes(b"x")
+    write_analysis(server.root, "song-c", str(audio))
+    _, _, body = request(server, "GET", "/api/library")
+    (song,) = json.loads(body)["songs"]
+    assert song["title"] == "Song C"
+    assert song["source_url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert song["input"] == str(audio)
+
+
+def test_status_api_gives_jobs_a_title_steps_and_retry_source(server):
+    jobs = server.root / ".jobs"
+    audio = server.root / "media/My Song.mp3"
+    audio.write_bytes(b"x")
+    save_job(jobs, {"id": "a1b2c3d4", "status": "error", "url": "My Song.mp3", "src": str(audio),
+                    "is_url": False, "stage": "stems", "started": time.time(), "ended": time.time(),
+                    "log": str(jobs / "a1b2c3d4.log"), "events": str(jobs / "a1b2c3d4.events.jsonl")})
+    url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    save_job(jobs, {"id": "e5f6a7b8", "status": "canceled", "url": url, "src": url, "is_url": True,
+                    "started": time.time(), "ended": time.time(),
+                    "log": str(jobs / "e5f6a7b8.log"), "events": str(jobs / "e5f6a7b8.events.jsonl")})
+    _, _, body = request(server, "GET", "/api/status")
+    by_id = {j["id"]: j for j in json.loads(body)}
+    file_job, link_job = by_id["a1b2c3d4"], by_id["e5f6a7b8"]
+    assert "src" not in file_job and "log" not in file_job
+    assert file_job["title"] == "My Song" and link_job["title"] == "YouTube link"
+    assert [s[0] for s in file_job["stages"]][:2] == ["stems", "audio"]
+    assert link_job["stages"][0] == ["download", "Download audio"]
+    assert file_job["retry_src"] == str(audio) and link_job["retry_src"] == url
+    # Try Again sends retry_src back to /analyze as `url`
+    status, _, _ = post_analyze(server, {"url": file_job["retry_src"], "profile": "standard"})
+    assert status == 303
 
 
 def test_embedded_report_has_no_nav_bar(server):
@@ -432,6 +467,141 @@ def test_embedded_report_has_no_nav_bar(server):
     assert b'class="cx-nav"' in full
     assert status == 200 and b"cx-nav" not in bare and b"report" in bare
     assert bare.startswith(b'<html data-shell="desktop"')  # so the report hides its own brand
+
+
+def test_report_api_returns_everything_the_native_report_needs(server):
+    import os
+
+    import pretty_midi
+
+    root = server.root
+    song = root / "analysis/song-a"
+    (root / "media/Song A.mp3").write_bytes(b"mp3")
+    stems = root / "analysis/stems/htdemucs_6s/Song A"
+    stems.mkdir(parents=True)
+    for name in ("vocals", "drums"):
+        (stems / f"{name}.wav").write_bytes(b"RIFF")
+    song.mkdir(parents=True)
+    (song / "analysis.json").write_text(json.dumps({
+        "input": str(root / "media/Song A.mp3"), "bpm": 150.0, "duration_sec": 30.0, "profile": "quick",
+        "stems_dir": "/gone/stems/Song A",  # stale: falls back to the library's stems folder
+        "key": {"key": "A minor", "confidence": 0.6,
+                "alternatives": [{"key": "A minor"}, {"key": "C major"}, {"key": "E minor"}, {"key": "D minor"}]},
+    }))
+    (song / "ws_cache.json").write_text(json.dumps({
+        "sections": [{"start": 0.0, "end": 10.0, "label": "A"}, {"start": 10.0, "end": 30.0, "label": "B"}],
+        "main_peaks": [0.1, 1.0], "stems": {"drums": {"peaks": [0.5], "duration": 30.0}},
+    }))
+    (song / "chords.json").write_text(json.dumps([
+        {"start": 0.0, "end": 2.0, "chord": "C"}, {"start": 2.0, "end": 2.1, "chord": "G"},  # G is a flicker
+        {"start": 2.1, "end": 4.0, "chord": "Am"}, {"start": 4.0, "end": 6.0, "chord": "F"},
+    ]))
+    (song / "lyrics.json").write_text(json.dumps([{"start": 0.0, "end": 4.0, "text": " hello world", "words": [
+        {"w": "hello", "start": 0.0, "end": 1.0}, {"w": "world", "start": 2.0, "end": 3.0}]}]))
+    (song / "samples").mkdir()
+    (song / "samples/index.json").write_text(json.dumps({"strategy": "curated", "samples": [
+        {"file": "vocals/p1.wav", "stem": "vocals", "mode": "vocal_phrase", "start_sec": 12.0, "dur_sec": 2.0,
+         "score": 0.8},
+        {"file": "drums/hit 1.wav", "stem": "drums", "mode": "oneshot", "start_sec": 1.0, "dur_sec": 0.25},
+        {"file": "drums/loop.wav", "stem": "drums", "mode": "loop", "start_sec": 8.0, "dur_sec": 4.0, "bars": 2},
+        {"stem": "bass"},
+    ]}))
+    (song / "midi").mkdir()
+    pm = pretty_midi.PrettyMIDI()
+    bass = pretty_midi.Instrument(program=33)
+    bass.notes += [pretty_midi.Note(velocity=100, pitch=40 + i, start=i, end=i + 0.5) for i in range(3)]
+    pm.instruments.append(bass)
+    pm.write(str(song / "midi/bass.mid"))
+    (song / "plots").mkdir()
+    (song / "plots/chords.png").write_bytes(b"png")
+    (song / "cover.jpg").write_bytes(b"jpg")
+    # newer than analyze.py and the sample index, so the request doesn't re-render it
+    (song / "report.html").write_text("<html></html>")
+    later = time.time() + 60
+    os.utime(song / "report.html", (later, later))
+
+    status, _, body = request(server, "GET", "/api/report/song-a")
+    assert status == 200
+    data = json.loads(body)
+    assert {k: data[k] for k in ("slug", "title", "key", "alt_keys", "bpm", "half_bpm", "duration", "profile",
+                                 "cover_url", "chord_count")} == {
+        "slug": "song-a", "title": "Song A", "key": "A minor", "alt_keys": ["C major", "E minor"], "bpm": 150.0,
+        "half_bpm": 75, "duration": 30.0, "profile": "quick", "cover_url": "/analysis/song-a/cover.jpg",
+        "chord_count": 3,
+    }
+    assert data["song_dir"] == str(song)
+    assert data["source"] == {"path": str(root / "media/Song A.mp3"), "name": "Song A.mp3", "url": "/media/Song%20A.mp3"}
+    assert data["audio"] == {"url": "/media/Song%20A.mp3", "peaks": [0.1, 1.0]}
+    assert data["sections"] == [{"label": "A", "start": 0.0, "end": 10.0, "color": "#e35d6a"},
+                                {"label": "B", "start": 10.0, "end": 30.0, "color": "#f59e0b"}]
+    stem_url = "/analysis/stems/htdemucs_6s/Song%20A"
+    assert data["stems"] == [
+        {"name": "drums", "url": f"{stem_url}/drums.wav", "path": str(stems / "drums.wav"), "color": "#6c757d",
+         "peaks": [0.5], "duration": 30.0},
+        {"name": "vocals", "url": f"{stem_url}/vocals.wav", "path": str(stems / "vocals.wav"), "color": "#e35d6a",
+         "peaks": [], "duration": 0.0},
+    ]
+    # grouped by stem with drums first, loops leading; the row without a file is skipped
+    assert [(s["label"], s["loop"], s["url"], s["score"]) for s in data["samples"]] == [
+        ("drum loop", True, "/analysis/song-a/samples/drums/loop.wav", None),
+        ("drum hit", False, "/analysis/song-a/samples/drums/hit%201.wav", None),
+        ("vocal phrase", False, "/analysis/song-a/samples/vocals/p1.wav", 0.8),
+    ]
+    assert data["samples"][1] | {"path": ""} == {
+        "file": "drums/hit 1.wav", "label": "drum hit", "stem": "drums", "mode": "oneshot", "loop": False,
+        "start": 1.0, "dur": 0.25, "bars": None, "score": None, "color": "#6c757d",
+        "url": "/analysis/song-a/samples/drums/hit%201.wav", "path": "",
+    }
+    # the flicker merges into C; each chord sits over the word sung when it starts
+    assert [(c["name"], c["start"], c["end"], c["notes"]) for c in data["chords"]] == [
+        ("C", 0.0, 2.1, ["C", "E", "G"]), ("Am", 2.1, 4.0, ["A", "C", "E"]), ("F", 4.0, 6.0, ["F", "A", "C"])]
+    lyric, instr = data["rows"]
+    assert (lyric["kind"], lyric["start"], lyric["end"], lyric["text"]) == ("lyric", 0.0, 4.0, "hello world")
+    assert [w["w"] for w in lyric["words"]] == ["hello", "world"]
+    assert [(c["name"], c["word"]) for c in lyric["chords"]] == [("C", 0), ("Am", 1)]
+    assert (instr["kind"], instr["text"], instr["words"], [c["name"] for c in instr["chords"]]) == (
+        "instr", None, None, ["F"])
+    assert data["midi"] == [{
+        "file": "bass.mid", "track": "bass", "engine": "pyin", "color": "#8b5cf6",
+        "url": "/analysis/song-a/midi/bass.mid", "path": str(song / "midi/bass.mid"),
+        "notes": 3, "parts": [], "minor_parts": 0,
+    }]
+    assert data["charts"] == [{"title": "Chord map", "subtitle": "Chords over time",
+                               "url": "/analysis/song-a/plots/chords.png"}]
+    assert [(f["name"], f["what"], f["url"]) for f in data["files"]["source"]] == [
+        ("Song A.mp3", "Original recording", "/media/Song%20A.mp3"),
+        ("drums.wav", "Drums stem", f"{stem_url}/drums.wav"),
+        ("vocals.wav", "Vocals stem", f"{stem_url}/vocals.wav"),
+    ]
+    assert [f["name"] for f in data["files"]["analysis"]] == ["analysis.json", "chords.json", "lyrics.json"]
+
+    for bad in ("missing", "..", "stems", "%2e%2e", ".hidden"):
+        status, _, body = request(server, "GET", f"/api/report/{bad}")
+        assert status == 404 and json.loads(body)["error"]
+
+
+def test_report_audio_route_converts_sources_the_native_player_cant_open(server):
+    import numpy as np
+    import soundfile as sf
+
+    # ffmpeg reads the content, so a WAV named .ogg stands in for a YouTube download
+    src = server.root / "media/Song B.ogg"
+    sf.write(str(src), np.zeros(4410, dtype="float32"), 44100, format="WAV")
+    write_analysis(server.root, "song-b", str(src))
+    write_analysis(server.root, "song-c", str(server.root / "media/Song C.mp3"))
+    (server.root / "analysis/song-b/ws_cache.json").write_text("{}")  # so the request doesn't render a report
+    (server.root / "media/Song C.mp3").write_bytes(b"mp3")
+
+    status, _, body = request(server, "GET", "/api/report/song-b")
+    assert status == 200 and json.loads(body)["audio"]["url"] == "/api/report/song-b/audio"
+    status, headers, _ = request(server, "GET", "/api/report/song-b/audio")
+    assert (status, headers["Location"]) == (302, "/analysis/song-b/playback.m4a")
+    assert (server.root / "analysis/song-b/playback.m4a").stat().st_size > 0
+    # a format AVFoundation opens goes straight to the original file
+    status, headers, _ = request(server, "GET", "/api/report/song-c/audio")
+    assert (status, headers["Location"]) == (302, "/media/Song%20C.mp3")
+    status, _, _ = request(server, "GET", "/api/report/missing/audio")
+    assert status == 404
 
 
 def test_digitakt_pack_route_builds_a_downloadable_zip_and_rejects_bad_input(server, monkeypatch):

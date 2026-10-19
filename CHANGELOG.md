@@ -2,6 +2,8 @@
 
 ## 2026-10-19
 
+- The native Mac app (`native/build.sh`) runs on its own: like the other Mac app it carries Cipher's source and uv, shares that app's library and Python environment in Application Support, and shows a setup screen with uv's progress on first launch. It also gets a Settings window (library folder, analysis profile), the other app's File, View and Go menus, and a CI build that smoke-tests the server and attaches the zipped app to tagged releases.
+- The native Mac app's report is now fully native: artwork header, stats, a waveform colored by section that you click or drag to seek, stem rows with **Cut More Samples**, sample cards that play and drag out to Finder or a DAW, the lead sheet with a keyboard, MIDI, data files and charts, under a pinned mini player and section picker. **Open in Browser** still shows the web report. It reads the server's new `/api/report/<slug>`, and songs downloaded as WebM play through an AAC copy made once.
 - Give every page a Mac App Store polish. The toolbar shows the page title with a subtitle ("23 songs", "G minor · 89 BPM · 4:11") and holds the page's search field. The library is an artwork grid with search, the job page is a step list with a rainbow progress bar and the log tucked under **Show Log**, samples is a Finder-style list with one filter row, and the report has a compact header, plain-English stats and a **…** menu per stem.
 - Stop a running analysis with **Cancel**, and **Try Again** after a failure.
 - Confirmations are Mac-style alerts with real verbs ("Stop", "Analyze") instead of OK and Cancel.

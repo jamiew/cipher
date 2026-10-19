@@ -1,0 +1,76 @@
+name: Native
+
+# Builds the SwiftUI Mac app (native/), starts its bundled server once with --smoke
+# (a first launch, so this also installs Python and the libraries), and uploads the
+# zipped app. Pushing a v* tag also attaches it to the draft release that the Desktop
+# workflow creates.
+
+on:
+  push:
+    branches: [main, swiftui]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: true
+      - run: native/build.sh
+      - name: Smoke test the built app
+        env:
+          CIPHER_HOME: ${{ runner.temp }}/cipher-home
+        run: |
+          status=0
+          "native/build/Cipher Native.app/Contents/MacOS/Cipher Native" --smoke || status=$?
+          cat "$HOME/Library/Logs/Cipher Native/server.log" 2>/dev/null || true
+          exit $status
+      - name: Zip the app
+        id: zip
+        run: |
+          version=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
+          zip="native/build/Cipher-Native-$version-macos-$(uname -m).zip"
+          # ditto keeps the bundle's permissions and signature intact
+          ditto -c -k --keepParent "native/build/Cipher Native.app" "$zip"
+          echo "path=$zip" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cipher-native-macos
+          path: ${{ steps.zip.outputs.path }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: cipher-native-macos
+          path: dist
+      - name: Attach to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # the Desktop workflow drafts the release once its three builds pass, so wait for it
+          for _ in $(seq 1 90); do
+            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+              gh release upload "$GITHUB_REF_NAME" dist/*.zip --clobber
+              exit 0
+            fi
+            sleep 60
+          done
+          echo "No release for $GITHUB_REF_NAME after 90 minutes; is the Desktop workflow failing?"
+          exit 1

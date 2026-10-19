@@ -86,7 +86,7 @@ struct AnalyzeSheet: View {
             .padding([.horizontal, .bottom], 20)
         }
         .frame(width: 480)
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .mpeg4Movie, .movie]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: Self.audioTypes) { result in
             if case let .success(picked) = result {
                 file = picked
                 url = ""
@@ -113,4 +113,7 @@ struct AnalyzeSheet: View {
             }
         }
     }
+
+    /// The file types /upload takes; ".mov" and other movies would be refused there.
+    private static let audioTypes: [UTType] = AppModel.audioExtensions.sorted().compactMap { UTType(filenameExtension: $0) }
 }

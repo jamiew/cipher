@@ -17,7 +17,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// `Cipher Native --smoke` (used by CI) checks the server headlessly; anything else opens the app.
 @main
+enum CipherMain {
+    @MainActor static func main() {
+        if CommandLine.arguments.contains("--smoke") {
+            Smoke.run()
+        }
+        CipherApp.main()
+    }
+}
+
 struct CipherApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
@@ -34,6 +44,11 @@ struct CipherApp: App {
         }
         .defaultSize(width: 1180, height: 760)
         .commands { CipherCommands(model: model) }
+
+        Settings {
+            SettingsView()
+                .environment(model)
+        }
     }
 }
 
@@ -48,13 +63,23 @@ struct CipherCommands: Commands {
         ToolbarCommands()
         InspectorCommands()
 
+        CommandGroup(replacing: .appInfo) {
+            Button("About Cipher Native") { Self.showAbout() }
+        }
+
         CommandGroup(replacing: .newItem) {
             Button("Analyze Song…") { model.showAnalyzeSheet() }
                 .keyboardShortcut("n")
                 .disabled(!ready)
-            Button("Analyze Audio File…") { model.showAnalyzeSheet(withFile: true) }
+            Button("Analyze File…") { model.showAnalyzeSheet(withFile: true) }
                 .keyboardShortcut("o")
                 .disabled(!ready)
+            Button("Analyze Link from Clipboard") { model.analyzeClipboard() }
+                .keyboardShortcut("v", modifiers: [.command, .shift])
+                .disabled(!ready)
+            Divider()
+            Button("Show Library in Finder") { model.showLibraryInFinder() }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
         }
 
         CommandGroup(after: .pasteboard) {
@@ -64,7 +89,7 @@ struct CipherCommands: Commands {
         }
 
         CommandGroup(before: .sidebar) {
-            Button("Refresh") { Task { await model.refresh() } }
+            Button("Reload") { Task { await model.refresh() } }
                 .keyboardShortcut("r")
                 .disabled(!ready)
             Divider()
@@ -112,6 +137,69 @@ struct CipherCommands: Commands {
             Button("Send to Digitakt") { Task { await model.sendPack() } }
                 .disabled(model.area != .digitakt || model.builtPack == nil || model.device?.device == nil || model.packBusy)
         }
+
+        // there's no help book, so drop the item that only says help isn't available
+        CommandGroup(replacing: .help) {}
+    }
+
+    /// The standard About panel with the app icon, version and copyright. The empty build
+    /// version keeps AppKit from adding "(0.1.1)" after the version.
+    static func showAbout() {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "Cipher Native",
+            .applicationIcon: NSApp.applicationIconImage as Any,
+            .applicationVersion: version,
+            .version: "",
+            NSApplication.AboutPanelOptionKey(rawValue: "Copyright"): "© 2026 Jamie Wilkinson",
+        ])
+        NSApp.activate()
+    }
+}
+
+extension AppModel {
+    /// File > Analyze Link from Clipboard: queue the copied link with the default profile.
+    func analyzeClipboard() {
+        let text = (NSPasteboard.general.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let link = URL(string: text), let scheme = link.scheme?.lowercased(), ["http", "https"].contains(scheme) else {
+            alert = "No YouTube link on the clipboard."
+            return
+        }
+        let profile = UserDefaults.standard.string(forKey: "profile") ?? "standard"
+        Task {
+            do { try await analyze(url: text, profile: profile) } catch { alert = error.localizedDescription }
+        }
+    }
+
+    func showLibraryInFinder() {
+        NSWorkspace.shared.open(dataRoot ?? server.dataHome)
+    }
+}
+
+/// `Cipher Native --smoke`: start the server (installing Python first if needed) with no
+/// window, check /api/library answers, print the result and quit. CI runs this on the built app.
+@MainActor
+enum Smoke {
+    static func run() -> Never {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        let server = Server()
+        print("smoke: data in \(server.dataHome.path), log in \(server.logURL.path)")
+        Task {
+            var status: Int32 = 1
+            do {
+                let runtime = try Server.runtime()
+                print("smoke: runtime \(runtime)")
+                let base = try await server.start()
+                let library = try await API(base: base).get("/api/library", as: Library.self)
+                print("smoke: ok, \(library.songs.count) songs in \(library.root)")
+                status = 0
+            } catch {
+                print("smoke: failed: \(error.localizedDescription)")
+            }
+            server.stop()
+            exit(status)
+        }
+        dispatchMain()
     }
 }
 

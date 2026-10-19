@@ -63,6 +63,7 @@ struct ContentView: View {
 
 struct Sidebar: View {
     @Environment(AppModel.self) private var model
+    @State private var cancelTarget: Job?
 
     var body: some View {
         @Bindable var model = model
@@ -77,12 +78,38 @@ struct Sidebar: View {
             if !model.activity.isEmpty {
                 Section("Activity") {
                     ForEach(model.activity) { job in
-                        JobRow(job: job).tag(Route.job(job.id))
+                        JobRow(job: job)
+                            .tag(Route.job(job.id))
+                            .contextMenu { menu(for: job) }
                     }
                 }
             }
         }
         .listStyle(.sidebar)
+        .confirmationDialog("Stop analyzing “\(cancelTarget.map(model.jobTitle) ?? "")”?",
+                            isPresented: Binding(get: { cancelTarget != nil }, set: { if !$0 { cancelTarget = nil } }),
+                            presenting: cancelTarget) { job in
+            Button("Stop", role: .destructive) { Task { await model.cancelJob(job.id) } }
+            Button("Keep Going", role: .cancel) {}
+        } message: { _ in
+            Text("The steps that already finished are kept.")
+        }
+    }
+
+    @ViewBuilder private func menu(for job: Job) -> some View {
+        if job.isActive {
+            Button("Cancel") { cancelTarget = job }
+        }
+        if (job.isFailed || job.isCanceled) && job.retrySrc?.isEmpty == false {
+            Button("Try Again") { Task { await model.retryJob(job) } }
+        }
+        if let slug = job.slug, job.reportUrl != nil {
+            Button("Open Report") { model.navigate(to: .song(slug)) }
+        }
+        Button("Show Log") {
+            model.expandLogForJob = job.id
+            model.navigate(to: .job(job.id))
+        }
     }
 
     private func badge(for area: Area) -> Int {
@@ -100,22 +127,19 @@ struct JobRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            icon.frame(width: 16)
-            VStack(alignment: .leading, spacing: 3) {
+            icon.frame(width: 16, height: 16)
+            VStack(alignment: .leading, spacing: 1) {
                 Text(model.jobTitle(job)).lineLimit(1)
-                if job.isActive {
-                    ProgressView(value: min(max(job.progress ?? 0, 0), 100), total: 100)
-                        .controlSize(.small)
-                        .progressViewStyle(.linear)
-                    Text((job.message ?? job.stage ?? job.status).capitalizedFirst)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else if let started = job.startedDate {
-                    Text(started, format: .relative(presentation: .named))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Group {
+                    if let line = job.statusLine {
+                        Text(line)
+                    } else if let date = job.endedDate ?? job.startedDate {
+                        Text(date, format: .relative(presentation: .named))
+                    }
                 }
+                .font(.caption)
+                .foregroundStyle(job.isFailed ? Color.red : Color.secondary)
+                .lineLimit(1)
             }
         }
         .padding(.vertical, 2)
@@ -123,16 +147,24 @@ struct JobRow: View {
     }
 
     @ViewBuilder private var icon: some View {
-        switch job.status {
-        case "queued", "running": ProgressView().controlSize(.mini)
-        case "done": Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
-        default: Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+        if job.status == "running", job.progressPercent > 0 {
+            ProgressView(value: job.progressPercent, total: 100)
+                .progressViewStyle(.circular)
+                .controlSize(.mini)
+                .accessibilityLabel("\(Int(job.progressPercent)) percent")
+        } else if job.isActive {
+            ProgressView().controlSize(.mini)
+        } else if job.isFailed {
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+                .accessibilityLabel("Failed")
+        } else if job.isCanceled {
+            Image(systemName: "stop.circle").foregroundStyle(.secondary)
+                .accessibilityLabel("Canceled")
+        } else {
+            Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+                .accessibilityLabel("Finished")
         }
     }
-}
-
-extension String {
-    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 // MARK: - Detail
@@ -143,17 +175,9 @@ struct Detail: View {
     var body: some View {
         switch model.phase {
         case .starting:
-            ProgressView("Starting Cipher…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            StartupView()
         case let .failed(message):
-            ContentUnavailableView {
-                Label("Cipher Couldn't Start", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message).textSelection(.enabled)
-            } actions: {
-                Button("Try Again") { Task { await model.start() } }
-                Button("Show Log") { NSWorkspace.shared.open(model.server.logURL) }
-            }
+            StartupFailedView(message: message)
         case .ready:
             switch model.route {
             case .area(.library): LibraryView()
