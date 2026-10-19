@@ -22,31 +22,32 @@ _NAV_LINKS = (("Library", "/"), ("Samples", "/samples"), ("Digitakt Packs", "/di
 
 _NAV_STYLE = """<style>
 :root{--rainbow:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff)}
-.cx-nav{display:flex;align-items:center;gap:0.9rem;padding:0.45rem 1.2rem 0.5rem;background:#f5f6fa var(--rainbow) no-repeat bottom/100% 2px;
-  font:0.82rem 'JetBrains Mono',ui-monospace,monospace;color:#545866;position:relative;z-index:50}
+/* px, not rem: the pages set different root font sizes, and the strip should look the same on all of them */
+.cx-nav{display:flex;align-items:center;gap:14px;height:32px;padding:0 18px 2px;box-sizing:border-box;background:#f5f6fa var(--rainbow) no-repeat bottom/100% 2px;
+  font:12px/1 'JetBrains Mono',ui-monospace,monospace;color:#545866;position:relative;z-index:50}
 .cx-nav a,.cx-nav button{color:#545866;text-decoration:none;background:none;border:0;padding:0;font:inherit;cursor:pointer}
 .cx-nav a:hover,.cx-nav button:hover{color:#6a4fd8}
-.cx-nav .cx-crumb{display:flex;align-items:center;gap:0.4rem;min-width:0;overflow:hidden;white-space:nowrap}
-.cx-nav .cx-crumb span{color:#16171d}
-.cx-nav .cx-dbg{margin-left:auto;color:#8a8fa0;font-size:0.72rem;white-space:nowrap}
-.cx-nav .cx-links{display:flex;gap:0.9rem}
-.cx-nav .cx-links a[aria-current]{color:#6a4fd8}
-.cx-nav .cx-links a[aria-current]::before{content:'▸'}
-@media (max-width:720px){.cx-nav .cx-dbg{display:none}}
+.cx-nav .cx-crumb{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;white-space:nowrap}
+.cx-nav .cx-crumb span{color:#16171d;overflow:hidden;text-overflow:ellipsis}
+.cx-nav .cx-links{display:flex;gap:14px;margin-left:auto;flex:none}
+/* underline, not a prefix glyph, so the links don't shift from page to page */
+.cx-nav .cx-links a[aria-current]{color:#6a4fd8;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.5px}
 @media (prefers-color-scheme:dark){
   .cx-nav{background-color:#24252c;color:#b0b3bf}
   .cx-nav a,.cx-nav button{color:#b0b3bf}
   .cx-nav a:hover,.cx-nav button:hover,.cx-nav .cx-links a[aria-current]{color:#a99bff}
   .cx-nav .cx-crumb span{color:#ececf1}
-  .cx-nav .cx-dbg{color:#8a8e9b}
 }
 </style>"""
 
-# The page name decodes out of random glyphs, and a status readout ticks fps and the clock.
+# Back shows only when the previous page was one of ours, so it never leads off-site or
+# to a blank tab. On sub-pages the page name decodes out of random glyphs.
 _NAV_SCRIPT = """<script>
 (() => {
   const back = document.querySelector('.cx-back');
-  if (history.length < 2) back.hidden = true;
+  let fromHere = false;
+  try { fromHere = history.length > 1 && new URL(document.referrer).origin === location.origin; } catch {}
+  back.hidden = !fromHere;
   back.addEventListener('click', () => history.back());
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const GLYPHS = '░▒▓█/\\\\|<>=+*#%@0123456789ABCDEFXYZ';
@@ -59,16 +60,6 @@ _NAV_SCRIPT = """<script>
       if (tick - 4 >= text.length) { el.textContent = text; clearInterval(id); }
     }, 28);
   }
-  const dbg = document.querySelector('.cx-dbg');
-  let frames = 0, last = performance.now();
-  (function count(now) {
-    frames++;
-    if (now - last >= 1000) {
-      dbg.textContent = `${Math.round(frames * 1000 / (now - last))}fps · ${new Date().toTimeString().slice(0, 8)}`;
-      frames = 0; last = now;
-    }
-    requestAnimationFrame(count);
-  })(last);
 })();
 </script>"""
 
@@ -441,16 +432,16 @@ def nav_bar(here: str, shell: str | None = None, recent: list[tuple[str, str]] |
                 '<div class="cx-search"></div>'
                 f'<a class="cx-add" href="/" title="Analyze a song ({mod}O for a file)" aria-label="Analyze a song">{_icon("add")}</a>'
                 f'</nav>{_BAR_SCRIPT}{keys}')
-    # the window or tab title already says Cipher, so the crumb only names sub-pages
-    crumb = f'<a href="/">library</a> / <span>{html.escape(here)}</span>' if here != "Library" else ""
+    # the links already mark the app's areas, so the crumb only names pages below them
+    areas = {label for label, _ in _NAV_LINKS}
+    crumb = f'<a href="/">library</a> / <span>{html.escape(here)}</span>' if here not in areas else ""
     links = "".join(
         f'<a href="{href}"{" aria-current=page" if label == here else ""}>{label.lower()}</a>'
         for label, href in _NAV_LINKS
     )
     return (f'{_NAV_STYLE}<nav class="cx-nav" aria-label="Site">'
-            f'<button class="cx-back" type="button" title="Back (⌘[)">‹ back</button>'
-            f'<div class="cx-crumb">{crumb}</div>'
-            f'<span class="cx-dbg" aria-hidden="true"></span><div class="cx-links">{links}</div></nav>'
+            f'<button class="cx-back" type="button" title="Back (⌘[)" hidden>‹ back</button>'
+            f'<div class="cx-crumb">{crumb}</div><div class="cx-links">{links}</div></nav>'
             f'{_NAV_SCRIPT}{keys}')
 
 

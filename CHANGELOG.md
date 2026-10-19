@@ -2,6 +2,7 @@
 
 ## 2026-10-19
 
+- Tidy the browser nav: the same 12px size on every page, **‹ back** only when the last page was a Cipher page, a breadcrumb only on song and job pages, and no fps/clock readout.
 - Give every page a Mac App Store polish. The toolbar shows the page title with a subtitle ("23 songs", "G minor · 89 BPM · 4:11") and holds the page's search field. The library is an artwork grid with search, the job page is a step list with a rainbow progress bar and the log tucked under **Show Log**, samples is a Finder-style list with one filter row, and the report has a compact header, plain-English stats and a **…** menu per stem.
 - Stop a running analysis with **Cancel**, and **Try Again** after a failure.
 - Confirmations are Mac-style alerts with real verbs ("Stop", "Analyze") instead of OK and Cancel.
