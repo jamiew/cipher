@@ -430,7 +430,8 @@ def _on_main(fn: Callable[[], Any]) -> Any:
 def _smoke_http(url: str, desktop: bool) -> bool:
     with urllib.request.urlopen(url, timeout=SMOKE_TIMEOUT_S) as resp:
         page = resp.read().decode()
-    ok = f"<title>{HOME_TITLE}</title>" in page and (('data-shell="desktop"' in page) == desktop)
+    # look at the <html> tag itself: the pages' CSS mentions data-shell="desktop" too
+    ok = f"<title>{HOME_TITLE}</title>" in page and (('<html data-shell="desktop"' in page) == desktop)
     print(f"smoke: homepage over HTTP {'ok' if ok else 'missing title or wrong chrome'}")
     return ok
 
