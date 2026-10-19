@@ -355,53 +355,101 @@ JOB_STAGES = (
 
 
 def render_job_log(job: dict) -> str:
-    """Terminal-style job viewer. While the job runs it polls /api/status for the stage
-    and progress, and the log tail; on success it jumps to the song's report."""
+    """Job viewer: a native header with the stage checklist and progress, over a console
+    log. While the job runs it polls /api/status for the stage and progress, and the log
+    tail; on success it jumps to the song's report."""
     log_path = Path(job["log"])
     log_label = log_path.relative_to(ROOT) if log_path.is_relative_to(ROOT) else log_path
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>job {job['id']} · {html.escape(str(job['url']))}</title>
 <style>
-  body {{ background:#16171d; color:#e8e9ef; margin:0; font-family:'JetBrains Mono',ui-monospace,monospace; font-size:14.5px; line-height:1.55; }}
-  header {{ padding:1.1rem 1.6rem 1.2rem; border-bottom:1px solid #2a2c36; background:#1c1d24; display:grid; grid-template-columns:auto 1fr; gap:0.4rem 2.2rem; }}
-  .banner {{ margin:0; padding:0; font-size:12px; line-height:1.15; white-space:pre; font-weight:700;
+  :root {{
+    color-scheme:light dark;
+    --paper:#fcfcfe; --paper-2:#f5f6fa; --paper-3:#eceef5;
+    --ink:#16171d; --ink-soft:#545866; --ink-faint:#6e7280;
+    --rule:#d9dce6; --rule-soft:#e8eaf1;
+    --accent:#6a4fd8; --accent-2:#d6488a; --gold:#f2994a; --gold-soft:#fdf0e3;
+    --ok:#28a745; --bad:#e0453a;
+    --ui:-apple-system,BlinkMacSystemFont,system-ui,'Segoe UI',sans-serif;
+    /* the log is a console, so it keeps dark console colours in both modes */
+    --con-bg:#1c1d22; --con-ink:#ececf1; --con-dim:#8a8e9b; --con-bad:#ff7b72; --con-step:#f08ab8; --con-arrow:#ffe27a;
+  }}
+  @media (prefers-color-scheme: dark) {{
+    :root {{
+      --paper:#1c1d22; --paper-2:#24252c; --paper-3:#2c2e36;
+      --ink:#ececf1; --ink-soft:#b0b3bf; --ink-faint:#8a8e9b;
+      --rule:#3a3d48; --rule-soft:#2e3039;
+      --accent:#a99bff; --accent-2:#f08ab8; --gold:#ffb86b; --gold-soft:#4a3d24;
+      --ok:#8fe3a1; --bad:#ff7b72;
+      --con-bg:#16171b;
+    }}
+  }}
+  body {{ background:var(--con-bg); color:var(--ink); margin:0; font:13px/1.45 var(--ui); -webkit-font-smoothing:antialiased; }}
+  header {{ padding:18px 24px 16px; border-bottom:1px solid var(--rule); background:var(--paper-2); color:var(--ink);
+    display:grid; grid-template-columns:1fr auto; gap:4px 24px; }}
+  .head {{ min-width:0; }}
+  h1 {{ margin:0 0 3px; font:600 17px/1.3 var(--ui); overflow-wrap:anywhere; display:flex; align-items:center; gap:10px; }}
+  .meta {{ font-size:12px; color:var(--ink-soft); font-variant-numeric:tabular-nums; }}
+  .meta code {{ font:11.5px ui-monospace,Menlo,monospace; }}
+  /* a small rainbow wordmark, the page's one flourish */
+  .banner {{ margin:0; padding:0; font:700 7px/1.15 ui-monospace,Menlo,monospace; white-space:pre; align-self:start; opacity:0.85;
     background:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff,#ff8fab); background-size:300% 100%;
     -webkit-background-clip:text; background-clip:text; color:transparent; animation:shimmer 6s linear infinite; }}
+  @media (prefers-color-scheme: light) {{ .banner {{ filter:saturate(1.6) brightness(0.82); }} }}
   @keyframes shimmer {{ to {{ background-position:-300% 0; }} }}
-  .head {{ min-width:0; }}
-  h1 {{ margin:0 0 0.25rem; font-size:1rem; font-weight:500; overflow-wrap:anywhere; display:flex; align-items:center; gap:0.7rem; }}
-  .meta {{ font-size:0.82rem; color:#9a9eae; }}
-  .badge {{ display:inline-block; padding:1px 8px; background:#9a9eae; color:#16171d; font-weight:700; text-transform:uppercase; letter-spacing:0.1em; font-size:0.72rem; }}
-  .badge.queued, .badge.running {{ background:#f2994a; }}
-  .badge.done {{ background:#6fae7b; }}
-  .badge.error {{ background:#e0645a; }}
-  .eq {{ color:#f2994a; letter-spacing:1px; }}
-  a {{ color:#f2994a; }}
-  .stages {{ grid-column:1 / -1; margin:0.7rem 0 0; display:grid; grid-template-columns:repeat(auto-fill,minmax(13.5rem,1fr)); gap:0.15rem 1.4rem; font-size:0.86rem; }}
-  .stages div {{ color:#5f6372; white-space:nowrap; }}
-  .stages .done {{ color:#8fbf98; }}
-  .stages .now {{ color:#f0d48a; }}
-  .stages .t {{ color:#6c7080; margin-left:0.4rem; }}
-  .meter {{ grid-column:1 / -1; margin-top:0.5rem; white-space:pre; color:#f2994a; font-size:0.9rem; overflow:hidden; }}
-  .meter .msg {{ color:#e8e9ef; }}
-  .error {{ grid-column:1 / -1; margin-top:0.6rem; padding:0.6rem 0.8rem; border-left:3px solid #e0645a; background:#2a1c24; color:#f2b8b0; white-space:pre-wrap; }}
-  pre#log {{ margin:0; padding:1.2rem 1.6rem 3rem; white-space:pre-wrap; word-wrap:break-word; font-size:0.9rem; }}
-  #log .arrow {{ color:#e9c46a; }}
-  #log .step {{ color:#f08a7e; font-weight:700; }}
-  #log .dim {{ color:#6c7080; }}
-  #log .bad {{ color:#e0645a; }}
-  .cursor {{ display:inline-block; width:0.6em; background:#f2994a; animation:blink 1s steps(1) infinite; }}
-  @keyframes blink {{ 50% {{ opacity:0; }} }}
-  @media (max-width:720px) {{ header {{ grid-template-columns:1fr; }} .banner {{ font-size:9px; }} }}
+  .badge {{ flex:none; padding:2px 9px; border-radius:999px; font:600 11px/1.4 var(--ui); text-transform:capitalize;
+    color:var(--ink-soft); background:var(--paper-3); }}
+  .badge.queued, .badge.running {{ color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); }}
+  .badge.done {{ color:var(--ok); background:color-mix(in srgb,var(--ok) 16%,transparent); }}
+  .badge.error, .badge.interrupted {{ color:var(--bad); background:color-mix(in srgb,var(--bad) 16%,transparent); }}
+  a {{ color:var(--accent); }}
+
+  /* progress: a native-style determinate bar with a status line under it */
+  .progress {{ grid-column:1 / -1; margin-top:12px; height:6px; border-radius:3px; background:var(--rule-soft); overflow:hidden; }}
+  .progress span {{ display:block; height:100%; width:0; border-radius:3px; background:var(--accent); transition:width 0.4s ease; }}
+  @supports (color:AccentColor) {{ html[data-shell="desktop"] .progress span {{ background:AccentColor; }} }}
+  .progress.done span {{ background:var(--ok); }}
+  .progress.failed span {{ background:var(--bad); }}
+  /* still waiting for a first percentage: a soft sweep instead of an empty bar */
+  .progress.waiting span {{ width:30% !important; animation:sweep 1.3s ease-in-out infinite; }}
+  @keyframes sweep {{ from {{ transform:translateX(-100%); }} to {{ transform:translateX(340%); }} }}
+  .status {{ grid-column:1 / -1; display:flex; gap:8px; font-size:12px; color:var(--ink-soft); font-variant-numeric:tabular-nums; }}
+  .status #pct {{ color:var(--ink); font-weight:500; min-width:2.6em; }}
+
+  /* stage checklist */
+  .stages {{ grid-column:1 / -1; margin:12px 0 2px; padding:0; list-style:none; display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:6px 20px; }}
+  .stages li {{ display:flex; align-items:center; gap:8px; color:var(--ink-faint); white-space:nowrap; }}
+  .stages li.done {{ color:var(--ink); }}
+  .stages li.now {{ color:var(--ink); font-weight:500; }}
+  .stages li.failed {{ color:var(--bad); font-weight:500; }}
+  .stages .t {{ margin-left:auto; font-size:11px; color:var(--ink-faint); font-weight:400; font-variant-numeric:tabular-nums; }}
+  .ic {{ flex:none; width:15px; height:15px; border-radius:50%; box-sizing:border-box; border:1.5px solid var(--rule); display:inline-flex; align-items:center; justify-content:center; }}
+  .done .ic {{ border:0; background:var(--ok); }}
+  .done .ic::after {{ content:""; width:7px; height:4px; margin-top:-2px; border:solid var(--paper); border-width:0 0 1.6px 1.6px; transform:rotate(-45deg); }}
+  .now .ic {{ border-color:color-mix(in srgb,var(--accent) 25%,transparent); border-top-color:var(--accent); animation:spin 0.8s linear infinite; }}
+  .failed .ic {{ border:0; background:var(--bad); color:var(--paper); font:700 10px/1 var(--ui); }}
+  .failed .ic::after {{ content:"!"; }}
+  @keyframes spin {{ to {{ transform:rotate(360deg); }} }}
+
+  #error {{ grid-column:1 / -1; margin-top:10px; padding:8px 12px; border-radius:8px; background:color-mix(in srgb,var(--bad) 12%,transparent);
+    color:var(--ink); font:12px/1.45 ui-monospace,Menlo,monospace; white-space:pre-wrap; }}
+  pre#log {{ margin:0; padding:16px 24px 3rem; background:var(--con-bg); color:var(--con-ink); white-space:pre-wrap; word-wrap:break-word;
+    font:13px/1.55 'JetBrains Mono',ui-monospace,Menlo,monospace; }}
+  #log .arrow {{ color:var(--con-arrow); }}
+  #log .step {{ color:var(--con-step); font-weight:700; }}
+  #log .dim {{ color:var(--con-dim); }}
+  #log .bad {{ color:var(--con-bad); }}
+  @media (max-width:720px) {{ header {{ grid-template-columns:1fr; padding:14px 14px 12px; }} .banner {{ display:none; }} pre#log {{ padding:12px 14px 3rem; }} }}
 </style></head><body>
 <header>
-  <pre class="banner" aria-hidden="true">{html.escape(JOB_BANNER)}</pre>
   <div class="head">
-    <h1><span class="badge" id="badge"></span><span class="eq" id="eq" aria-hidden="true"></span>{html.escape(str(job['url']))}</h1>
-    <div class="meta">job <code>{job['id']}</code> · <span id="elapsed"></span> · pid <span id="pid">–</span> · log <code>{html.escape(str(log_label))}</code></div>
+    <h1><span class="badge" id="badge"></span>{html.escape(str(job['url']))}</h1>
+    <div class="meta">Job <code>{job['id']}</code> · <span id="elapsed"></span> · PID <span id="pid">–</span> · Log <code>{html.escape(str(log_label))}</code></div>
   </div>
-  <div class="stages" id="stages"></div>
-  <div class="meter" id="meter"></div>
+  <pre class="banner" aria-hidden="true">{html.escape(JOB_BANNER)}</pre>
+  <ul class="stages" id="stages"></ul>
+  <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span id="bar"></span></div>
+  <div class="status"><span id="pct"></span><span id="msg"></span></div>
   <div class="error" id="error" hidden></div>
 </header>
 <pre id="log">loading…</pre>
@@ -409,7 +457,8 @@ def render_job_log(job: dict) -> str:
 const jid = {json.dumps(job['id'])};
 const STAGES = {json.dumps(JOB_STAGES)};
 const $ = (id) => document.getElementById(id);
-const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏', EQ = '▁▂▃▄▅▆▇█';
+// the spinner is a CSS animation; a negative delay keeps its phase steady when the list is redrawn
+const spinDelay = () => `animation-delay:-${{((performance.now() / 1000) % 0.8).toFixed(3)}}s`;
 const seen = {{}};  // stage -> first time we saw it, for per-stage timings
 let job = null, timer = null, frame = 0;
 const esc = s => s.replace(/[&<>]/g, c => ({{'&': '&amp;', '<': '&lt;', '>': '&gt;'}})[c]);
@@ -424,13 +473,13 @@ function colour(line) {{
   return e;
 }}
 
-// redrawn ~8 times a second so the spinner, equalizer and cursor feel alive
+// redrawn ~8 times a second so the timers and spinner stay current
 function paint() {{
   frame++;
   if (!job) return;
   const live = job.status === 'queued' || job.status === 'running';
+  const failed = job.status === 'error' || job.status === 'interrupted';
   const now = Date.now() / 1000;
-  $('eq').textContent = live ? Array.from({{length: 10}}, (_, i) => EQ[Math.floor((Math.sin(frame * 0.6 + i * 1.3) * 0.5 + 0.5) * (Math.sin(frame * 0.23 + i) * 0.5 + 0.5) * 7.99)]).join('') : '';
   $('elapsed').textContent = mmss((job.ended || now) - job.started);
   const order = STAGES.map(s => s[0]).filter(s => job.is_url || s !== 'download');
   const at = job.status === 'done' ? order.length : order.indexOf(job.stage);
@@ -438,14 +487,17 @@ function paint() {{
     const label = STAGES.find(x => x[0] === s)[1];
     const next = seen[order[i + 1]] || (job.ended || now);
     const took = seen[s] && i < at ? `<span class="t">${{mmss(next - seen[s])}}</span>` : '';
-    if (i < at) return `<div class="done">[✓] ${{label}}${{took}}</div>`;
-    if (i === at && live) return `<div class="now">[${{SPIN[frame % SPIN.length]}}] ${{label}}<span class="t">${{seen[s] ? mmss(now - seen[s]) : ''}}</span></div>`;
-    return `<div>[ ] ${{label}}</div>`;
+    if (i < at) return `<li class="done"><i class="ic"></i>${{label}}${{took}}</li>`;
+    if (i === at && live) return `<li class="now"><i class="ic" style="${{spinDelay()}}"></i>${{label}}<span class="t">${{seen[s] ? mmss(now - seen[s]) : ''}}</span></li>`;
+    if (i === at && failed) return `<li class="failed"><i class="ic"></i>${{label}}</li>`;
+    return `<li><i class="ic"></i>${{label}}</li>`;
   }}).join('');
-  const p = job.status === 'done' ? 100 : (job.progress || 0), cells = 36, full = Math.round(p / 100 * cells);
-  const bar = '█'.repeat(full) + (full < cells ? (live && frame % 2 ? '▓' : '▒') : '') + '░'.repeat(Math.max(0, cells - full - 1));
-  const msg = job.status === 'done' ? 'done. opening the report…' : (job.message || job.stage || job.status);
-  $('meter').innerHTML = `${{bar}} ${{String(p).padStart(3)}}%  <span class="msg">${{esc(String(msg))}}</span>` + (live ? ' <span class="cursor">&nbsp;</span>' : '');
+  const p = job.status === 'done' ? 100 : (job.progress || 0);
+  $('progress').className = 'progress' + (job.status === 'done' ? ' done' : failed ? ' failed' : live && !p ? ' waiting' : '');
+  $('progress').setAttribute('aria-valuenow', p);
+  $('bar').style.width = p + '%';
+  $('pct').textContent = p + '%';
+  $('msg').textContent = job.status === 'done' ? 'Done. Opening the report…' : String(job.message || job.stage || job.status);
 }}
 
 async function refresh() {{
@@ -621,7 +673,9 @@ def render_homepage(port: int = 8765) -> str:
                     f'<span class="job-meta">{meta}</span>{progress}</a>')
 
         cards = "".join(render_card(j) for j in [*active_jobs, *done_recent])
-        jobs_html = f'<section class="jobs"><h2>Recent jobs</h2><div class="job-row">{cards}</div></section>'
+        n_jobs = len(active_jobs) + len(done_recent)
+        jobs_html = (f'<section class="jobs"><div class="sec-head"><h2 class="small">Recent Jobs</h2>'
+                     f'<span class="count">{n_jobs}</span></div><div class="job-row">{cards}</div></section>')
 
     suggestion_cards = "".join(
         f'<form method="POST" action="/analyze">'
@@ -640,110 +694,134 @@ def render_homepage(port: int = 8765) -> str:
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,{FAVICON_SVG}">
 <style>
   :root {{
+    color-scheme:light dark;
     --paper:#fcfcfe; --paper-2:#f5f6fa; --paper-3:#eceef5;
     --ink:#16171d; --ink-soft:#545866; --ink-faint:#6e7280;
     --rule:#d9dce6; --rule-soft:#e8eaf1;
-    --accent:#6a4fd8; --gold:#f2994a;
+    --accent:#6a4fd8; --accent-2:#d6488a; --gold:#f2994a; --gold-soft:#fdf0e3;
     --rainbow:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff);
+    /* page-local: text on an accent fill, and card shadows that read on both backgrounds */
+    --on-accent:#fff;
+    --card-shadow:0 1px 2px rgba(0,0,0,0.06),0 2px 8px rgba(0,0,0,0.04);
+    --card-shadow-hover:0 2px 4px rgba(0,0,0,0.08),0 8px 24px rgba(0,0,0,0.08);
+    --ui:-apple-system,BlinkMacSystemFont,system-ui,'Segoe UI',sans-serif;
+  }}
+  @media (prefers-color-scheme: dark) {{
+    :root {{
+      --paper:#1c1d22; --paper-2:#24252c; --paper-3:#2c2e36;
+      --ink:#ececf1; --ink-soft:#b0b3bf; --ink-faint:#8a8e9b;
+      --rule:#3a3d48; --rule-soft:#2e3039;
+      --accent:#a99bff; --accent-2:#f08ab8; --gold:#ffb86b; --gold-soft:#4a3d24;
+      --on-accent:#16171d;
+      --card-shadow:0 1px 2px rgba(0,0,0,0.35),0 2px 8px rgba(0,0,0,0.25);
+      --card-shadow-hover:0 2px 4px rgba(0,0,0,0.4),0 10px 28px rgba(0,0,0,0.4);
+    }}
   }}
   *{{box-sizing:border-box}}
-  html,body{{background:var(--paper);color:var(--ink);margin:0;font-family:'Instrument Sans',system-ui,sans-serif;font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}}
-  body{{background-image:radial-gradient(ellipse at 15% 0%, rgba(242,153,74,0.05), transparent 55%),radial-gradient(ellipse at 85% 100%, rgba(106,79,216,0.03), transparent 55%);background-attachment:fixed}}
+  html,body{{background:var(--paper);color:var(--ink);margin:0;font-family:var(--ui);font-size:13px;line-height:1.45;-webkit-font-smoothing:antialiased}}
   .wrap{{max-width:1240px;margin:0 auto;padding:0.6rem 2.5rem 6rem}}
 
   /* MASTHEAD: wide, short animation plus a console readout */
   .mast{{display:flex;gap:1.4rem;align-items:center;height:84px;margin:0.4rem 0 1.4rem;border-bottom:1px solid var(--rule-soft)}}
   .mast-art{{flex:1;min-width:0;height:100%;display:block}}
-  .mast-info{{margin:0;font:0.66rem/1.55 'JetBrains Mono',ui-monospace,monospace;color:var(--ink-soft);text-align:right;white-space:pre}}
+  .mast-info{{margin:0;font:10.5px/1.55 'JetBrains Mono',ui-monospace,Menlo,monospace;color:var(--ink-soft);text-align:right;white-space:pre}}
 
-  /* ANALYZE: the main thing to do here, so it leads the page */
-  .new-form{{position:relative;margin:0.4rem 0 2.2rem;padding:1.8rem 2rem 1.5rem;border-radius:18px;border:2px solid transparent;
-    background:linear-gradient(var(--paper),var(--paper)) padding-box,var(--rainbow) border-box;box-shadow:0 10px 40px -18px rgba(106,79,216,0.35)}}
-  .new-form h2{{margin:0 0 0.2rem;font-family:'Fraunces',Georgia,serif;font-weight:400;font-size:2rem;letter-spacing:-0.02em;color:var(--ink)}}
-  .new-form .sub{{margin:0 0 1.1rem;color:var(--ink-soft);font-size:0.98rem}}
-  .new-form .row{{display:flex;gap:0.7rem;align-items:stretch}}
-  .new-form input[type=url]{{flex:1;min-width:0;font-size:1.2rem;padding:0.85rem 1.1rem;border:1px solid var(--rule);background:var(--paper-2);color:var(--ink);border-radius:12px}}
-  .new-form input[type=url]:focus{{outline:none;border-color:#a99bff;box-shadow:0 0 0 4px rgba(169,155,255,0.25);background:var(--paper)}}
-  .new-form .go{{font:600 1rem/1 system-ui,sans-serif;padding:0 1.6rem;border:0;border-radius:12px;cursor:pointer;color:#16171d;background:var(--rainbow);background-size:160% 100%;transition:background-position 0.4s,transform 0.1s}}
-  .new-form .go:hover{{background-position:100% 0}}
-  .new-form .go:active{{transform:scale(0.98)}}
-  .new-form .drop-row{{display:flex;align-items:center;gap:0.9rem;margin-top:0.9rem;padding:0.75rem 0.9rem;border:1.5px dashed var(--rule);border-radius:12px;color:var(--ink-soft);font-size:0.92rem}}
+  /* ANALYZE: a grouped form, like a macOS settings pane. The rainbow edge is the one flourish. */
+  .new-form{{position:relative;margin:0.4rem 0 2rem;padding:16px 18px 14px;border-radius:10px;border:1.5px solid transparent;
+    background:linear-gradient(var(--paper-2),var(--paper-2)) padding-box,var(--rainbow) border-box;
+    box-shadow:0 8px 32px -18px color-mix(in srgb,var(--accent) 55%,transparent)}}
+  .new-form h2{{margin:0 0 2px;font:600 15px/1.3 var(--ui);color:var(--ink)}}
+  .new-form .sub{{margin:0 0 12px;color:var(--ink-soft);font-size:12px}}
+  .new-form .row{{display:flex;gap:8px;align-items:stretch}}
+  .new-form input[type=url]{{flex:1;min-width:0;font:14px var(--ui);height:32px;padding:0 10px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:6px;box-shadow:inset 0 1px 1px rgba(0,0,0,0.04)}}
+  .new-form input[type=url]::placeholder{{color:var(--ink-faint)}}
+  .new-form input[type=url]:focus{{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}}
+  .new-form .go{{font:500 13px/1 var(--ui);height:32px;padding:0 18px;border:0;border-radius:6px;cursor:pointer;color:var(--on-accent);background:var(--accent);
+    box-shadow:0 1px 2px rgba(0,0,0,0.15),inset 0 1px 0 rgba(255,255,255,0.15);transition:filter 0.15s,transform 0.1s}}
+  .new-form .go:hover{{filter:brightness(1.08)}}
+  .new-form .go:active{{filter:brightness(0.92);transform:scale(0.98)}}
+  /* in the desktop app use the user's system accent, where the web view knows it */
+  @supports (color:AccentColor) {{
+    html[data-shell="desktop"] .new-form .go{{background:AccentColor;color:AccentColorText}}
+    html[data-shell="desktop"] .new-form input[type=url]:focus{{border-color:AccentColor;box-shadow:0 0 0 3px color-mix(in srgb,AccentColor 35%,transparent)}}
+  }}
+  .new-form .drop-row{{display:flex;align-items:center;gap:10px;margin-top:10px;padding:8px 10px;border:1px dashed var(--rule);border-radius:8px;color:var(--ink-soft);font-size:12px}}
   .new-form .drop-row .or{{flex:1}}
-  .new-form select{{font:0.8rem system-ui,sans-serif;padding:0.35rem 0.5rem;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:8px}}
+  .new-form select{{font:12px var(--ui);height:24px;padding:0 6px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:6px}}
+  .new-form .file-pick{{font:500 12px var(--ui);border:1px solid var(--rule);background:var(--paper);color:var(--ink);padding:3px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;box-shadow:0 1px 1px rgba(0,0,0,0.05)}}
+  .new-form .file-pick:hover{{background:var(--paper-3)}}
+  .new-form.drop .drop-row{{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--ink)}}
+  .new-form.busy{{opacity:0.7;pointer-events:none}}
+  .new-form .upload-status{{margin-top:8px;font-size:12px;color:var(--accent)}}
 
-  /* JOBS: a quiet row of small cards */
-  .jobs{{margin:0 0 2.4rem}}
-  .jobs h2{{margin:0 0 0.5rem;font:0.68rem 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:0.18em;color:var(--ink-faint);font-weight:400}}
-  .job-row{{display:flex;gap:0.6rem;overflow-x:auto;padding-bottom:0.3rem;scrollbar-width:thin}}
-  .job-card{{flex:0 0 14.5rem;display:flex;flex-direction:column;gap:0.25rem;padding:0.55rem 0.75rem;border:1px solid var(--rule-soft);border-radius:10px;background:var(--paper-2);color:var(--ink);text-decoration:none;font-size:0.82rem}}
-  .job-card:hover{{border-color:#a99bff;background:var(--paper)}}
-  .job-name{{display:flex;align-items:center;gap:0.45rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
-  .job-dot{{flex:none;width:0.5rem;height:0.5rem;border-radius:50%;background:var(--ink-faint)}}
-  .job-card.ok .job-dot{{background:#5cc98a}}
-  .job-card.err .job-dot{{background:#e0645a}}
-  .job-card.running .job-dot{{background:#a99bff;animation:job-pulse 1.2s ease-in-out infinite}}
+  /* section headers, macOS style: a semibold title with a secondary count */
+  .sec-head{{display:flex;align-items:baseline;gap:8px;margin:0 0 10px}}
+  .sec-head h2{{margin:0;font:600 22px/1.2 var(--ui);letter-spacing:-0.01em;color:var(--ink)}}
+  .sec-head h2.small{{font-size:15px}}
+  .sec-head .count{{font-size:13px;color:var(--ink-faint)}}
+  .sec-head .aside{{margin-left:auto;font-size:11px;color:var(--ink-faint)}}
+
+  /* JOBS: small native list tiles */
+  .jobs{{margin:0 0 2rem}}
+  .job-row{{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:thin}}
+  .job-card{{flex:0 0 14.5rem;display:flex;flex-direction:column;gap:3px;padding:8px 10px;border:1px solid var(--rule-soft);border-radius:8px;background:var(--paper-2);color:var(--ink);text-decoration:none;font-size:12px;box-shadow:0 1px 1px rgba(0,0,0,0.04)}}
+  .job-card:hover{{background:var(--paper-3)}}
+  .job-name{{display:flex;align-items:center;gap:6px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+  .job-dot{{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ink-faint)}}
+  .job-card.ok .job-dot{{background:#34c759}}
+  .job-card.err .job-dot{{background:#ff453a}}
+  .job-card.running .job-dot{{background:var(--accent);animation:job-pulse 1.2s ease-in-out infinite}}
   @keyframes job-pulse{{50%{{opacity:0.35}}}}
-  .job-meta{{font:0.68rem 'JetBrains Mono',monospace;color:var(--ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+  .job-meta{{font-size:11px;color:var(--ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}}
   .job-progress{{height:3px;border-radius:2px;background:var(--rule-soft);overflow:hidden}}
   .job-progress span{{display:block;height:100%;background:var(--rainbow);transition:width 0.3s}}
 
   /* SONG GRID */
-  .lib-head{{display:flex;align-items:baseline;justify-content:space-between;margin:3rem 0 1.2rem;border-top:1px solid var(--rule);padding-top:1rem}}
-  .lib-head h2{{font-family:'Fraunces',Georgia,serif;font-weight:380;font-variation-settings:"opsz" 96;font-size:2.2rem;line-height:1;margin:0;color:var(--ink)}}
-  .lib-head h2 em{{font-style:italic;color:var(--ink-soft);font-weight:340}}
-  .lib-count{{font-family:'JetBrains Mono',monospace;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.18em;color:var(--ink-faint)}}
-
-  .songs{{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1.4rem}}
-  .song-card{{position:relative;display:flex;flex-direction:column;background:var(--paper-2);border:1px solid var(--rule);border-radius:6px;overflow:hidden;transition:transform 0.15s,border-color 0.15s,box-shadow 0.15s}}
-  .song-card:hover{{transform:translateY(-3px);border-color:var(--ink-soft);box-shadow:4px 6px 0 rgba(0,0,0,0.04)}}
+  .lib-head{{margin:2.4rem 0 12px}}
+  .songs{{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:18px}}
+  .song-card{{position:relative;display:flex;flex-direction:column;background:var(--paper-2);border:1px solid var(--rule-soft);border-radius:10px;overflow:hidden;box-shadow:var(--card-shadow);transition:transform 0.15s,box-shadow 0.15s}}
+  .song-card:hover{{transform:translateY(-2px);box-shadow:var(--card-shadow-hover)}}
   .song-link{{display:flex;flex-direction:column;text-decoration:none;color:var(--ink)}}
-  /* re-analyze button — small floating "↻" in the cover's top-right; only visible on hover */
-  .reanalyze{{position:absolute;top:0.5rem;right:0.5rem;margin:0;opacity:0;transition:opacity 0.15s}}
+  /* re-analyze button: a small floating "↻" in the cover's top-right, only visible on hover */
+  .reanalyze{{position:absolute;top:8px;right:8px;margin:0;opacity:0;transition:opacity 0.15s}}
   .song-card:hover .reanalyze,.reanalyze:focus-within{{opacity:1}}
-  .reanalyze button{{font-family:'JetBrains Mono',monospace;font-size:0.95rem;width:1.9rem;height:1.9rem;line-height:1;border:1px solid var(--rule);background:rgba(251,250,247,0.92);color:var(--ink-soft);border-radius:50%;cursor:pointer;backdrop-filter:blur(4px)}}
-  .reanalyze button:hover{{background:var(--paper);color:var(--accent);border-color:var(--accent)}}
+  .reanalyze button{{font:14px/1 var(--ui);width:26px;height:26px;border:1px solid var(--rule);background:color-mix(in srgb,var(--paper) 88%,transparent);color:var(--ink-soft);border-radius:50%;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}}
+  .reanalyze button:hover{{color:var(--accent);border-color:var(--accent)}}
   .cover{{aspect-ratio:1/1;background:var(--paper-3);position:relative;overflow:hidden}}
   .cover img{{width:100%;height:100%;object-fit:cover;display:block}}
-  .placeholder{{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-family:'Fraunces',Georgia,serif;font-size:3rem;color:var(--ink-faint);font-style:italic}}
-  .meta{{padding:0.9rem 1rem 1rem}}
-  .title{{font-family:'Fraunces',Georgia,serif;font-style:italic;font-weight:420;font-size:1.05rem;line-height:1.25;color:var(--ink);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-height:2.6em}}
-  .stats{{display:flex;gap:0.7rem;margin-top:0.5rem;font-family:'JetBrains Mono',monospace;font-size:0.7rem;color:var(--ink-soft);text-transform:uppercase;letter-spacing:0.08em}}
-  .badges{{display:flex;gap:0.3rem;margin-top:0.45rem}}
-  .badge{{font-family:'JetBrains Mono',monospace;font-size:0.6rem;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink-faint);border:1px solid var(--rule);padding:1px 6px;border-radius:2px}}
+  .placeholder{{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font:40px var(--ui);color:var(--ink-faint)}}
+  .meta{{padding:8px 10px 10px}}
+  .title{{font:600 13px/1.3 var(--ui);color:var(--ink);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-height:2.6em}}
+  .stats{{display:flex;gap:8px;margin-top:3px;font-size:11px;color:var(--ink-soft);font-variant-numeric:tabular-nums}}
+  .badges{{display:flex;gap:4px;margin-top:6px}}
+  .badges:empty{{display:none}}
+  .badge{{font-size:10px;font-weight:500;color:var(--ink-soft);background:var(--paper-3);padding:1px 6px;border-radius:4px}}
 
-  .empty{{text-align:center;padding:2rem 1rem 1.2rem;font-family:'Fraunces',Georgia,serif;font-style:italic;color:var(--ink-soft);font-size:1.1rem}}
-  .suggestions{{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:0.7rem;margin:0 0 3rem}}
-  .suggestions button{{width:100%;height:100%;text-align:left;background:var(--paper-2);border:1px solid var(--rule);border-radius:6px;padding:0.9rem 1rem;cursor:pointer;display:flex;flex-direction:column;gap:0.3rem;color:var(--ink)}}
-  .suggestions button:hover{{border-color:var(--accent);background:var(--paper)}}
-  .suggestions .genre{{font:0.66rem 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:0.18em;color:hsl(var(--h),60%,45%)}}
+  .empty{{text-align:center;padding:2rem 1rem 1.2rem;color:var(--ink-soft);font-size:13px}}
+  .suggestions{{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:10px;margin:0 0 3rem;--gl:42%}}
+  @media (prefers-color-scheme: dark) {{ .suggestions{{--gl:72%}} }}
+  .suggestions button{{width:100%;height:100%;text-align:left;background:var(--paper-2);border:1px solid var(--rule-soft);border-top:3px solid hsl(var(--h),75%,72%);border-radius:8px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:3px;color:var(--ink);font-family:var(--ui);box-shadow:var(--card-shadow)}}
+  .suggestions button:hover{{background:var(--paper-3)}}
+  .suggestions .genre{{font-size:11px;font-weight:500;color:hsl(var(--h),60%,var(--gl))}}
   .suggestions form:nth-child(6n+1){{--h:340}} .suggestions form:nth-child(6n+2){{--h:25}} .suggestions form:nth-child(6n+3){{--h:45}}
   .suggestions form:nth-child(6n+4){{--h:140}} .suggestions form:nth-child(6n+5){{--h:205}} .suggestions form:nth-child(6n){{--h:260}}
-  .suggestions button{{border-top:3px solid hsl(var(--h),75%,72%)}}
-  .suggestions .song{{font-family:'Fraunces',Georgia,serif;font-size:1.05rem}}
-  .new-form .file-pick{{font:600 0.88rem system-ui,sans-serif;border:1px solid var(--rule);background:var(--paper-2);color:var(--ink);padding:0.45rem 0.9rem;border-radius:999px;cursor:pointer;white-space:nowrap}}
-  .new-form .file-pick:hover{{border-color:#a99bff;background:var(--paper)}}
-  .new-form.drop .drop-row{{border-color:#a99bff;background:rgba(169,155,255,0.1);color:var(--ink)}}
-  .new-form.busy{{opacity:0.7;pointer-events:none}}
-  .new-form .upload-status{{margin-top:0.7rem;font:0.85rem system-ui,sans-serif;color:var(--accent)}}
+  .suggestions .song{{font-size:13px;font-weight:600}}
   @media (max-width:720px){{
-    html,body{{font-size:15px}}
     .wrap{{padding:1rem 1rem 4rem}}
     .mast{{height:60px;gap:0.8rem}}
-    .mast-info{{font-size:0.58rem}}
-    .new-form{{margin:0.75rem 0 2rem;padding:1.1rem}}
-    .new-form h2{{font-size:1.5rem}}
-    .new-form .row{{flex-direction:column;gap:0.55rem}}
-    .new-form input[type=url]{{width:100%;font-size:1rem;padding:0.75rem 0.85rem}}
-    .new-form .go{{min-height:46px}}
+    .mast-info{{font-size:9px}}
+    .new-form{{margin:0.75rem 0 2rem;padding:14px}}
+    .new-form .row{{flex-direction:column;gap:8px}}
+    .new-form input[type=url]{{flex:none;width:100%;height:38px}}
+    .new-form .go{{min-height:38px}}
     .new-form .drop-row{{flex-wrap:wrap}}
     .job-card{{flex-basis:12rem}}
-    .lib-head{{margin-top:2.2rem}}
-    .lib-head h2{{font-size:1.8rem}}
-    .lib-count{{display:none}}
-    .songs{{grid-template-columns:1fr;gap:1rem}}
-    .song-link{{display:grid;grid-template-columns:7.5rem 1fr}}
+    .lib-head{{margin-top:2rem}}
+    .sec-head .aside{{display:none}}
+    .songs{{grid-template-columns:1fr;gap:12px}}
+    .song-link{{display:grid;grid-template-columns:6.5rem 1fr}}
     .cover{{aspect-ratio:1/1}}
-    .meta{{padding:0.85rem}}
+    .meta{{padding:10px}}
   }}
 </style>
 </head><body>
@@ -776,9 +854,10 @@ def render_homepage(port: int = 8765) -> str:
 
 {jobs_html}
 
-<div class="lib-head">
-  <h2>Library<em> — {len(songs)} song{'s' if len(songs) != 1 else ''}</em></h2>
-  <span class="lib-count">sorted by most recent</span>
+<div class="sec-head lib-head">
+  <h2>Library</h2>
+  <span class="count">{len(songs)} song{'s' if len(songs) != 1 else ''}</span>
+  <span class="aside">Sorted by most recent</span>
 </div>
 
 {empty}
@@ -837,7 +916,15 @@ def render_homepage(port: int = 8765) -> str:
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const INK = '22,23,29';
+  // ruler ink and thread lightness follow the color scheme; the loop reads them every frame
+  const darkMq = matchMedia('(prefers-color-scheme: dark)');
+  let INK = '22,23,29', LIGHT = [55, 62, 52];
+  function scheme() {{
+    INK = darkMq.matches ? '236,236,241' : '22,23,29';
+    LIGHT = darkMq.matches ? [68, 70, 66] : [55, 62, 52];  // accent thread, plain thread, dot
+    if (reduced && W) draw();
+  }}
+  darkMq.addEventListener('change', scheme);
   const BEAT = 60 / 96, BEAT_PX = 64, TOP = 4, THREADS = 22;
   const ACCENT = new Set([6, 15]);  // two stronger threads carry travelling dots
   // a gentle rainbow across the ribbon: pink, peach, butter, mint, sky, lavender
@@ -907,11 +994,11 @@ def render_homepage(port: int = 8765) -> str:
       ctx.beginPath();
       for (let x = 0; x <= W; x += 2) x ? ctx.lineTo(x, y(x)) : ctx.moveTo(x, y(x));
       ctx.lineWidth = accent ? 1.4 : 0.9;
-      ctx.strokeStyle = `hsla(${{h}},78%,${{accent ? 55 : 62}}%,${{accent ? 0.9 : 0.22 + 0.25 * (1 - Math.abs(v) * 2)}})`;
+      ctx.strokeStyle = `hsla(${{h}},78%,${{accent ? LIGHT[0] : LIGHT[1]}}%,${{accent ? 0.9 : 0.22 + 0.25 * (1 - Math.abs(v) * 2)}})`;
       ctx.stroke();
       if (accent) {{
         const x = ((t * 0.035 + i * 0.37) % 1) * W;
-        ctx.fillStyle = `hsl(${{h}},78%,52%)`;
+        ctx.fillStyle = `hsl(${{h}},78%,${{LIGHT[2]}}%)`;
         ctx.beginPath();
         ctx.arc(x, y(x), 2.4, 0, Math.PI * 2);
         ctx.fill();
@@ -921,6 +1008,7 @@ def render_homepage(port: int = 8765) -> str:
     if (!reduced) requestAnimationFrame(draw);
   }}
 
+  scheme();
   resize();
   window.addEventListener('resize', () => {{ resize(); if (reduced) draw(); }});
   draw();
@@ -985,106 +1073,178 @@ def library_json() -> dict:
 
 def render_samples_browser() -> str:
     """Self-contained HTML page: fetches /api/samples on load, renders a filterable table
-    with audio previews. All JS is inline so there's no build step."""
-    return """<!doctype html>
+    with audio previews. All JS is inline so there's no build step. Song titles are
+    baked in so rows can show a readable name instead of the folder slug."""
+    titles = {s["slug"]: s["title"] for s in list_songs()}
+    page = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Samples · Cipher</title>
 <style>
-  body { font: 13px/1.4 system-ui, sans-serif; margin: 0; padding: 0 0 76px; background: #fafafa; color: #222; overflow-x:hidden; }
-  main { padding: 16px 16px 0; }  /* padding lives here so the shared nav bar spans the full width */
-  h1 { font-size: 16px; margin: 0 0 12px; }
-  .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 12px; background: #fff; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 12px; position: sticky; top: var(--cx-bar, 0px); z-index: 10; }
-  .filters label { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: #555; }
-  .filters select, .filters input { font: inherit; padding: 2px 4px; border: 1px solid #ccc; border-radius: 3px; }
-  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 12px; }
-  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #eee; white-space: nowrap; }
-  th { background: #f0f0f0; cursor: pointer; user-select: none; position: sticky; top: calc(var(--filters-h, 60px) + var(--cx-bar, 0px)); z-index: 5; }
-  th.sorted { color: #06f; }
-  td.num { font-variant-numeric: tabular-nums; text-align: right; }
-  .preview { min-width:42px; min-height:36px; border:1px solid #aaa; background:#fff; border-radius:999px; cursor:pointer; }
-  .preview.playing { background:#6a4fd8; color:#fff; border-color:#6a4fd8; }
-  #playerbar { position:fixed; left:12px; right:12px; bottom:10px; z-index:30; display:flex; gap:10px; align-items:center; padding:8px 12px; background:#16171d; color:#fff; border-radius:8px; box-shadow:0 4px 18px #0004; }
-  #playerbar audio { width:min(520px,70vw); height:34px; }
-  #now { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1; }
-  .score-bar { display: inline-block; height: 10px; background: linear-gradient(90deg, #fc6, #6c6); border-radius: 2px; vertical-align: middle; margin-right: 4px; }
-  tr:hover td { background: #f7f9ff; }
-  .count { color: #595959; font-size: 11px; }
-  .stem-drums { color: #c33; } .stem-bass { color: #06c; } .stem-vocals { color: #639; }
-  .stem-guitar { color: #c60; } .stem-piano { color: #393; } .stem-other { color: #666; }
-  .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px solid #ccc; border-radius: 3px; background: #fff; color: #555; text-decoration: none; cursor: pointer; font-size: 12px; }
-  .icon-btn:hover { background: #eef; color: #06f; border-color: #06f; }
-  .info-pop { position: fixed; z-index: 50; max-width: 460px; max-height: 60vh; overflow: auto; background: #fff; border: 1px solid #ccc; border-radius: 6px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,0.18); font: 11px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
-  .info-pop h4 { margin: 0 0 4px; font: 600 12px/1.2 -apple-system, sans-serif; color: #333; }
-  .info-pop .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
-  .info-pop .kv b { font-weight: 500; color: #666; }
-  .info-pop .kv span { color: #222; word-break: break-word; }
+  :root {
+    color-scheme: light dark;
+    --paper:#fcfcfe; --paper-2:#f5f6fa; --paper-3:#eceef5;
+    --ink:#16171d; --ink-soft:#545866; --ink-faint:#6e7280;
+    --rule:#d9dce6; --rule-soft:#e8eaf1;
+    --accent:#6a4fd8; --accent-2:#d6488a; --gold:#f2994a; --gold-soft:#fdf0e3;
+    --on-accent:#fff;
+    --stem-drums:#c33; --stem-bass:#06c; --stem-vocals:#639; --stem-guitar:#c60; --stem-piano:#393; --stem-other:#666;
+    --ui:-apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper:#1c1d22; --paper-2:#24252c; --paper-3:#2c2e36;
+      --ink:#ececf1; --ink-soft:#b0b3bf; --ink-faint:#8a8e9b;
+      --rule:#3a3d48; --rule-soft:#2e3039;
+      --accent:#a99bff; --accent-2:#f08ab8; --gold:#ffb86b; --gold-soft:#4a3d24;
+      --on-accent:#16171d;
+      --stem-drums:#ff8fab; --stem-bass:#7cc8ff; --stem-vocals:#a99bff; --stem-guitar:#ffb86b; --stem-piano:#8fe3a1; --stem-other:#b0b3bf;
+    }
+  }
+  body { font: 13px/1.4 var(--ui); margin: 0; padding: 0 0 64px; background: var(--paper); color: var(--ink); overflow-x:hidden; -webkit-font-smoothing:antialiased; }
+  main { padding: 14px 16px 0; }  /* padding lives here so the shared nav bar spans the full width */
+  .head { display:flex; align-items:baseline; gap:8px; margin:4px 0 12px; }
+  h1 { font-size: 22px; font-weight: 600; letter-spacing:-0.01em; margin: 0; }
+  .count { color: var(--ink-faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+  /* filter bar: one grouped toolbar row of compact pop-up buttons, fields and a search field */
+  .filters { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:7px 10px; margin-bottom:12px;
+    background:color-mix(in srgb, var(--paper-2) 88%, transparent); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
+    border:1px solid var(--rule-soft); border-radius:10px; position:sticky; top:var(--cx-bar, 0px); z-index:10; }
+  .filters label { display:inline-flex; gap:5px; align-items:center; font-size:12px; color:var(--ink-soft); white-space:nowrap; }
+  .filters .sep { width:1px; align-self:stretch; margin:2px 2px; background:var(--rule); }
+  .filters select, .filters input[type=number], .filters input[type=search] { font:12px var(--ui); height:22px; color:var(--ink); background-color:var(--paper);
+    border:1px solid var(--rule); border-radius:5px; box-shadow:0 1px 1px rgba(0,0,0,0.05); }
+  .filters select { -webkit-appearance:none; appearance:none; padding:0 22px 0 8px; max-width:180px; text-overflow:ellipsis;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 12'%3E%3Cpath d='M1.5 4.5 4 2l2.5 2.5M1.5 7.5 4 10l2.5-2.5' fill='none' stroke='%238a8e9b' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat:no-repeat; background-position:right 6px center; background-size:8px 12px; }
+  .filters input[type=number] { width:56px; padding:0 4px 0 6px; font-variant-numeric:tabular-nums; }
+  .filters input[type=checkbox] { accent-color:var(--accent); margin:0; }
+  .filters .search { margin-left:auto; }
+  .filters input[type=search] { width:200px; height:24px; padding:0 8px 0 24px; border-radius:7px;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='5' cy='5' r='3.6' fill='none' stroke='%238a8e9b' stroke-width='1.3'/%3E%3Cpath d='m7.7 7.7 2.8 2.8' stroke='%238a8e9b' stroke-width='1.3' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat:no-repeat; background-position:8px center; background-size:12px; }
+  .filters select:focus, .filters input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+
+  /* table, like a macOS list: no grid lines, alternating row tint, translucent sticky header */
+  table { width:100%; border-collapse:separate; border-spacing:0; font-size:13px; }
+  th, td { text-align:left; padding:0 8px; white-space:nowrap; }
+  td { height:30px; }
+  th { height:28px; font-size:11px; font-weight:600; color:var(--ink-soft); cursor:default; user-select:none;
+    background:color-mix(in srgb, var(--paper) 86%, transparent); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
+    box-shadow:inset 0 -1px 0 var(--rule); position:sticky; top:calc(var(--filters-h, 48px) + 12px + var(--cx-bar, 0px)); z-index:5; }
+  td.num, th.num { font-variant-numeric:tabular-nums; text-align:right; }
+  tbody tr:nth-child(even) td { background:color-mix(in srgb, var(--ink) 3.5%, var(--paper)); }
+  tbody tr:hover td { background:color-mix(in srgb, var(--accent) 10%, var(--paper)); }
+  tbody td:first-child { border-radius:6px 0 0 6px; } tbody td:last-child { border-radius:0 6px 6px 0; }
+  td.song { max-width:280px; overflow:hidden; text-overflow:ellipsis; font-weight:500; }
+  td.dim { color:var(--ink-soft); }
+  .preview { width:24px; height:24px; padding:0 0 0 2px; border:0; border-radius:50%; background:var(--paper-3); color:var(--ink); font-size:9px; line-height:24px; cursor:pointer;
+    box-shadow:inset 0 0 0 1px var(--rule-soft); }
+  .preview:hover { background:color-mix(in srgb, var(--accent) 18%, var(--paper-3)); }
+  .preview.playing { background:var(--accent); color:var(--on-accent); box-shadow:none; }
+  .icon-btn { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; padding:0; border:0; border-radius:5px; background:none; color:var(--ink-faint); text-decoration:none; cursor:pointer; font-size:12px; }
+  .icon-btn:hover { background:var(--paper-3); color:var(--accent); }
+  .score-bar { display:inline-block; height:6px; background:linear-gradient(90deg, #ffb86b, #8fe3a1); border-radius:3px; vertical-align:middle; margin-right:6px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:0; background:var(--c, var(--ink-faint)); }
+  .stem-drums { --c:var(--stem-drums); } .stem-bass { --c:var(--stem-bass); } .stem-vocals { --c:var(--stem-vocals); }
+  .stem-guitar { --c:var(--stem-guitar); } .stem-piano { --c:var(--stem-piano); } .stem-other { --c:var(--stem-other); }
+  td.file { max-width:240px; overflow:hidden; text-overflow:ellipsis; }
+  a.file { color:var(--ink-faint); text-decoration:none; font-size:12px; }
+  a.file:hover { color:var(--accent); text-decoration:underline; }
+
+  /* player: a translucent bar across the bottom of the window */
+  #playerbar { position:fixed; left:0; right:0; bottom:0; z-index:30; display:flex; gap:12px; align-items:center; height:52px; padding:0 16px;
+    background:color-mix(in srgb, var(--paper-2) 78%, transparent); -webkit-backdrop-filter:saturate(180%) blur(24px); backdrop-filter:saturate(180%) blur(24px);
+    border-top:1px solid var(--rule); color:var(--ink); }
+  html[data-shell=desktop] body #playerbar { left:var(--cx-side, 0px); }
+  #playerbar audio { width:min(520px,70vw); height:32px; }
+  #now { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1; font-weight:500; }
+  #now.idle { color:var(--ink-faint); font-weight:400; }
+
+  .info-pop { position:fixed; z-index:50; max-width:460px; max-height:60vh; overflow:auto; background:var(--paper); color:var(--ink); border:1px solid var(--rule); border-radius:10px; padding:10px 12px;
+    box-shadow:0 10px 30px rgba(0,0,0,0.22); font:11px/1.4 ui-monospace, Menlo, monospace; white-space:pre-wrap; }
+  .info-pop h4 { margin:0 0 4px; font:600 12px/1.2 var(--ui); color:var(--ink); }
+  .info-pop .kv { display:grid; grid-template-columns:max-content 1fr; gap:2px 10px; }
+  .info-pop .kv b { font-weight:500; color:var(--ink-soft); }
+  .info-pop .kv span { color:var(--ink); word-break:break-word; }
+  .info-pop .raw { font-size:10px; color:var(--ink-soft); }
   @media (max-width: 700px) {
     main { padding:10px 8px 0; }
     .filters { position:static; gap:8px; padding:10px; }
-    .filters label { min-height:36px; min-width:0; }
-    .filters select { max-width:210px; }
+    .filters .sep { display:none; }
+    .filters label { min-height:32px; min-width:0; }
     .filters label:first-child { width:100%; }
     .filters label:first-child select { width:calc(100% - 38px); max-width:none; }
+    .filters .search { margin-left:0; width:100%; } .filters input[type=search] { width:100%; height:32px; }
     table { table-layout:fixed; }
-    th,td { padding:6px 4px; overflow:hidden; text-overflow:ellipsis; }
+    th,td { padding:0 4px; overflow:hidden; text-overflow:ellipsis; }
+    td { height:44px; }
     th { top:var(--cx-bar, 0px); }
     th:nth-child(n+9),td:nth-child(n+9),th:nth-child(3),td:nth-child(3),th:nth-child(16),td:nth-child(16) { display:none; }
     th:nth-child(1),td:nth-child(1) { width:50px; }
     th:nth-child(2),td:nth-child(2) { width:34px; }
     th:nth-child(4),td:nth-child(4) { width:30%; }
+    .preview { width:36px; height:36px; line-height:36px; font-size:11px; }
     .score-bar { display:none; }
     #playerbar audio { width:56vw; }
   }
 </style></head>
 <body>
 <main>
-<h1>Samples <span class="count" id="count"></span></h1>
+<div class="head"><h1>Samples</h1><span class="count" id="count"></span></div>
 <div class="filters">
-  <label>song <select id="f-song" data-shortcut="filter"><option value="">all</option></select></label>
-  <label>stem <select id="f-stem"><option value="">all</option></select></label>
-  <label>mode <select id="f-mode"><option value="">all</option></select></label>
-  <label>min score <input id="f-score" type="number" step="0.01" min="0" max="1" value="0" style="width: 60px"></label>
-  <label>max len <input id="f-maxlen" type="number" step="0.1" min="0" value="" placeholder="any" style="width: 60px"></label>
-  <label><input id="f-exemplars" type="checkbox"> exemplars only</label>
-  <label><input id="f-downbeats" type="checkbox"> has downbeats</label>
-  <label>sort <select id="f-sort">
-    <option value="score">score</option>
-    <option value="transient_quality">transient_quality</option>
-    <option value="tail_quality">tail_quality</option>
-    <option value="novelty">novelty</option>
-    <option value="loudness">loudness</option>
-    <option value="dur_sec">duration</option>
-    <option value="bpm">bpm</option>
+  <label>Song <select id="f-song" data-shortcut="filter"><option value="">All</option></select></label>
+  <label>Stem <select id="f-stem"><option value="">All</option></select></label>
+  <label>Mode <select id="f-mode"><option value="">All</option></select></label>
+  <span class="sep"></span>
+  <label>Min score <input id="f-score" type="number" step="0.01" min="0" max="1" value="0"></label>
+  <label>Max length <input id="f-maxlen" type="number" step="0.1" min="0" value="" placeholder="Any"></label>
+  <span class="sep"></span>
+  <label><input id="f-exemplars" type="checkbox"> Exemplars only</label>
+  <label><input id="f-downbeats" type="checkbox"> Has downbeats</label>
+  <span class="sep"></span>
+  <label>Sort by <select id="f-sort">
+    <option value="score">Score</option>
+    <option value="transient_quality">Transient quality</option>
+    <option value="tail_quality">Tail quality</option>
+    <option value="novelty">Novelty</option>
+    <option value="loudness">Loudness</option>
+    <option value="dur_sec">Duration</option>
+    <option value="bpm">BPM</option>
   </select></label>
-  <label>limit <input id="f-limit" type="number" value="40" min="10" max="200" style="width: 60px"></label>
+  <label>Limit <input id="f-limit" type="number" value="40" min="10" max="200"></label>
+  <label class="search"><input id="f-q" type="search" placeholder="Search" aria-label="Search samples"></label>
 </div>
 <table id="t">
   <thead><tr>
-    <th scope="col" data-k="audio">▶</th>
-    <th scope="col" data-k="dl" title="download">⬇</th>
-    <th scope="col" data-k="info" title="full metadata">ⓘ</th>
-    <th scope="col" data-k="song_slug">song</th>
-    <th scope="col" data-k="stem">stem</th>
-    <th scope="col" data-k="mode">mode</th>
-    <th scope="col" data-k="score" class="num">score</th>
-    <th scope="col" data-k="dur_sec" class="num">len</th>
-    <th scope="col" data-k="bpm" class="num">bpm</th>
-    <th scope="col" data-k="key">key</th>
-    <th scope="col" data-k="section">sec</th>
-    <th scope="col" data-k="transient_quality" class="num">tq</th>
-    <th scope="col" data-k="tail_quality" class="num">tail</th>
-    <th scope="col" data-k="novelty" class="num">nov</th>
-    <th scope="col" data-k="dup">dup</th>
-    <th scope="col" data-k="file">file</th>
+    <th scope="col" data-k="audio" aria-label="play"></th>
+    <th scope="col" data-k="dl" title="download" aria-label="download"></th>
+    <th scope="col" data-k="info" title="full metadata" aria-label="info"></th>
+    <th scope="col" data-k="song_slug">Song</th>
+    <th scope="col" data-k="stem">Stem</th>
+    <th scope="col" data-k="mode">Mode</th>
+    <th scope="col" data-k="score" class="num">Score</th>
+    <th scope="col" data-k="dur_sec" class="num">Length</th>
+    <th scope="col" data-k="bpm" class="num">BPM</th>
+    <th scope="col" data-k="key">Key</th>
+    <th scope="col" data-k="section">Section</th>
+    <th scope="col" data-k="transient_quality" class="num" title="transient quality">Attack</th>
+    <th scope="col" data-k="tail_quality" class="num" title="tail quality">Tail</th>
+    <th scope="col" data-k="novelty" class="num">Novelty</th>
+    <th scope="col" data-k="dup" class="num" title="duplicates folded into this one">Dups</th>
+    <th scope="col" data-k="file">File</th>
   </tr></thead>
   <tbody id="tb"></tbody>
 </table>
 <div id="info-pop" class="info-pop" style="display:none"></div>
 </main>
-<footer id="playerbar"><span id="now">Choose a sample</span><audio id="player" controls preload="none"></audio></footer>
+<footer id="playerbar"><span id="now" class="idle">Choose a sample</span><audio id="player" controls preload="none"></audio></footer>
 <script>
 // the filters wrap onto more lines on narrow windows; keep the sticky table header just below them
 new ResizeObserver(([e]) => document.body.style.setProperty('--filters-h', e.target.offsetHeight + 'px'))
   .observe(document.querySelector('.filters'));
+const TITLES = __TITLES__;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
+const songTitle = slug => TITLES[slug] || slug;
 let DATA = null;
 async function load() {
   const r = await fetch('/api/samples');
@@ -1093,7 +1253,7 @@ async function load() {
   ['song','stem','mode'].forEach(k => {
     const sel = document.getElementById('f-'+k);
     (DATA[k+'s']||[]).forEach(v => {
-      const o = document.createElement('option'); o.value=v; o.textContent=v;
+      const o = document.createElement('option'); o.value=v; o.textContent = k === 'song' ? songTitle(v) : v;
       sel.appendChild(o);
     });
   });
@@ -1110,6 +1270,7 @@ function refresh() {
   const db = document.getElementById('f-downbeats').checked;
   const sortK = document.getElementById('f-sort').value;
   const limit = parseInt(document.getElementById('f-limit').value) || 40;
+  const q = document.getElementById('f-q').value.trim().toLowerCase();
   let rows = DATA.samples.filter(r => {
     if (song && r.song_slug !== song) return false;
     if (stem && r.stem !== stem) return false;
@@ -1122,6 +1283,7 @@ function refresh() {
       // post-dedup, every survivor is an exemplar — so this filter only matters for raw uncurated views.
     }
     if (db && !(r.downbeats_in_sample && r.downbeats_in_sample.length)) return false;
+    if (q && ![songTitle(r.song_slug), r.song_slug, r.file, r.stem, r.mode, r.key, r.section].join(' ').toLowerCase().includes(q)) return false;
     return true;
   });
   rows.sort((a,b) => (b[sortK]||0) - (a[sortK]||0));
@@ -1136,22 +1298,22 @@ function refresh() {
     const base = (r.file||'').split('/').pop();
     const dlName = `${r.song_slug}_${r.stem||'x'}_${r.mode||'x'}_${base}`;
     tr.innerHTML = `
-      <td><button class="preview" data-src="${r.audio_url}" data-name="${r.song_slug} · ${r.stem || ''}" aria-label="play ${r.song_slug} ${r.stem || ''}">▶</button></td>
+      <td><button class="preview" data-src="${r.audio_url}" data-name="${esc(songTitle(r.song_slug))} · ${r.stem || ''}" aria-label="play ${esc(songTitle(r.song_slug))} ${r.stem || ''}">▶</button></td>
       <td><a class="icon-btn" href="${r.audio_url}" download="${dlName}" title="download ${dlName}">⬇</a></td>
       <td><button class="icon-btn" data-i="${r._i}" title="show all metadata">ⓘ</button></td>
-      <td title="${r.song_slug}">${r.song_slug.slice(0,32)}</td>
-      <td class="stem-${r.stem}">${r.stem||''}</td>
-      <td>${r.mode||''}${r.bars?'·'+r.bars+'b':''}</td>
+      <td class="song" title="${esc(songTitle(r.song_slug))}">${esc(songTitle(r.song_slug))}</td>
+      <td class="stem-${r.stem}"><i class="dot"></i>${r.stem||''}</td>
+      <td class="dim">${r.mode||''}${r.bars?' · '+r.bars+(r.bars==1?' bar':' bars'):''}</td>
       <td class="num"><span class="score-bar" style="width:${widthScore}px"></span>${num(r.score,3)}</td>
       <td class="num">${num(r.dur_sec)}s</td>
       <td class="num">${num(r.bpm,0)}</td>
       <td>${r.key||''}</td>
-      <td>${r.section||''}</td>
+      <td class="dim">${r.section||''}</td>
       <td class="num">${num(r.transient_quality)}</td>
       <td class="num">${num(r.tail_quality)}</td>
       <td class="num">${num(r.novelty)}</td>
       <td class="num" title="${(r.representative_of||[]).join('\\n')}">${r.dup_cluster_size?'·'+r.dup_cluster_size:''}</td>
-      <td><a href="${r.audio_url}" target="_blank">${r.file}</a></td>`;
+      <td class="file" title="${r.file}"><a class="file" href="${r.audio_url}" target="_blank">${r.file}</a></td>`;
     tb.appendChild(tr);
   }
 }
@@ -1180,7 +1342,7 @@ function showInfo(idx, anchor) {
     const rows = keys.filter(k => r[k] !== undefined && r[k] !== null && r[k] !== '').map(k => `<b>${k}</b><span>${fmtVal(r[k])}</span>`).join('');
     if (rows) html += `<h4>${g}</h4><div class="kv">${rows}</div>`;
   }
-  pop.innerHTML = html + `<h4 style="margin-top:8px">raw json</h4><div style="font-size:10px;color:#555">${JSON.stringify(r, (k,v) => k.startsWith('_')?undefined:v, 2)}</div>`;
+  pop.innerHTML = html + `<h4 style="margin-top:8px">raw json</h4><div class="raw">${JSON.stringify(r, (k,v) => k.startsWith('_')?undefined:v, 2)}</div>`;
   const rect = anchor.getBoundingClientRect();
   pop.style.display = 'block';
   pop.style.left = Math.min(rect.left, window.innerWidth - 480) + 'px';
@@ -1198,6 +1360,7 @@ document.addEventListener('click', e => {
     player.src = preview.dataset.src;
     player.dataset.src = preview.dataset.src;
     document.getElementById('now').textContent = preview.dataset.name;
+    document.getElementById('now').classList.remove('idle');
     preview.classList.add('playing');
     player.play().catch(() => {});
     return;
@@ -1217,6 +1380,8 @@ document.querySelectorAll('.filters select, .filters input').forEach(el => {
 load();
 </script>
 </body></html>"""
+    # "</" is escaped so a title can never close the script tag early
+    return page.replace("__TITLES__", json.dumps(titles).replace("</", "<\\/"), 1)
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
