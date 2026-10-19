@@ -51,7 +51,11 @@ def _mac_identity() -> None:
     info = NSBundle.mainBundle().infoDictionary()
     if info is not None:
         info["CFBundleName"] = "Cipher"
-    NSApplication.sharedApplication().setApplicationIconImage_(NSImage.alloc().initWithContentsOfFile_(str(ICON)))
+    app = NSApplication.sharedApplication()
+    app.setApplicationIconImage_(NSImage.alloc().initWithContentsOfFile_(str(ICON)))
+    # the pages are light, so the whole app (window, menus, file dialogs) stays light
+    from AppKit import NSAppearance  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    app.setAppearance_(NSAppearance.appearanceNamed_("NSAppearanceNameAqua"))
 
 
 def _mac_window_chrome(window: webview.Window) -> None:
@@ -388,12 +392,14 @@ def _track_title(window: webview.Window) -> None:
     """Name the window after the page (Window menu, Mission Control, taskbar), since the
     page title can't be read (CSP)."""
     path = urlsplit(window.get_current_url() or "").path
-    name = {"/": "Library", "/samples": "Samples", "/digitakt": "Digitakt"}.get(path)
+    name = {"/": "Library", "/samples": "Samples", "/digitakt": "Digitakt Packs"}.get(path)
     if name is None and path.startswith("/jobs/"):
         name = "Job " + path.rsplit("/", 1)[-1]
     elif name is None and path.endswith("/report.html"):
-        name = path.split("/")[-2]
-    window.set_title(f"Cipher — {name}" if name else "Cipher")
+        slug = path.split("/")[-2]
+        name = next((s["title"] for s in serve.list_songs() if s["slug"] == slug), slug)
+    # Apple's guidance: title windows by their content, not the app name
+    window.set_title(name or "Cipher")
 
 
 def main() -> int:

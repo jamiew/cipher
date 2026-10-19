@@ -78,6 +78,8 @@
     display: inline-flex; align-items: center; gap: 0.35rem;
   }
   .topbar-brand:hover { color: var(--accent); }
+  /* in the app the sidebar and window already say Cipher */
+  html[data-shell=desktop] .topbar-brand { display: none; }
   .topbar-brand-dot {
     width: 0.55rem; height: 0.55rem; border-radius: 50%;
     background: var(--accent); display: inline-block;
@@ -906,7 +908,7 @@
     @@cover_img@@
     <div class="mast-text">
       <div class="mast-meta">
-        <span><strong>Cipher</strong> · Music Analysis Report</span>
+        <span>Song report</span>
         <span>@@fmt_mss_duration@@ · @@bpm@@ bpm · @@sharp_key@@</span>
       </div>
       <h1 class="title"><a href="#sec-song" class="title-link">@@title_html@@</a></h1>

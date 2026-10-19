@@ -70,13 +70,17 @@ def safe_name(text: str, limit: int = 40) -> str:
     return re.sub(r"\s+", " ", text).strip()[:limit].strip()
 
 
-def song_title(analysis_root: Path, slug: str) -> str:
-    """"Bob Dylan - Lay, Lady, Lay (Official Audio) [id]" → "Bob Dylan - Lay Lady Lay"."""
+def song_title(analysis_root: Path, slug: str, for_files: bool = True) -> str:
+    """"Bob Dylan - Lay, Lady, Lay (Official Audio) [id]" → "Bob Dylan - Lay Lady Lay".
+    With for_files=False, punctuation stays ("Lay, Lady, Lay") since it's only shown."""
     try:
         stem = Path(json.loads((analysis_root / slug / "analysis.json").read_text())["input"]).stem
     except (OSError, KeyError, json.JSONDecodeError):
         stem = slug
-    return safe_name(re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", stem)) or slug
+    title = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", stem)
+    if not for_files:
+        return re.sub(r"\s+", " ", title).strip() or slug
+    return safe_name(title) or slug
 
 
 def load_sample(analysis_root: Path, song: str, file: str) -> dict:
