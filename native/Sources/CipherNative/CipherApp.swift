@@ -139,7 +139,7 @@ struct CipherCommands: Commands {
         }
 
         // there's no help book, so drop the item that only says help isn't available
-        CommandGroup(replacing: .help) {}
+        CommandGroup(replacing: .help) { EmptyView() }
     }
 
     /// The standard About panel with the app icon, version and copyright. The empty build
