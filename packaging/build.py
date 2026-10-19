@@ -54,6 +54,7 @@ def _build_macos(version: str, stage: Path, name: str) -> Path:
     (contents / "Info.plist").write_text((HERE / "Info.plist").read_text().replace("@VERSION@", version))
     _stage_runtime(contents / "Resources" / "runtime")
     _write_icns(contents / "Resources" / "Cipher.icns")
+    shutil.copy2(HERE / "PrivacyInfo.xcprivacy", contents / "Resources")
     # ad-hoc signature: Apple Silicon refuses to run unsigned code. Notarizing
     # needs a paid Apple Developer ID and is not done here.
     subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=True)

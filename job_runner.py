@@ -21,6 +21,8 @@ def main(job_file: str) -> int:
     log_path = Path(job["log"])
     events_path = Path(job["events"])
     profile = job.get("profile", "standard")
+    if job.get("status") == "canceled":
+        return 1  # canceled before the runner got going
 
     job.update({"status": "running", "pid": os.getpid(), "stage": "starting"})
     save_job(jobs_dir, job)

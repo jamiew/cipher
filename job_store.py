@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 ACTIVE_STATUSES = {"queued", "running"}
-FINAL_STATUSES = {"done", "error", "interrupted"}
+FINAL_STATUSES = {"done", "error", "interrupted", "canceled"}
 
 
 def _atomic_json(path: Path, data: dict) -> None:
@@ -69,7 +69,40 @@ def process_exists(pid: int | None) -> bool:
     return True
 
 
-def _latest_event(path: Path) -> dict | None:
+def stop_process_group(pid: int, timeout: float = 5.0) -> None:
+    """Stop a job runner and everything it started. The runner leads its own process
+    group (the server starts it in a new session), so the whole group gets SIGTERM, then
+    SIGKILL if anything is still there after `timeout` seconds."""
+    if sys.platform == "win32":
+        import subprocess
+        # no process groups: taskkill /T takes the runner's process tree down
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, check=False)
+        return
+    import signal
+
+    def alive() -> bool:
+        try:
+            os.killpg(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(pid, sig)
+        except ProcessLookupError:
+            return
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if not alive():
+                return
+            time.sleep(0.05)
+
+
+def _latest_event(path: Path, skip: frozenset[str] = frozenset()) -> dict | None:
+    """The newest event in a job's event log, passing over events whose stage is in `skip`."""
     if not path.exists():
         return None
     try:
@@ -80,9 +113,11 @@ def _latest_event(path: Path) -> dict | None:
             lines = handle.read().decode("utf-8", errors="replace").splitlines()
         for line in reversed(lines):
             try:
-                return json.loads(line)
+                event = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if not isinstance(event, dict) or event.get("stage") not in skip:
+                return event
     except OSError:
         return None
     return None
@@ -126,6 +161,9 @@ def load_jobs(jobs_dir: Path) -> list[dict]:
         # (the flag is set only after the job ended, so the `complete` event is caught)
         if job.get("events") and (active or not job.get("events_folded")):
             event = _latest_event(Path(job["events"]))
+            # a failure is reported as its own event; keep the step and progress it failed at
+            if event and event.get("stage") == "failed":
+                event = _latest_event(Path(job["events"]), frozenset({"failed"})) or event
             if event:
                 for key in ("stage", "progress", "message", "slug"):
                     if key in event:

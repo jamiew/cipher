@@ -124,6 +124,9 @@ class Shell:
                 "open-folder": self.open_folder}
         if sys.platform == "darwin":
             acts["zoom"] = self.zoom
+            # the page reports its sidebar state, so the View menu can name the next step
+            acts["sidebar-shown"] = lambda: _mac_sidebar_title(shown=True)
+            acts["sidebar-hidden"] = lambda: _mac_sidebar_title(shown=False)
         return acts
 
     def open_file(self) -> dict:
@@ -180,6 +183,14 @@ class Shell:
         return lambda: self.window.run_js(script)
 
 
+# The macOS sidebar item names what it will do next, like Finder's; the page reports
+# each change (see _mac_sidebar_title). pywebview can't retitle menus elsewhere.
+SIDEBAR_ITEM = "Hide Sidebar" if sys.platform == "darwin" else "Toggle Sidebar"
+SIDEBAR_TITLES = ("Hide Sidebar", "Show Sidebar")
+FOLDER_ITEM = {"darwin": "Show Library in Finder", "win32": "Show Library in File Explorer"}.get(
+    sys.platform, "Show Library Folder")
+
+
 # The menus, with the key each item gets in the macOS menu bar (⌘ plus this; Windows
 # and Linux have no menu shortcuts in pywebview, so the page handles the same keys).
 def _menu_spec(shell: Shell) -> list[tuple[str, list[tuple[str, Callable[[], None], str] | None]]]:
@@ -189,13 +200,13 @@ def _menu_spec(shell: Shell) -> list[tuple[str, list[tuple[str, Callable[[], Non
     return [
         ("File", [
             ("Analyze File…", shell.run(shell.open_file), "o"),
-            ("Analyze Clipboard URL", shell.run(shell.analyze_clipboard), "shift+v"),
+            ("Analyze Link from Clipboard", shell.run(shell.analyze_clipboard), "shift+v"),
             None,
-            ("Open Library Folder", shell.run(shell.open_folder), "shift+f"),
+            (FOLDER_ITEM, shell.run(shell.open_folder), "shift+f"),
         ]),
         ("View", [
             ("Reload", shell.js("location.reload()"), "r"),
-            ("Toggle Sidebar", shell.js("document.querySelector('.cx-toggle')?.click()"), "ctrl+s"),
+            (SIDEBAR_ITEM, shell.js("document.querySelector('.cx-toggle')?.click()"), "ctrl+s"),
         ]),
         ("Go", [
             ("Back", shell.js("history.back()"), "["),
@@ -203,7 +214,7 @@ def _menu_spec(shell: Shell) -> list[tuple[str, list[tuple[str, Callable[[], Non
             None,
             ("Library", go("/"), "1"),
             ("Samples", go("/samples"), "2"),
-            ("Digitakt", go("/digitakt"), "3"),
+            ("Digitakt Packs", go("/digitakt"), "3"),
         ]),
         ("Help", [("Keyboard Shortcuts", shell.js("window.cipherShortcuts && cipherShortcuts()"), "?")]),
     ]
@@ -223,10 +234,65 @@ def _mac_menus() -> list[tuple[str, Any]]:
     return [(item.submenu().title(), item) for item in items if item.submenu() is not None]
 
 
+def _mac_sidebar_title(shown: bool) -> dict:
+    """A shell action: retitle View > Hide/Show Sidebar to match the page's sidebar."""
+    from PyObjCTools import AppHelper  # pyright: ignore[reportMissingImports]
+
+    def retitle():
+        for _, menu in _mac_menus():
+            for item in menu.submenu().itemArray():
+                if item.title() in SIDEBAR_TITLES:
+                    item.setTitle_(SIDEBAR_TITLES[0] if shown else SIDEBAR_TITLES[1])
+
+    AppHelper.callAfter(retitle)
+    return {}
+
+
+COPYRIGHT = "© 2026 Jamie Wilkinson"
+# AppKit holds a menu item's target weakly, so the About item's target lives here
+_about_target: Any = None
+
+
+def _mac_show_about() -> None:
+    """The standard About panel with the app icon, version and copyright. Source checkouts
+    add the commit, as in "Version 0.1.1 (ab22204)"; the packaged app has no .git, so
+    GIT_SHA is empty and AppKit leaves the parentheses out."""
+    from AppKit import NSApp, NSImage  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from AppKit import NSAboutPanelOptionApplicationIcon as ICON_KEY  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from AppKit import NSAboutPanelOptionApplicationName as NAME_KEY  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from AppKit import NSAboutPanelOptionApplicationVersion as APP_VERSION_KEY  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from AppKit import NSAboutPanelOptionVersion as BUILD_KEY  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+
+    options = {NAME_KEY: "Cipher", APP_VERSION_KEY: serve.APP_VERSION, BUILD_KEY: serve.GIT_SHA, "Copyright": COPYRIGHT}
+    icon = NSImage.alloc().initWithContentsOfFile_(str(ICON))
+    if icon is not None:
+        options[ICON_KEY] = icon
+    NSApp.orderFrontStandardAboutPanelWithOptions_(options)
+
+
+def _mac_hook_about() -> None:
+    """Main thread: point pywebview's About Cipher item at _mac_show_about."""
+    global _about_target
+    from AppKit import NSApp  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from Foundation import NSObject  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+
+    if _about_target is None:
+        class CipherAbout(NSObject):  # an Objective-C class, so it can only be defined once
+            def showAbout_(self, sender):
+                _mac_show_about()
+
+        _about_target = CipherAbout.alloc().init()
+    app_menu = NSApp.mainMenu().itemAtIndex_(0).submenu()
+    for item in app_menu.itemArray() if app_menu is not None else []:
+        if item.title().startswith("About"):
+            item.setTarget_(_about_target)
+            item.setAction_("showAbout:")
+
+
 def _mac_menu_polish(spec) -> None:
     """Main thread, once pywebview has built the menu bar: add the key equivalents
     pywebview can't, put File first, fold our View into the default one, and add the
-    standard Undo/Redo, Close Window and Window menu."""
+    standard Undo/Redo, Close Window and Window menu, and give About its icon and version."""
     from AppKit import NSApp, NSMenu, NSMenuItem  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from AppKit import NSEventModifierFlagCommand as CMD  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from AppKit import NSEventModifierFlagShift as SHIFT  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
@@ -246,7 +312,9 @@ def _mac_menu_polish(spec) -> None:
 
     for name, menu in _mac_menus():
         for item in menu.submenu().itemArray():
-            key = keys.get((name, item.title()))
+            # the page may already have retitled the sidebar item
+            title = SIDEBAR_ITEM if item.title() in SIDEBAR_TITLES else item.title()
+            key = keys.get((name, title))
             if key:
                 parts = key.split("+")
                 item.setKeyEquivalent_(parts[-1])
@@ -286,11 +354,14 @@ def _mac_menu_polish(spec) -> None:
     NSApp.setWindowsMenu_(windows)
     if help_menu is not None:
         NSApp.setHelpMenu_(help_menu.submenu())
+    _mac_hook_about()
 
 
 def _mac_menu_state(spec) -> tuple[int, list[str]]:
     """Main thread: how many of our menu items have their shortcut, and the menu names."""
     ours = {(menu, item[0]) for menu, items in spec for item in items if item}
+    # the sidebar item may already read Show Sidebar
+    ours |= {("View", title) for title in SIDEBAR_TITLES}
     menus = _mac_menus()
     keyed = sum(1 for name, menu in menus for item in menu.submenu().itemArray()
                 if (name, item.title()) in ours and item.keyEquivalent())
@@ -332,6 +403,9 @@ def _on_start(spec) -> None:
         return
     from PyObjCTools import AppHelper  # pyright: ignore[reportMissingImports]
 
+    # AppKit resets the icon from the (python) bundle when launch finishes, which put a
+    # folder icon on alerts and the About panel; set it again once the app runs
+    AppHelper.callAfter(_mac_identity)
     AppHelper.callAfter(_mac_menu_polish, spec)
     threading.Thread(target=_watch_jobs, daemon=True).start()
 
@@ -391,7 +465,9 @@ def _track_title(window: webview.Window) -> None:
     path = urlsplit(window.get_current_url() or "").path
     name = {"/": "Library", "/samples": "Samples", "/digitakt": "Digitakt Packs"}.get(path)
     if name is None and path.startswith("/jobs/"):
-        name = "Job " + path.rsplit("/", 1)[-1]
+        job_id = path.rsplit("/", 1)[-1]
+        job = next((j for j in serve._refresh_jobs() if j["id"] == job_id), None)
+        name = serve._job_title(job) if job else "Analysis"
     elif name is None and path.endswith("/report.html"):
         slug = path.split("/")[-2]
         name = next((s["title"] for s in serve.list_songs() if s["slug"] == slug), slug)
