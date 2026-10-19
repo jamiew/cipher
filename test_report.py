@@ -53,3 +53,18 @@ def test_report_fills_every_placeholder_and_keeps_its_data_script_intact(tmp_pat
     data = json.loads(blob.group(1))
     assert {s["name"] for s in data["stems"]} == {"drums", "vocals"}
     assert data["slug"] == "test-song-abc123"
+
+
+def test_chords_sit_over_the_word_sung_when_they_start(tmp_path):
+    out = _song(tmp_path, "hello there world")
+    words = [{"w": "hello", "start": 0.5, "end": 0.9}, {"w": "there", "start": 0.9, "end": 1.4},
+             {"w": "world", "start": 1.4, "end": 2.0}]
+    (out / "lyrics.json").write_text(json.dumps([{"start": 0.5, "end": 2.0, "text": "hello there world", "words": words}]))
+    (out / "chords.json").write_text(json.dumps([
+        {"start": 0.0, "end": 0.9, "chord": "C"}, {"start": 0.9, "end": 1.9, "chord": "G"},
+        {"start": 1.9, "end": 4.0, "chord": "C"},
+    ]))
+    html = analyze.render_report_from_cache(out)
+    assert html is not None
+    over_there = re.search(r'<span class="ls-w"[^>]*><span class="ls-over">(.*?)</span>there</span>', html)
+    assert over_there and 'data-chord="G"' in over_there.group(1)

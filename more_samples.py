@@ -37,9 +37,9 @@ from chop_strategies import (
     _write_candidate,
     _write_drum_hit,
 )
-from refresh_samples import ANALYSIS_ROOT, find_stem_dir
+from refresh_samples import ANALYSIS_ROOT, find_stem_dir, refresh
 
-ACTIONS = ("more", "whole", "like")
+ACTIONS = ("default", "more", "whole", "like")
 MORE_COUNT = 4         # samples per "more" click; drums give 1 groove + 3 hits
 LIKE_COUNT = 4         # samples per "like" click
 WHOLE_STEM_BARS = 2    # piece length when cutting a whole stem
@@ -48,12 +48,14 @@ SAME_CUT_SEC = 0.05    # cuts whose start and end are both this close are the sa
 Span = tuple[float, float]
 
 
-def song_dir_for(slug: str) -> Path:
-    """The analysis folder for a song slug, or ValueError when it has no sample index."""
+def song_dir_for(slug: str, need_index: bool = True) -> Path:
+    """The analysis folder for a song slug, or ValueError when it isn't an analysed song
+    (or, with `need_index`, has no sample index yet)."""
     if not re.fullmatch(r"\w[\w.-]*", slug):
         raise ValueError("Unknown song")
     song_dir = ANALYSIS_ROOT / slug
-    if song_dir.is_symlink() or not (song_dir / "samples" / "index.json").is_file():
+    has = (song_dir / "samples" / "index.json") if need_index else (song_dir / "analysis.json")
+    if song_dir.is_symlink() or not has.is_file():
         raise ValueError("Unknown song")
     return song_dir
 
@@ -221,10 +223,15 @@ class _Cutter:
 
 def add_samples(slug: str, action: str, stem: str | None = None, file: str | None = None) -> list[dict]:
     """Run one action on one song and append what it cuts to the song's sample index.
-    `more` and `whole` need a stem; `like` needs a sample file from the index.
+    `default` replaces the samples with the usual curated set from every stem (for songs
+    whose first chop never ran); `more` and `whole` need a stem; `like` needs a sample file.
     Returns the new index rows (empty when the stem has nothing left to give)."""
     if action not in ACTIONS:
         raise ValueError(f"Unknown action {action!r}")
+    if action == "default":
+        song_dir = song_dir_for(slug, need_index=False)
+        refresh(song_dir)
+        return json.loads((song_dir / "samples" / "index.json").read_text())["samples"]
     song_dir = song_dir_for(slug)
     samples_dir = song_dir / "samples"
     index_path = samples_dir / "index.json"

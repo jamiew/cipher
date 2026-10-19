@@ -666,6 +666,13 @@
     font-size: 1.05rem; line-height: 1.4;
     font-style: italic; color: var(--ink-soft);
   }
+  /* word-timed lines: each chord floats over the word it starts on. The tall line height
+     leaves room above every wrapped line, and a chord's word is at least as wide as the chord. */
+  .ls-words.has-chords { line-height: 2.8; }
+  .ls-w { position: relative; display: inline-block; line-height: 1.4; min-width: calc(var(--cw) * 0.55em); }
+  .ls-over { position: absolute; left: 0; top: -1.35em; display: flex; gap: 0.5em; white-space: nowrap; color: var(--ink); }
+  /* older lines without word timings: shrink to the text so time-spaced chords spread over it */
+  .ls-fit { width: fit-content; max-width: 100%; }
   .ls-row.ls-instr .ls-chords { color: var(--ink-soft); }
   .ls-row.ls-instr { background: transparent; }
   .prog-box sub {
@@ -785,6 +792,10 @@
   .sp-dl:hover, .sp-more:hover { color: var(--accent); }
   .sp-card.is-new { border-color: var(--accent); border-left-color: var(--c); box-shadow: 0 0 0 1px var(--accent); }
   .sp-empty { font-family: 'Fraunces', Georgia, serif; font-style: italic; color: var(--ink-soft); }
+  .sp-auto { font: 0.7rem 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: 0.1em; padding: 0.35rem 0.85rem;
+    margin: 0 0.3rem; border: 1px solid var(--accent); border-radius: 999px; background: var(--paper); color: var(--accent); cursor: pointer; }
+  .sp-auto:hover { background: var(--accent); color: var(--paper); }
+  .sp-auto:disabled { opacity: 0.6; cursor: progress; }
   .sp-keys { display: none; }
 
   /* fullscreen: the section fills the screen (native fullscreen, or a fixed overlay
@@ -1605,7 +1616,8 @@ spBody.innerHTML = spOrder.length
             + '</div>';
         }).join('')
       + '</div></div>').join('')
-  : '<p class="sp-empty">No samples yet. Use <b>+ samples</b> on a stem above to cut some.</p>';
+  : '<p class="sp-empty">No samples yet. <button type="button" class="sp-auto">cut a set from every stem</button>'
+    + ' or use <b>+ samples</b> on a stem above.</p>';
 
 // cut more samples on the server, then reload so the report shows them
 async function spCut(btn, payload) {
@@ -1633,6 +1645,8 @@ async function spCut(btn, payload) {
 }
 document.querySelectorAll('.stem-cut').forEach(btn =>
   btn.addEventListener('click', () => spCut(btn, { action: btn.dataset.action, stem: btn.dataset.stem })));
+// a song whose first chop never ran: cut the usual curated set from every stem
+spBody.querySelector('.sp-auto')?.addEventListener('click', e => spCut(e.currentTarget, { action: 'default' }));
 
 const spCards = [...spBody.querySelectorAll('.sp-play')];
 spFsBtn.hidden = !spCards.length;

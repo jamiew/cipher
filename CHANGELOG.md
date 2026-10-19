@@ -2,6 +2,8 @@
 
 ## 2026-10-18
 
+- Put each chord over the word being sung when it starts, using the word timings the lyrics model already gives. Before, chords were spread across the full row and drifted away from the words.
+- An empty Samples section now has a **cut a set from every stem** button, for songs whose first chop never ran.
 - Add a desktop app for macOS, Windows and Linux. It opens Cipher in the system web view, so it's a small download. CI builds and tests all three, and `v*` tags draft a GitHub release.
 - Analyze audio files from your computer: **Choose file**, or drop one on the analyze box.
 - Suggest six songs to try when the library is empty.

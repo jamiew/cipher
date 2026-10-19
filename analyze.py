@@ -273,6 +273,12 @@ def transcribe_vocals(vocals_wav: Path, out_dir: Path) -> list[dict] | None:
             raise RuntimeError(f"whisperkit-cli failed (rc={e.returncode}): {(e.stderr or '').strip()[-2000:]}") from e
     if not json_path.exists():
         return None
+    return parse_whisper(json_path)
+
+
+def parse_whisper(json_path: Path) -> list[dict]:
+    """whisperkit's report → [{start, end, text, words: [{w, start, end}]}] lyric lines.
+    The word timings let the report put each chord over the word it lands on."""
     raw = json.loads(json_path.read_text())
     segments = []
     for s in raw.get("segments", []):
@@ -281,7 +287,11 @@ def transcribe_vocals(vocals_wav: Path, out_dir: Path) -> list[dict] | None:
         text = re.sub(r"^[#\s]+", "", text)
         if not text:
             continue
-        segments.append({"start": float(s["start"]), "end": float(s["end"]), "text": text})
+        words = [{"w": w["word"].strip(), "start": float(w["start"]), "end": float(w["end"])}
+                 for w in s.get("words") or [] if w.get("word", "").strip()]
+        if words:
+            words[0]["w"] = re.sub(r"^[#\s]+", "", words[0]["w"]) or words[0]["w"]
+        segments.append({"start": float(s["start"]), "end": float(s["end"]), "text": text, "words": words})
     return segments
 
 
@@ -840,10 +850,28 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         for r in leadsheet_rows:
             row_classes = "ls-row" + (" ls-instr" if r["kind"] == "instr" else "")
             time_lbl = _fmt_mss(r["time"])
-            if r["kind"] == "lyric":
-                # space chord chips along the lyric line proportionally to their start times —
-                # whisper only gives line-level timing so this is "chord falls roughly here"
-                # rather than per-word alignment, but it makes the changes line up with the lyric.
+            if r["kind"] == "lyric" and r["lyric"].get("words"):
+                # lead-sheet style: each chord sits over the word being sung when it starts
+                words = r["lyric"]["words"]
+                over: dict[int, list[dict]] = {}
+                for c in r["chords"]:
+                    k = max((i for i, w in enumerate(words) if w["start"] <= c["start"]), default=0)
+                    over.setdefault(k, []).append(c)
+                parts = []
+                for i, w in enumerate(words):
+                    if i not in over:
+                        parts.append(escape(w["w"]))
+                        continue
+                    # make the word at least as wide as its chord names so neighbours don't collide
+                    width = sum(len(_sharp(c["chord"])) + len(str(c["beats"])) + 1 for c in over[i])
+                    chips = "".join(_chord_chip(c) for c in over[i])
+                    parts.append(f'<span class="ls-w" style="--cw:{width}"><span class="ls-over">{chips}</span>'
+                                 f'{escape(w["w"])}</span>')
+                cls = "ls-lyric ls-words" + (" has-chords" if over else "")
+                body = f'<div class="{cls}">{" ".join(parts)}</div>'
+            elif r["kind"] == "lyric":
+                # no word timings (older transcripts): space chords along the line by time.
+                # The line box shrinks to the text, so the chords spread over the words.
                 lyr_start = r["lyric"]["start"]
                 lyr_end = r["lyric"].get("end", lyr_start + 4)
                 span = max(lyr_end - lyr_start, 0.5)
@@ -858,7 +886,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                         f'{_sharp(c["chord"])}<sub>{c["beats"]}</sub></span>'
                     )
                 chips_html = "".join(chip_parts)
-                body = f'<div class="ls-chords ls-chords-aligned">{chips_html}</div><div class="ls-lyric">{escape(r["lyric"]["text"])}</div>'
+                body = (f'<div class="ls-fit"><div class="ls-chords ls-chords-aligned">{chips_html}</div>'
+                        f'<div class="ls-lyric">{escape(r["lyric"]["text"])}</div></div>')
             else:
                 chips = " → ".join(_chord_chip(c) for c in r["chords"]) if r["chords"] else "—"
                 body = f'<div class="ls-chords">{chips}</div>'
@@ -979,6 +1008,10 @@ def render_report_from_cache(out: Path) -> str | None:
     if lyrics_path.exists():
         lyrics_data = json.loads(lyrics_path.read_text())
         lyrics = lyrics_data if isinstance(lyrics_data, list) else lyrics_data.get("segments")
+    # lyrics.json from before word timings: re-read them from whisperkit's own report
+    raw_whisper = out / "lyrics" / "vocals.json"
+    if lyrics and not any(seg.get("words") for seg in lyrics) and raw_whisper.exists():
+        lyrics = parse_whisper(raw_whisper)
     cover = next((out / c for c in ("cover.jpg", "cover.svg") if (out / c).exists()), None)
     # pass y=None so render_report only loads audio if it actually needs it
     # (i.e. ws_cache.json is stale or a plot png is older than the source)
