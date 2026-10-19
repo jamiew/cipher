@@ -207,9 +207,12 @@ final class AppModel {
         }
     }
 
-    /// Running jobs, then the few most recent finished ones.
+    /// Running jobs, then the few most recent finished ones, one row per song: analyzing a
+    /// song again shouldn't stack up rows that all say the same thing.
     var activity: [Job] {
-        jobs.filter(\.isActive) + jobs.filter { !$0.isActive }.prefix(5)
+        var seen = Set<String>()
+        let finished = jobs.filter { !$0.isActive }.filter { seen.insert($0.slug ?? $0.url).inserted }
+        return jobs.filter(\.isActive) + finished.prefix(5)
     }
 
     /// Set to a job id to open that job's log the next time its page shows.

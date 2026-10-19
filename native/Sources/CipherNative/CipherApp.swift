@@ -138,8 +138,10 @@ struct CipherCommands: Commands {
                 .disabled(model.area != .digitakt || model.builtPack == nil || model.device?.device == nil || model.packBusy)
         }
 
-        // there's no help book, so drop the item that only says help isn't available
-        CommandGroup(replacing: .help) { EmptyView() }
+        // there's no help book, so the Help menu points at the project page instead
+        CommandGroup(replacing: .help) {
+            Link("Cipher on GitHub", destination: URL(string: "https://github.com/jamiew/cipher")!)
+        }
     }
 
     /// The standard About panel with the app icon, version and copyright. The empty build
