@@ -78,7 +78,7 @@ struct SamplesView: View {
         } rows: {
             ForEach(rows) { row in
                 TableRow(row)
-                    .itemProvider { model.fileURL(for: row.sample.songSlug, file: row.sample.file).flatMap(NSItemProvider.init(contentsOf:)) }
+                    .itemProvider { model.fileURL(for: row.sample.songSlug, file: row.sample.file).map { fileDragProvider($0.path) } }
             }
         }
         .monospacedDigit()

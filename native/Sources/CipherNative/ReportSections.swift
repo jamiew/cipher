@@ -109,9 +109,13 @@ struct PlayheadClock: View {
     }
 }
 
-/// A file the user can drag to Finder or a DAW.
+/// A file the user can drag to Finder or a DAW. It's offered as a file URL rather than
+/// its contents, so the copy keeps the file's real name instead of "Waveform audio.wav".
 func fileDragProvider(_ path: String) -> NSItemProvider {
-    NSItemProvider(contentsOf: URL(fileURLWithPath: path)) ?? NSItemProvider()
+    let url = URL(fileURLWithPath: path)
+    let provider = NSItemProvider(object: url as NSURL)
+    provider.suggestedName = url.deletingPathExtension().lastPathComponent
+    return provider
 }
 
 struct StemRow: View {
