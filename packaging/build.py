@@ -5,11 +5,14 @@ launch uv installs Python and the locked dependencies into the user data folder,
 so the download stays small and nothing browser-sized ships with it.
 
 usage: uv run python packaging/build.py
+       uv run python packaging/build.py --dev   (macOS: the small Cipher.app ./app.sh opens)
 """
 
 from __future__ import annotations
 
+import argparse
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -109,8 +112,41 @@ def _build_windows(stage: Path, name: str) -> Path:
     return out
 
 
+def build_dev_app(version: str) -> Path:
+    """A small Cipher.app in .build/ that runs this checkout with its venv's Python.
+
+    macOS takes an app's Dock name and icon from the bundle it was launched from. Started
+    as a bare python process, the window shows up as "python3.11" with no icon. Rebuilt only
+    when the icon, this file or the venv's Python change."""
+    app = ROOT / ".build" / "Cipher.app"
+    contents = app / "Contents"
+    launcher = contents / "MacOS" / "Cipher"
+    script = (f"#!/bin/sh\n# runs the checkout this bundle was built from\n"
+              f"cd {shlex.quote(str(ROOT))} && exec {shlex.quote(sys.executable)} desktop.py \"$@\"\n")
+    inputs = (ROOT / "assets" / "icon.png", Path(__file__))
+    fresh = launcher.exists() and launcher.read_text() == script and \
+        launcher.stat().st_mtime >= max(p.stat().st_mtime for p in inputs)
+    if not fresh:
+        shutil.rmtree(app, ignore_errors=True)
+        (contents / "MacOS").mkdir(parents=True)
+        (contents / "Resources").mkdir()
+        launcher.write_text(script)
+        launcher.chmod(0o755)
+        plist = (HERE / "Info.plist").read_text().replace("@VERSION@", version)
+        # its own id, so macOS doesn't mix it up with an installed release
+        (contents / "Info.plist").write_text(plist.replace("com.jamiew.cipher", "com.jamiew.cipher.dev"))
+        _write_icns(contents / "Resources" / "Cipher.icns")
+    return app
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Build the desktop app for this OS into dist/.")
+    parser.add_argument("--dev", action="store_true", help="macOS: build .build/Cipher.app for this checkout and print its path")
+    args = parser.parse_args()
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    if args.dev:
+        print(build_dev_app(version))
+        return
     arch = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "x64", "amd64": "x64"}[platform.machine().lower()]
     os_name = {"darwin": "macos", "linux": "linux", "win32": "windows"}[sys.platform]
     stage = DIST / os_name

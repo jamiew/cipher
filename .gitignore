@@ -36,3 +36,6 @@ dist/
 # digitakt packs
 exports/
 !assets/*.png
+
+# dev app bundle for ./app.sh
+.build/
