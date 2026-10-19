@@ -1516,6 +1516,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except (OSError, ValueError, KeyError):
                 title = report_path.parent.name
             html = _with_chrome(html, title)
+        else:
+            # embedded in the native app: no nav bar, but still hide the in-page brand
+            html = re.sub(r"<html\b", '<html data-shell="desktop"', html, count=1)
         data = html.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

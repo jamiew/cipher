@@ -394,7 +394,8 @@ def test_embedded_report_has_no_nav_bar(server):
     _, _, full = request(server, "GET", "/analysis/song-a/report.html")
     status, _, bare = request(server, "GET", "/analysis/song-a/report.html?embed=1")
     assert b'class="cx-nav"' in full
-    assert status == 200 and bare == b"<html><body>report</body></html>"
+    assert status == 200 and b"cx-nav" not in bare and b"report" in bare
+    assert bare.startswith(b'<html data-shell="desktop"')  # so the report hides its own brand
 
 
 def test_digitakt_pack_route_builds_a_downloadable_zip_and_rejects_bad_input(server, monkeypatch):
