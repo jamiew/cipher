@@ -27,16 +27,26 @@ from ui_common import FAVICON_SVG, display_title
 
 matplotlib.use("Agg")
 plt.rcParams.update({
-    "font.family": "serif",
-    "font.serif": ["Georgia", "DejaVu Serif"],
-    "axes.edgecolor": "#56524a",
-    "axes.labelcolor": "#56524a",
-    "xtick.color": "#56524a",
-    "ytick.color": "#56524a",
-    "text.color": "#16140f",
-    "axes.titlesize": 11,
-    "axes.titleweight": "normal",
-    "axes.titlecolor": "#16140f",
+    "font.family": "sans-serif",
+    "font.sans-serif": ["Helvetica Neue", "Helvetica", "Arial", "DejaVu Sans"],
+    "font.size": 9,
+    "axes.edgecolor": "#c9cbd3",
+    "axes.linewidth": 0.6,
+    "axes.labelcolor": "#6b6f7b",
+    "axes.labelsize": 9,
+    "xtick.color": "#8a8e9a",
+    "ytick.color": "#8a8e9a",
+    "xtick.labelsize": 8,
+    "ytick.labelsize": 8,
+    "xtick.major.width": 0.6,
+    "ytick.major.width": 0.6,
+    "xtick.major.size": 3,
+    "ytick.major.size": 3,
+    "text.color": "#1d1d1f",
+    "axes.titlesize": 10,
+    "axes.titleweight": "semibold",
+    "axes.titlecolor": "#1d1d1f",
+    "axes.titlelocation": "left",
     "axes.spines.top": False,
     "axes.spines.right": False,
 })
@@ -255,6 +265,10 @@ def transcribe_vocals(vocals_wav: Path, out_dir: Path) -> list[dict] | None:
     out_dir.mkdir(parents=True, exist_ok=True)
     json_path = out_dir / "vocals.json"
     if not json_path.exists():
+        # WhisperKit saves its models to ~/Documents/huggingface by default. Started from
+        # the app, that makes macOS ask "python3.11 wants your Documents folder", and the
+        # step hangs until someone answers. Keep the models with the rest of Cipher's data.
+        models = DATA_ROOT / "analysis" / "_cache" / "whisperkit"
         try:
             subprocess.run(
                 [
@@ -262,6 +276,8 @@ def transcribe_vocals(vocals_wav: Path, out_dir: Path) -> list[dict] | None:
                     "--audio-path", str(vocals_wav),
                     "--word-timestamps",
                     "--skip-special-tokens",
+                    "--download-model-path", str(models),
+                    "--download-tokenizer-path", str(models),
                     "--report", "--report-path", str(out_dir),
                 ],
                 check=True,
@@ -526,11 +542,16 @@ def _sharp(s: str) -> str:
     return s.replace("#", "♯")
 
 
+def _beats_label(beats: int) -> str:
+    """Tooltip for a chord chip: how long the chord lasts."""
+    return "Lasts 1 beat" if beats == 1 else f"Lasts {beats} beats"
+
+
 def _apply_mss(ax):
     from matplotlib.ticker import FuncFormatter
 
     ax.xaxis.set_major_formatter(FuncFormatter(_fmt_mss))
-    ax.set_xlabel("time (m:ss)")
+    ax.set_xlabel("Time")
 
 
 def _ws_cache_path(out: Path) -> Path:
@@ -599,12 +620,12 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
             w = c["end"] - c["start"]
             ax.barh(0, w, left=c["start"], height=1.0, color=_chord_color(c["chord"]), edgecolor="white", linewidth=0.3)
             if w > 1.5:
-                ax.text(c["start"] + w / 2, 0, c["chord"], ha="center", va="center", fontsize=9, color="black")
+                ax.text(c["start"] + w / 2, 0, _sharp(c["chord"]), ha="center", va="center", fontsize=8, color="#1d1d1f")
         ax.set_xlim(0, duration)
         ax.set_ylim(-0.5, 0.5)
         ax.set_yticks([])
         _apply_mss(ax)
-        ax.set_title(f"chord progression — {len(merged)} segments (merged from {len(chords)})")
+        ax.set_title(f"{len(merged)} chord changes")
         fig.tight_layout()
         fig.savefig(plots / "chords.png", bbox_inches="tight", transparent=True)
         plt.close(fig)
@@ -618,7 +639,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         img = librosa.display.specshow(chroma, y_axis="chroma", x_axis="time", sr=sr, hop_length=2048, ax=ax, cmap="magma")
         fig.colorbar(img, ax=ax)
         _apply_mss(ax)
-        ax.set_title("chromagram (pitch class energy over time)")
+        ax.set_title("Pitch class energy over time")
         fig.tight_layout()
         fig.savefig(plots / "chromagram.png", bbox_inches="tight", transparent=True)
         plt.close(fig)
@@ -636,14 +657,14 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(16, 4), dpi=110, sharex=True)
         ax1.plot(t_frames, rms_db, color="#e35d6a", linewidth=1.1)
         ax1.fill_between(t_frames, rms_db, rms_db.min(), color="#e35d6a", alpha=0.15)
-        ax1.set_ylabel("loudness (dB)")
-        ax1.set_title("loudness & brightness over time")
-        ax1.grid(True, alpha=0.2)
+        ax1.set_ylabel("Loudness (dB)")
+        ax1.set_title("Loudness and brightness over time")
+        ax1.grid(True, alpha=0.15, linewidth=0.5)
         ax2.plot(t_frames, centroid, color="#6a8de3", linewidth=1.1)
         ax2.fill_between(t_frames, centroid, 0, color="#6a8de3", alpha=0.15)
-        ax2.set_ylabel("brightness (Hz)")
+        ax2.set_ylabel("Brightness (Hz)")
         ax2.set_xlim(0, duration)
-        ax2.grid(True, alpha=0.2)
+        ax2.grid(True, alpha=0.15, linewidth=0.5)
         _apply_mss(ax2)
         fig.tight_layout()
         fig.savefig(plots / "energy.png", bbox_inches="tight", transparent=True)
@@ -657,30 +678,29 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         tempogram = librosa.feature.tempogram(y=need_y(), sr=sr, hop_length=512)
         librosa.display.specshow(tempogram, sr=sr, hop_length=512, x_axis="time", y_axis="tempo", ax=ax, cmap="magma")
         _apply_mss(ax)
-        ax.set_title("tempogram (rhythmic energy by BPM over time)")
+        ax.set_title("Rhythmic energy by tempo over time")
         fig.tight_layout()
         fig.savefig(plots / "tempogram.png", bbox_inches="tight", transparent=True)
         plt.close(fig)
         print(f"  [timing] plot tempogram: {time.perf_counter()-t0:.2f}s")
 
-    # chord progression — merged with lyrics into a lead-sheet view (rendered below)
+    # chord progression, merged with lyrics into a lead-sheet view (rendered below)
     prog = _chord_progression_summary(merged, beat_dur)
     def _chord_chip(entry: dict) -> str:
         notes_attr = " ".join(entry["notes"])
         return (f'<span class="chord" data-notes="{notes_attr}" data-chord="{entry["chord"]}" '
-                f'data-start="{entry["start"]:.3f}" data-end="{entry["start"] + entry["duration"]:.3f}">'
-                f'{_sharp(entry["chord"])}<sub>{entry["beats"]}</sub></span>')
+                f'data-start="{entry["start"]:.3f}" data-end="{entry["start"] + entry["duration"]:.3f}" '
+                f'title="{_beats_label(entry["beats"])}">{_sharp(entry["chord"])}</span>')
 
-    # tempo display: detect probable half-tempo
+    # tempo: a fast reading is often double time, so offer the half as well
     bpm = summary["bpm"]
-    half_tempo_note = ""
-    if bpm > 140:
-        half_tempo_note = f" (possibly half-tempo: {bpm/2:.1f})"
+    tempo_sub = f"or {bpm / 2:.0f} BPM" if bpm > 140 else ""
 
     # write HTML
     key = summary["key"]["key"]
-    conf = summary["key"]["confidence"]
-    alts = ", ".join(f"{a['key']} ({a['score']:.2f})" for a in summary["key"]["alternatives"][1:4])
+    alt_keys = [_sharp(a["key"]) for a in summary["key"].get("alternatives", [])[1:3]]
+    key_sub = f"Could also be {' or '.join(alt_keys)}" if alt_keys else ""
+    n_distinct_chords = len({c["chord"] for c in merged})
     midi_files = sorted((out / "midi").glob("*.mid"))
 
     def _midi_engine(name: str) -> str:
@@ -732,11 +752,12 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         key=lambda p: (_stem_order.index(p.stem) if p.stem in _stem_order else len(_stem_order), p.stem),
     )
     stems_rel = os.path.relpath(summary["stems_dir"], start=out)
+    def _data_row(href: str, name: str, what: str) -> str:
+        return f'        <li><a href="{href}">{escape(name)}</a><span class="data-what">{what}</span></li>\n'
     stem_link_lis = "".join(
-        f'        <li><a href="{stems_rel}/{s.name}">{s.stem}.wav</a> — {s.stem}</li>\n'
-        for s in stem_files
+        _data_row(f"{stems_rel}/{s.name}", s.name, f"{s.stem.capitalize()} stem") for s in stem_files
     )
-    lyric_link_li = '        <li><a href="lyrics.json">lyrics.json</a> — transcript</li>\n' if (out / "lyrics.json").exists() else ""
+    lyric_link_li = _data_row("lyrics.json", "lyrics.json", "Lyrics with timings") if (out / "lyrics.json").exists() else ""
     stem_descriptions = {
         "vocals.wav": "isolated vocals",
         "drums.wav": "drum kit only",
@@ -804,8 +825,6 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     except Exception as e:
         print(f"  [warn] failed to load samples manifest: {e}")
 
-    # rollup counts used by the masthead quick-stats chips
-    n_stems_count = len(stems_data)
     n_samples_count = len(sample_data)
 
     ws_data = {
@@ -826,19 +845,23 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     ws_data_json = json.dumps(ws_data, separators=(",", ":")).replace("</", "<\\/")
 
     # interactive stem players (wavesurfer mounts into these divs)
+    dl_icon = ('<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2 V10.5 M4.5 7.5 L8 11 L11.5 7.5 M3 13.5 H13" '
+               'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    more_icon = ('<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/>'
+                 '<circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>')
     stem_blocks = "".join(
         f'    <div class="stem" data-name="{s["name"]}">'
-        f'<button class="ws-play" data-target="stem-{s["name"]}" aria-label="play {s["name"]}"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>'
-        f'<div class="stem-meta"><div class="stem-label">{s["label"]}</div></div>'
+        f'<button class="ws-play" data-target="stem-{s["name"]}" aria-label="play {s["name"]}"><svg viewBox="0 0 16 16" width="12" height="12"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>'
+        f'<div class="stem-meta"><div class="stem-label">{s["label"]}</div><div class="stem-status" aria-live="polite"></div></div>'
         f'<div class="stem-ws" id="ws-stem-{s["name"]}"></div>'
         f'<div class="stem-time" id="time-stem-{s["name"]}">0:00</div>'
         f'<div class="stem-acts">'
-        f'<button type="button" class="stem-dl stem-cut" data-action="more" data-stem="{s["name"]}" title="cut a few more samples from the {s["name"]}">More samples</button>'
-        f'<button type="button" class="stem-dl stem-cut" data-action="whole" data-stem="{s["name"]}" title="cut the whole {s["name"]} into back-to-back samples">Whole stem</button>'
-        f'<a class="stem-dl" href="{s["url"]}" download title="download {s["name"]}.wav" aria-label="download {s["name"]}.wav">'
-        f'<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1 V10 M4 7 L8 11 L12 7 M2 13 H14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-        f'<span class="stem-dl-label">WAV</span>'
-        f'</a>'
+        f'<a class="icon-btn" href="{s["url"]}" download title="Download {s["name"].capitalize()} as WAV" aria-label="Download {s["name"]} as WAV">{dl_icon}</a>'
+        f'<details class="stem-menu"><summary class="icon-btn" title="More" aria-label="More actions for {s["name"]}">{more_icon}</summary>'
+        f'<div class="menu" role="menu">'
+        f'<button type="button" role="menuitem" class="stem-cut" data-action="more" data-stem="{s["name"]}">Cut More Samples</button>'
+        f'<button type="button" role="menuitem" class="stem-cut" data-action="whole" data-stem="{s["name"]}">Use Whole Stem as Sample</button>'
+        f'</div></details>'
         f'</div>'
         f'</div>\n'
         for s in stems_data
@@ -863,7 +886,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                         parts.append(escape(w["w"]))
                         continue
                     # make the word at least as wide as its chord names so neighbours don't collide
-                    width = sum(len(_sharp(c["chord"])) + len(str(c["beats"])) + 1 for c in over[i])
+                    width = sum(len(_sharp(c["chord"])) + 1 for c in over[i])
                     chips = "".join(_chord_chip(c) for c in over[i])
                     parts.append(f'<span class="ls-w" style="--cw:{width}"><span class="ls-over">{chips}</span>'
                                  f'{escape(w["w"])}</span>')
@@ -882,14 +905,14 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                     chip_parts.append(
                         f'<span class="chord chord-pos" style="left:{frac*100:.1f}%" '
                         f'data-notes="{notes_attr}" data-chord="{c["chord"]}" '
-                        f'data-start="{c["start"]:.3f}" data-end="{c["start"] + c["duration"]:.3f}">'
-                        f'{_sharp(c["chord"])}<sub>{c["beats"]}</sub></span>'
+                        f'data-start="{c["start"]:.3f}" data-end="{c["start"] + c["duration"]:.3f}" '
+                        f'title="{_beats_label(c["beats"])}">{_sharp(c["chord"])}</span>'
                     )
                 chips_html = "".join(chip_parts)
                 body = (f'<div class="ls-fit"><div class="ls-chords ls-chords-aligned">{chips_html}</div>'
                         f'<div class="ls-lyric">{escape(r["lyric"]["text"])}</div></div>')
             else:
-                chips = " → ".join(_chord_chip(c) for c in r["chords"]) if r["chords"] else "—"
+                chips = " → ".join(_chord_chip(c) for c in r["chords"]) if r["chords"] else "No chords"
                 body = f'<div class="ls-chords">{chips}</div>'
             _ls_parts.append(
                 f'<div class="{row_classes}" data-start="{r["time"]:.3f}" data-end="{r["end"]:.3f}">'
@@ -915,23 +938,24 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     # the YouTube id in the file name means nothing to a reader, so the title leaves it out
     title_html = escape(display_title(src.stem))
 
-    # section explainers — surfaced via (i) popovers instead of inline prose
-    info_shape = "A bird's-eye view of the recording. Click anywhere on the waveform to jump there. Colored bands are the auto-detected structural sections."
-    info_stems = "Demucs's six-source model decomposes the mix into vocals, drums, bass, guitar, piano, and a catch-all <em>other</em>. Stems can play together; starting the main mix pauses all stems, and vice versa."
-    info_midi = "<code>bass.mid</code> is monophonic pitch from the isolated bass stem (librosa pyin). <code>&lt;stem&gt;_basic_pitch.mid</code> is Spotify's polyphonic transcription of that Demucs stem, at the song's detected tempo."
-    info_chords = "Chord labels inferred from chroma + template matching. Hue encodes the root note; saturation distinguishes major (vivid) from minor (muted)."
-    info_voicings = "Two octaves of keyboard. Click any chord below; the triad lights up. Useful for studying transitions or learning the changes by ear."
+    # section explainers, surfaced via (i) popovers instead of inline prose
+    info_shape = "The whole recording at a glance. Click anywhere on the waveform to jump there. The colored bands are the sections Cipher found."
+    info_stems = "The mix split into vocals, drums, bass, guitar, piano and everything else. Stems can play together; playing the full song pauses the stems, and the other way round."
+    info_midi = "<code>bass.mid</code> follows the bass line note by note. <code>&lt;stem&gt;_basic_pitch.mid</code> transcribes every note in that stem, at the song's tempo."
+    info_chords = "Chords across the song. The color stands for the root note; major chords are brighter, minor chords softer."
+    info_voicings = ("Click a chord to hear the song from there and see its notes on the keyboard. "
+                     "Hover a chord to see how many beats it lasts.")
     info_samples = ('A few samples per song: distinct drum hits, the main drum loop and the best phrases '
                     'from the other stems. Click a card to play it; loops repeat until you click again. '
-                    '<b>Similar</b> cuts other takes that sound like that sample. On a stem above, '
-                    '<b>More samples</b> cuts a few more and <b>Whole stem</b> cuts all of it into 2-bar pieces. '
-                    'Full screen adds arrow-key browsing.')
-    info_chroma = "Energy in each of the 12 pitch classes across time. Bright horizontal bands reveal which notes dominate when; the brightest rows often correlate with the song's tonal center."
-    info_energy = "Top: RMS loudness in decibels — peaks mark emotional crescendos. Bottom: spectral centroid in Hz — rises with treble content, cymbals, distortion, vocal sibilance."
-    info_tempo = "Rhythmic energy by candidate BPM at each moment. The brightest horizontal band is the song's tempo; harmonics appear at half- and double-time. Wobbles reveal tempo drift or ambiguous downbeats."
+                    '<b>Similar</b> cuts other takes that sound like that sample. In a stem\'s menu above, '
+                    '<b>Cut More Samples</b> cuts a few more and <b>Use Whole Stem as Sample</b> cuts all of it into 2-bar pieces. '
+                    'Full Screen adds arrow-key browsing.')
+    info_chroma = "How strongly each of the 12 notes sounds over time. Bright rows show which notes dominate; the brightest one is often the key."
+    info_energy = "Top: loudness in decibels, where peaks mark the big moments. Bottom: brightness in Hz, which rises with cymbals, distortion and sharp vocals."
+    info_tempo = "Rhythmic energy at each tempo over time. The brightest band is the song's tempo; fainter bands at half and double speed are normal. Wobbles mean the tempo drifts."
 
     # report_template.html holds the full page (CSS/JS editable as CSS/JS);
-    # @@token@@ markers are replaced below — .replace hits every occurrence
+    # @@token@@ markers are replaced below; .replace hits every occurrence
     subs = {
         "@@src_stem@@": escape(display_title(src.stem)),
         "@@favicon_svg@@": str(FAVICON_SVG),
@@ -940,18 +964,13 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         "@@bpm@@": format(bpm, '.0f'),
         "@@fmt_mss_duration@@": str(_fmt_mss(duration)),
         "@@reanalyze_src_attr@@": str(summary['input'].replace('&', '&amp;').replace('"', '&quot;')),
-        "@@cover_img@@": str(f'<img class="mast-art" src="{cover.name}" alt="cover art for {src.stem}">' if cover else ''),
+        "@@cover_img@@": str(f'<img class="mast-art" src="{cover.name}" alt="">' if cover else ''),
         "@@title_html@@": str(title_html),
-        "@@conf@@": format(conf, '.2f'),
-        "@@summary_n_beats@@": str(summary['n_beats']),
-        "@@half_tempo_note@@": str(half_tempo_note),
-        "@@duration@@": format(duration, '.1f'),
+        "@@key_sub@@": escape(key_sub),
+        "@@tempo_sub@@": tempo_sub,
+        "@@n_distinct_chords@@": str(n_distinct_chords),
         "@@len_merged@@": str(len(merged)),
-        "@@len_chords@@": str(len(chords)),
-        "@@sharp_alts@@": str(_sharp(alts)),
-        "@@n_stems_count@@": str(n_stems_count),
         "@@n_samples_count@@": format(n_samples_count, ','),
-        "@@len_sections@@": str(len(sections)),
         "@@info_info_shape@@": str(_info(info_shape)),
         "@@sections_html@@": str(sections_html),
         "@@info_info_stems@@": str(_info(info_stems)),

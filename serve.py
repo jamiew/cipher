@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from fs_utils import CODE_ROOT, DATA_ROOT, resolve_stored_input
-from job_store import ACTIVE_STATUSES, job_path, load_jobs, save_job
+from job_store import ACTIVE_STATUSES, job_path, load_jobs, process_exists, save_job, stop_process_group
 from ui_common import FAVICON_SVG, display_title, nav_bar
 
 ROOT = DATA_ROOT
@@ -147,7 +147,12 @@ def _queue_job(src: str, is_url: bool, profile: str) -> str:
         )
         # reap the runner so its pid stops existing when it exits; a zombie
         # still passes os.kill(pid, 0) and would hide a crashed runner
-        threading.Thread(target=proc.wait, daemon=True).start()
+        RUNNER_PIDS[jid] = proc.pid
+
+        def reap() -> None:
+            proc.wait()
+            RUNNER_PIDS.pop(jid, None)
+        threading.Thread(target=reap, daemon=True).start()
     except Exception as e:
         job.update({
             "status": "error", "error": f"Could not start the job runner: {e}",
@@ -155,6 +160,35 @@ def _queue_job(src: str, is_url: bool, profile: str) -> str:
         })
         _persist_job(job)
     return jid
+
+
+# runners this server started, by job id, so Cancel works before a runner saves its pid
+RUNNER_PIDS: dict[str, int] = {}
+
+
+def cancel_job(jid: str) -> dict | None:
+    """Stop a queued or running job and mark it canceled. Stops the runner's whole process
+    group (it leads its own session), so analyze.py and its tools stop too. A job that
+    already finished keeps its status. Returns the job, or None if there is no such job."""
+    _refresh_jobs()
+    job = JOBS.get(jid)
+    if not job or job.get("status") not in ACTIVE_STATUSES:
+        return job
+    pid = job.get("pid") or RUNNER_PIDS.get(jid)
+    if pid and process_exists(pid):
+        stop_process_group(int(pid))
+    # reread: the runner may have saved a final status before it stopped
+    try:
+        job = json.loads(job_path(JOBS_DIR, jid).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        pass
+    if job.get("status") != "done":
+        job.pop("error", None)
+        job.update({"status": "canceled", "ended": time.time(), "message": "Canceled"})
+        _persist_job(job)
+    with JOBS_LOCK:
+        JOBS[jid] = job
+    return job
 
 
 def _media_dest(name: str, size: int) -> Path:
@@ -259,14 +293,15 @@ def _shell_os() -> str | None:
     return {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
 
 
-def _with_chrome(page: str, here: str) -> str:
+def _with_chrome(page: str, here: str, subtitle: str | None = None) -> str:
     """Add the shared nav bar after <body> and the HMR poll before </body>. In the
-    desktop app <html> also gets data-shell/data-os so the pages can make room for the toolbar."""
+    desktop app <html> also gets data-shell/data-os so the pages can make room for the
+    toolbar, which shows `here` with `subtitle` under it (see ui_common.nav_bar)."""
     shell = _shell_os()
     if shell:
         page = re.sub(r"<html\b", f'<html data-shell="desktop" data-os="{shell}"', page, count=1)
     recent = [(s["title"], s["report"]) for s in list_songs()[:6] if s.get("report")] if shell else None
-    page = re.sub(r"<body[^>]*>", lambda m: m.group(0) + nav_bar(here, shell, recent), page, count=1)
+    page = re.sub(r"<body[^>]*>", lambda m: m.group(0) + nav_bar(here, shell, recent, subtitle), page, count=1)
     return page.replace("</body>", _HMR_SCRIPT + "</body>", 1)
 
 
@@ -346,31 +381,58 @@ JOB_BANNER = r"""  ___ ___ ___ _  _ ___ ___
 | (__ | ||  _/ __ | _||   /
  \___|___|_| |_||_|___|_|_\ """
 
-# pipeline stages in order, as analyze.py reports them
+# pipeline stages in order, as analyze.py reports them, with the label the job page shows
 JOB_STAGES = (
-    ("download", "fetch audio"), ("stems", "split 6 stems"), ("audio", "measure audio"),
-    ("music", "key · tempo · beats"), ("chords", "chords"), ("midi", "midi"),
-    ("samples", "cut samples"), ("lyrics", "lyrics"), ("report", "render report"),
+    ("download", "Download audio"), ("stems", "Split into stems"), ("audio", "Measure loudness"),
+    ("music", "Find key and tempo"), ("chords", "Detect chords"), ("midi", "Transcribe MIDI"),
+    ("samples", "Cut samples"), ("lyrics", "Transcribe lyrics"), ("report", "Build report"),
 )
+JOB_SUBTITLES = {"queued": "Analyzing…", "running": "Analyzing…", "done": "Finished",
+                 "error": "Failed", "interrupted": "Failed", "canceled": "Canceled"}
+
+
+def _job_title(job: dict) -> str:
+    """The song a job analyzes, named the way the library will name it."""
+    slug = job.get("slug")
+    if slug and re.fullmatch(r"[\w.-]+", slug) and (song := _load_song(ROOT / "analysis" / slug)):
+        return song["title"]
+    if not job.get("is_url"):
+        return display_title(Path(str(job.get("src") or job.get("url", ""))).stem)
+    # a link has a name once it's downloaded, and analyze.py logs the file name then
+    try:
+        with open(job["log"], encoding="utf-8", errors="replace") as log:
+            head = log.read(65536)
+    except (OSError, KeyError):
+        head = ""
+    m = re.search(r"^→ (?:saved|analyzing): (.+)$", head, re.M)
+    return display_title(Path(m.group(1).strip()).stem) if m else "YouTube link"
+
+
+def _job_subtitle(job: dict) -> str:
+    return JOB_SUBTITLES.get(job.get("status", ""), "")
 
 
 def render_job_log(job: dict) -> str:
-    """Job viewer: a native header with the stage checklist and progress, over a console
-    log. While the job runs it polls /api/status for the stage and progress, and the log
-    tail; on success it jumps to the song's report."""
+    """Job page: the steps with a progress bar and Cancel, and the console log under a
+    disclosure. While the job runs it polls /api/status for the stage and progress, and the
+    log tail; on success it jumps to the song's report. Job id, PID and log path only show
+    in a browser."""
     log_path = Path(job["log"])
     log_label = log_path.relative_to(ROOT) if log_path.is_relative_to(ROOT) else log_path
+    title = _job_title(job)
+    retry_field, retry_value = ("url", job.get("url", "")) if job.get("is_url") else ("src", str(job.get("src", "")))
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>job {job['id']} · {html.escape(str(job['url']))}</title>
+<html lang="en"><head><meta charset="utf-8"><title>{html.escape(title)}</title>
 <style>
   :root {{
     color-scheme:light dark;
     --paper:#fcfcfe; --paper-2:#f5f6fa; --paper-3:#eceef5;
     --ink:#16171d; --ink-soft:#545866; --ink-faint:#6e7280;
     --rule:#d9dce6; --rule-soft:#e8eaf1;
-    --accent:#6a4fd8; --accent-2:#d6488a; --gold:#f2994a; --gold-soft:#fdf0e3;
+    --accent:#6a4fd8;
     --ok:#28a745; --bad:#e0453a;
-    --ui:-apple-system,BlinkMacSystemFont,system-ui,'Segoe UI',sans-serif;
+    --rainbow:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff);
+    --ui:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
     /* the log is a console, so it keeps dark console colours in both modes */
     --con-bg:#1c1d22; --con-ink:#ececf1; --con-dim:#8a8e9b; --con-bad:#ff7b72; --con-step:#f08ab8; --con-arrow:#ffe27a;
   }}
@@ -379,90 +441,120 @@ def render_job_log(job: dict) -> str:
       --paper:#1c1d22; --paper-2:#24252c; --paper-3:#2c2e36;
       --ink:#ececf1; --ink-soft:#b0b3bf; --ink-faint:#8a8e9b;
       --rule:#3a3d48; --rule-soft:#2e3039;
-      --accent:#a99bff; --accent-2:#f08ab8; --gold:#ffb86b; --gold-soft:#4a3d24;
-      --ok:#8fe3a1; --bad:#ff7b72;
+      --accent:#a99bff;
+      --ok:#30d158; --bad:#ff6961;
       --con-bg:#16171b;
     }}
   }}
-  body {{ background:var(--con-bg); color:var(--ink); margin:0; font:13px/1.45 var(--ui); -webkit-font-smoothing:antialiased; }}
-  header {{ padding:18px 24px 16px; border-bottom:1px solid var(--rule); background:var(--paper-2); color:var(--ink);
-    display:grid; grid-template-columns:1fr auto; gap:4px 24px; }}
-  .head {{ min-width:0; }}
-  h1 {{ margin:0 0 3px; font:600 17px/1.3 var(--ui); overflow-wrap:anywhere; display:flex; align-items:center; gap:10px; }}
-  .meta {{ font-size:12px; color:var(--ink-soft); font-variant-numeric:tabular-nums; }}
-  .meta code {{ font:11.5px ui-monospace,Menlo,monospace; }}
-  /* a small rainbow wordmark, the page's one flourish */
-  .banner {{ margin:0; padding:0; font:700 7px/1.15 ui-monospace,Menlo,monospace; white-space:pre; align-self:start; opacity:0.85;
+  * {{ box-sizing:border-box; }}
+  body {{ background:var(--paper); color:var(--ink); margin:0; font:13px/1.3 var(--ui); -webkit-font-smoothing:antialiased; }}
+  html[data-shell="desktop"] button {{ cursor:default; }}
+  main {{ max-width:680px; margin:0 auto; padding:24px 24px 48px; }}
+  a {{ color:var(--accent); }}
+
+  /* browser only: an in-page heading and the developer details */
+  .head {{ display:flex; gap:24px; align-items:flex-start; margin-bottom:20px; }}
+  .head > div {{ flex:1; min-width:0; }}
+  h1 {{ margin:0 0 4px; font:700 22px/1.25 var(--ui); overflow-wrap:anywhere; display:flex; align-items:center; gap:10px; }}
+  .dev {{ font-size:11px; color:var(--ink-faint); font-variant-numeric:tabular-nums; }}
+  .dev code {{ font:11px ui-monospace,Menlo,monospace; }}
+  .banner {{ margin:0; font:700 7px/1.15 ui-monospace,Menlo,monospace; white-space:pre; opacity:0.85;
     background:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff,#ff8fab); background-size:300% 100%;
     -webkit-background-clip:text; background-clip:text; color:transparent; animation:shimmer 6s linear infinite; }}
   @media (prefers-color-scheme: light) {{ .banner {{ filter:saturate(1.6) brightness(0.82); }} }}
   @keyframes shimmer {{ to {{ background-position:-300% 0; }} }}
-  .badge {{ flex:none; padding:2px 9px; border-radius:999px; font:600 11px/1.4 var(--ui); text-transform:capitalize;
-    color:var(--ink-soft); background:var(--paper-3); }}
+  .badge {{ flex:none; padding:2px 8px; border-radius:999px; font:600 11px/1.4 var(--ui); color:var(--ink-soft); background:var(--paper-3); }}
   .badge.queued, .badge.running {{ color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); }}
   .badge.done {{ color:var(--ok); background:color-mix(in srgb,var(--ok) 16%,transparent); }}
   .badge.error, .badge.interrupted {{ color:var(--bad); background:color-mix(in srgb,var(--bad) 16%,transparent); }}
-  a {{ color:var(--accent); }}
+  /* the app's toolbar already shows the song and status */
+  html[data-shell="desktop"] .head {{ display:none; }}
 
-  /* progress: a native-style determinate bar with a status line under it */
-  .progress {{ grid-column:1 / -1; margin-top:12px; height:6px; border-radius:3px; background:var(--rule-soft); overflow:hidden; }}
-  .progress span {{ display:block; height:100%; width:0; border-radius:3px; background:var(--accent); transition:width 0.4s ease; }}
-  @supports (color:AccentColor) {{ html[data-shell="desktop"] .progress span {{ background:AccentColor; }} }}
-  .progress.done span {{ background:var(--ok); }}
+  /* progress: a rainbow determinate bar, with Cancel beside it like a Finder copy */
+  .bar-row {{ display:flex; align-items:center; gap:12px; }}
+  .progress {{ flex:1; height:6px; border-radius:3px; background:var(--rule-soft); overflow:hidden; }}
+  /* the gradient spans the whole track, so a short bar shows only its pink end */
+  .progress span {{ display:block; height:100%; width:0; border-radius:3px; background:var(--rainbow);
+    background-size:calc(10000% / var(--p, 100)) 100%; transition:width 0.4s ease; }}
   .progress.failed span {{ background:var(--bad); }}
+  .progress.canceled span {{ background:var(--ink-faint); }}
   /* still waiting for a first percentage: a soft sweep instead of an empty bar */
-  .progress.waiting span {{ width:30% !important; animation:sweep 1.3s ease-in-out infinite; }}
+  .progress.waiting span {{ width:30% !important; background-size:100% 100%; animation:sweep 1.3s ease-in-out infinite; }}
   @keyframes sweep {{ from {{ transform:translateX(-100%); }} to {{ transform:translateX(340%); }} }}
-  .status {{ grid-column:1 / -1; display:flex; gap:8px; font-size:12px; color:var(--ink-soft); font-variant-numeric:tabular-nums; }}
-  .status #pct {{ color:var(--ink); font-weight:500; min-width:2.6em; }}
+  .push {{ font:13px var(--ui); height:24px; padding:0 12px; border:1px solid var(--rule); border-radius:6px; color:var(--ink);
+    background:var(--paper); box-shadow:0 1px 1px rgba(0,0,0,0.05); }}
+  .push:hover {{ background:var(--paper-3); }}
+  .push:disabled {{ color:var(--ink-faint); }}
+  .status {{ display:flex; gap:8px; margin-top:6px; font-size:12px; color:var(--ink-soft); font-variant-numeric:tabular-nums; }}
+  .status #elapsed {{ margin-left:auto; color:var(--ink-faint); }}
 
-  /* stage checklist */
-  .stages {{ grid-column:1 / -1; margin:12px 0 2px; padding:0; list-style:none; display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:6px 20px; }}
-  .stages li {{ display:flex; align-items:center; gap:8px; color:var(--ink-faint); white-space:nowrap; }}
-  .stages li.done {{ color:var(--ink); }}
-  .stages li.now {{ color:var(--ink); font-weight:500; }}
-  .stages li.failed {{ color:var(--bad); font-weight:500; }}
+  /* steps: a grouped list, one 28px row per step */
+  .stages {{ margin:20px 0 0; padding:0 12px; list-style:none; border:1px solid var(--rule-soft); border-radius:10px; background:var(--paper-2); }}
+  .stages li {{ display:flex; align-items:center; gap:10px; height:30px; color:var(--ink-faint); }}
+  .stages li + li {{ border-top:1px solid var(--rule-soft); }}
+  .stages li.done, .stages li.now {{ color:var(--ink); }}
+  .stages li.now {{ font-weight:600; }}
+  .stages li.failed {{ color:var(--bad); font-weight:600; }}
   .stages .t {{ margin-left:auto; font-size:11px; color:var(--ink-faint); font-weight:400; font-variant-numeric:tabular-nums; }}
-  .ic {{ flex:none; width:15px; height:15px; border-radius:50%; box-sizing:border-box; border:1.5px solid var(--rule); display:inline-flex; align-items:center; justify-content:center; }}
+  .ic {{ flex:none; width:15px; height:15px; border-radius:50%; border:1.5px solid var(--rule); display:inline-flex; align-items:center; justify-content:center; }}
   .done .ic {{ border:0; background:var(--ok); }}
-  .done .ic::after {{ content:""; width:7px; height:4px; margin-top:-2px; border:solid var(--paper); border-width:0 0 1.6px 1.6px; transform:rotate(-45deg); }}
+  .done .ic::after {{ content:""; width:7px; height:4px; margin-top:-2px; border:solid #fff; border-width:0 0 1.6px 1.6px; transform:rotate(-45deg); }}
   .now .ic {{ border-color:color-mix(in srgb,var(--accent) 25%,transparent); border-top-color:var(--accent); animation:spin 0.8s linear infinite; }}
-  .failed .ic {{ border:0; background:var(--bad); color:var(--paper); font:700 10px/1 var(--ui); }}
+  .failed .ic {{ border:0; background:var(--bad); color:#fff; font:700 10px/1 var(--ui); }}
   .failed .ic::after {{ content:"!"; }}
+  .stopped .ic {{ border:0; background:var(--ink-faint); }}
+  .stopped .ic::after {{ content:""; width:7px; height:1.6px; background:var(--paper); }}
   @keyframes spin {{ to {{ transform:rotate(360deg); }} }}
 
-  #error {{ grid-column:1 / -1; margin-top:10px; padding:8px 12px; border-radius:8px; background:color-mix(in srgb,var(--bad) 12%,transparent);
-    color:var(--ink); font:12px/1.45 ui-monospace,Menlo,monospace; white-space:pre-wrap; }}
-  pre#log {{ margin:0; padding:16px 24px 3rem; background:var(--con-bg); color:var(--con-ink); white-space:pre-wrap; word-wrap:break-word;
-    font:13px/1.55 'JetBrains Mono',ui-monospace,Menlo,monospace; }}
+  #error {{ margin-top:16px; padding:8px 12px; border-radius:8px; background:color-mix(in srgb,var(--bad) 12%,transparent); color:var(--ink); font-size:12px; }}
+
+  /* the console log, behind a disclosure */
+  details {{ margin-top:20px; }}
+  summary {{ display:inline-flex; align-items:center; gap:6px; list-style:none; font-size:13px; color:var(--ink-soft); cursor:default; user-select:none; }}
+  summary::-webkit-details-marker {{ display:none; }}
+  summary::before {{ content:""; width:0; height:0; border-style:solid; border-width:4px 0 4px 6px; border-color:transparent transparent transparent currentColor; transition:transform 0.15s; }}
+  details[open] summary::before {{ transform:rotate(90deg); }}
+  summary:focus-visible {{ outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }}
+  pre#log {{ margin:10px 0 0; padding:12px 14px; max-height:55vh; overflow:auto; border-radius:8px; background:var(--con-bg); color:var(--con-ink);
+    white-space:pre-wrap; word-wrap:break-word; font:12px/1.5 'JetBrains Mono',ui-monospace,Menlo,monospace; }}
   #log .arrow {{ color:var(--con-arrow); }}
   #log .step {{ color:var(--con-step); font-weight:700; }}
   #log .dim {{ color:var(--con-dim); }}
   #log .bad {{ color:var(--con-bad); }}
-  @media (max-width:720px) {{ header {{ grid-template-columns:1fr; padding:14px 14px 12px; }} .banner {{ display:none; }} pre#log {{ padding:12px 14px 3rem; }} }}
+  @media (max-width:720px) {{ main {{ padding:16px 14px 40px; }} .banner {{ display:none; }} }}
 </style></head><body>
-<header>
-  <div class="head">
-    <h1><span class="badge" id="badge"></span>{html.escape(str(job['url']))}</h1>
-    <div class="meta">Job <code>{job['id']}</code> · <span id="elapsed"></span> · PID <span id="pid">–</span> · Log <code>{html.escape(str(log_label))}</code></div>
+<main>
+<header class="head">
+  <div>
+    <h1 class="page-title"><span id="name">{html.escape(title)}</span><span class="badge" id="badge"></span></h1>
+    <div class="dev">Job <code>{job['id']}</code> · PID <span id="pid">–</span> · Log <code>{html.escape(str(log_label))}</code></div>
   </div>
   <pre class="banner" aria-hidden="true">{html.escape(JOB_BANNER)}</pre>
-  <ul class="stages" id="stages"></ul>
-  <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span id="bar"></span></div>
-  <div class="status"><span id="pct"></span><span id="msg"></span></div>
-  <div class="error" id="error" hidden></div>
 </header>
-<pre id="log">loading…</pre>
+<div class="bar-row">
+  <div class="progress" id="progress" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><span id="bar"></span></div>
+  <button type="button" class="push" id="cancel" hidden>Cancel</button>
+  <form method="POST" action="/analyze" id="retry" hidden><input type="hidden" name="{retry_field}" value="{html.escape(retry_value, quote=True)}"><button type="submit" class="push">Try Again</button></form>
+</div>
+<div class="status"><span id="msg"></span><span id="elapsed"></span></div>
+<ol class="stages" id="stages"></ol>
+<div id="error" hidden></div>
+<details id="logbox"><summary>Show Log</summary><pre id="log">Loading…</pre></details>
+</main>
 <script>
 const jid = {json.dumps(job['id'])};
 const STAGES = {json.dumps(JOB_STAGES)};
+const SUBTITLES = {json.dumps(JOB_SUBTITLES)};
 const $ = (id) => document.getElementById(id);
 // the spinner is a CSS animation; a negative delay keeps its phase steady when the list is redrawn
 const spinDelay = () => `animation-delay:-${{((performance.now() / 1000) % 0.8).toFixed(3)}}s`;
 const seen = {{}};  // stage -> first time we saw it, for per-stage timings
-let job = null, timer = null, frame = 0;
+let job = null, timer = null, lastAt = -1, openedOnFailure = false;
+let name = {json.dumps(title)};
 const esc = s => s.replace(/[&<>]/g, c => ({{'&': '&amp;', '<': '&lt;', '>': '&gt;'}})[c]);
-const mmss = s => `${{String(Math.floor(s / 60)).padStart(2, '0')}}:${{String(Math.floor(s % 60)).padStart(2, '0')}}`;
+const mss = s => `${{Math.floor(s / 60)}}:${{String(Math.floor(s % 60)).padStart(2, '0')}}`;
+const isLive = j => j.status === 'queued' || j.status === 'running';
+const isFailed = j => j.status === 'error' || j.status === 'interrupted';
 
 function colour(line) {{
   const e = esc(line);
@@ -473,31 +565,57 @@ function colour(line) {{
   return e;
 }}
 
+// the disclosure names what a click does, and opens at the newest lines
+$('logbox').addEventListener('toggle', () => {{
+  const open = $('logbox').open;
+  $('logbox').querySelector('summary').textContent = open ? 'Hide Log' : 'Show Log';
+  if (open) $('log').scrollTop = $('log').scrollHeight;
+}});
+
+// toolbar title and subtitle in the app; the in-page heading in a browser
+function setHeading() {{
+  const sub = SUBTITLES[job.status] || '';
+  document.title = name;
+  $('name').textContent = name;
+  $('badge').textContent = sub;
+  $('badge').className = 'badge ' + job.status;
+  const t = document.querySelector('.cx-bar .cx-name'), s = document.querySelector('.cx-bar .cx-subtitle');
+  if (t) t.textContent = name;
+  if (s) s.textContent = sub;
+}}
+
 // redrawn ~8 times a second so the timers and spinner stay current
 function paint() {{
-  frame++;
   if (!job) return;
-  const live = job.status === 'queued' || job.status === 'running';
-  const failed = job.status === 'error' || job.status === 'interrupted';
+  const live = isLive(job), failed = isFailed(job), canceled = job.status === 'canceled';
   const now = Date.now() / 1000;
-  $('elapsed').textContent = mmss((job.ended || now) - job.started);
+  $('elapsed').textContent = mss((job.ended || now) - job.started);
   const order = STAGES.map(s => s[0]).filter(s => job.is_url || s !== 'download');
-  const at = job.status === 'done' ? order.length : order.indexOf(job.stage);
+  let at = job.status === 'done' ? order.length : order.indexOf(job.stage);
+  if (at >= 0) lastAt = at;
+  else if (!live) at = lastAt;  // a failure or cancel reports its own stage; keep the step it stopped on
   $('stages').innerHTML = order.map((s, i) => {{
     const label = STAGES.find(x => x[0] === s)[1];
     const next = seen[order[i + 1]] || (job.ended || now);
-    const took = seen[s] && i < at ? `<span class="t">${{mmss(next - seen[s])}}</span>` : '';
+    const took = seen[s] && i < at ? `<span class="t">${{mss(next - seen[s])}}</span>` : '';
     if (i < at) return `<li class="done"><i class="ic"></i>${{label}}${{took}}</li>`;
-    if (i === at && live) return `<li class="now"><i class="ic" style="${{spinDelay()}}"></i>${{label}}<span class="t">${{seen[s] ? mmss(now - seen[s]) : ''}}</span></li>`;
+    if (i === at && live) return `<li class="now"><i class="ic" style="${{spinDelay()}}"></i>${{label}}<span class="t">${{seen[s] ? mss(now - seen[s]) : ''}}</span></li>`;
     if (i === at && failed) return `<li class="failed"><i class="ic"></i>${{label}}</li>`;
+    if (i === at && canceled) return `<li class="stopped"><i class="ic"></i>${{label}}</li>`;
     return `<li><i class="ic"></i>${{label}}</li>`;
   }}).join('');
   const p = job.status === 'done' ? 100 : (job.progress || 0);
-  $('progress').className = 'progress' + (job.status === 'done' ? ' done' : failed ? ' failed' : live && !p ? ' waiting' : '');
+  $('progress').className = 'progress' + (failed ? ' failed' : canceled ? ' canceled' : live && !p ? ' waiting' : '');
   $('progress').setAttribute('aria-valuenow', p);
   $('bar').style.width = p + '%';
-  $('pct').textContent = p + '%';
-  $('msg').textContent = job.status === 'done' ? 'Done. Opening the report…' : String(job.message || job.stage || job.status);
+  $('bar').style.setProperty('--p', Math.max(p, 1));
+  $('msg').textContent = job.status === 'done' ? 'Finished. Opening the report…'
+    : failed ? 'The analysis stopped with an error.'
+    : canceled ? 'Canceled'
+    : job.status === 'queued' ? 'Waiting to start…'
+    : p ? p + '%' : 'Starting…';
+  $('cancel').hidden = !live;
+  $('retry').hidden = !(failed || canceled);
 }}
 
 async function refresh() {{
@@ -507,22 +625,45 @@ async function refresh() {{
       fetch('/api/jobs/' + jid + '/log?n=300', {{ cache: 'no-store' }}).then(r => r.text()),
     ]);
     job = s.find(x => x.id === jid);
-    // follow the log while the job runs; a finished job opens at the top
-    const live = job && (job.status === 'queued' || job.status === 'running');
-    const stick = live && innerHeight + scrollY >= document.body.scrollHeight - 40;
-    $('log').innerHTML = l ? l.split('\\n').map(colour).join('\\n') : '(log empty)';
-    if (stick) scrollTo(0, document.body.scrollHeight);
+    // follow the log while the job runs and the log is scrolled to its end
+    const log = $('log');
+    const stick = job && isLive(job) && log.scrollTop + log.clientHeight >= log.scrollHeight - 40;
+    log.innerHTML = l ? l.split('\\n').map(colour).join('\\n') : 'The log is empty.';
+    if (stick) log.scrollTop = log.scrollHeight;
     if (!job) return;
+    if (job.title) name = job.title;
     if (job.stage && !seen[job.stage]) seen[job.stage] = Date.now() / 1000;
-    $('badge').textContent = job.status;
-    $('badge').className = 'badge ' + job.status;
     $('pid').textContent = job.pid || '–';
-    if (job.error) {{ $('error').textContent = job.error; $('error').hidden = false; }}
+    setHeading();
+    if (isFailed(job)) {{
+      $('error').textContent = job.error || 'The analysis stopped before it finished.';
+      $('error').hidden = false;
+      if (!openedOnFailure) {{ openedOnFailure = true; $('logbox').open = true; log.scrollTop = log.scrollHeight; }}
+    }}
     paint();
     if (job.status === 'done' && job.report_url) setTimeout(() => location.href = job.report_url, 1400);
-    if (job.status !== 'queued' && job.status !== 'running') clearInterval(timer);
+    if (!isLive(job)) clearInterval(timer);
   }} catch (e) {{ /* server restarting; try again next tick */ }}
 }}
+
+$('cancel').addEventListener('click', async () => {{
+  const stop = await cipherConfirm(`Stop analyzing “${{name}}”?`, {{
+    message: 'The steps that already finished are kept.', ok: 'Stop', cancel: 'Keep Going', danger: true }});
+  if (!stop) return;
+  const button = $('cancel');
+  button.disabled = true;
+  button.textContent = 'Canceling…';
+  try {{
+    const r = await fetch('/api/jobs/' + jid + '/cancel', {{ method: 'POST' }});
+    if (!r.ok) throw new Error(r.statusText);
+  }} catch (e) {{
+    cipherToast('Could not stop the analysis: ' + e.message);
+  }}
+  button.disabled = false;
+  button.textContent = 'Cancel';
+  refresh();
+}});
+
 refresh();
 timer = setInterval(refresh, 2000);
 setInterval(paint, 120);
@@ -592,17 +733,27 @@ def _mast_info(port: int, n_songs: int) -> str:
     return html.escape("\n".join(lines))
 
 
-def render_homepage(port: int = 8765) -> str:
-    songs = list_songs()
+def _songs_label(n: int) -> str:
+    return f"{n} song{'s' if n != 1 else ''}"
+
+
+# "Analyze again" glyph over a song's artwork: a clockwise arrow
+_REANALYZE_ICON = ('<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" '
+                   'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
+                   '<path d="M13 8a5 5 0 1 1-1.46-3.54"/><path d="M12 1.8v3h-3"/></svg>')
+
+
+def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
+    songs = list_songs() if songs is None else songs
     jobs = _refresh_jobs()
     active_jobs = [j for j in jobs if j.get("status") in ACTIVE_STATUSES]
-    # Keep the latest result for each source. A successful retry should replace
-    # its earlier failures instead of leaving a wall of duplicate rows.
+    # Finished songs are in the library, so the jobs row shows only running jobs and the
+    # latest failure per source. A retry that worked or was canceled hides older failures.
     seen_sources = {
         j.get("source_key") or _source_key(j.get("src", j.get("url", "")))
         for j in active_jobs
     }
-    done_recent = []
+    failed_recent = []
     for job in reversed(jobs):
         if job.get("status") in ACTIVE_STATUSES:
             continue
@@ -610,9 +761,10 @@ def render_homepage(port: int = 8765) -> str:
         if source in seen_sources:
             continue
         seen_sources.add(source)
-        done_recent.append(job)
-        if len(done_recent) == 5:
-            break
+        if job.get("status") in ("error", "interrupted"):
+            failed_recent.append(job)
+            if len(failed_recent) == 5:
+                break
 
     song_cards = ""
     for s in songs:
@@ -621,61 +773,51 @@ def render_homepage(port: int = 8765) -> str:
             if s["cover"]
             else '<div class="placeholder">♪</div>'
         )
-        badges = ""
-        if s["has_samples"]:
-            badges += '<span class="badge">samples</span>'
-        if s["has_lyrics"]:
-            badges += '<span class="badge">lyrics</span>'
         # re-analyze form runs the existing local audio file again (no re-download)
         # `input` may be missing on legacy entries; in that case skip the button
         reanalyze_html = ""
         if s.get("input"):
-            confirm = html.escape(json.dumps(f"Re-analyze {s['title']}? This replaces its sample set."), quote=True)
+            title = html.escape(f"Analyze “{s['title']}” again?", quote=True)
             reanalyze_html = (
-                f'<form class="reanalyze" method="POST" action="/analyze" '
-                f'onsubmit="return confirm({confirm});">'
+                f'<form class="reanalyze" method="POST" action="/analyze" data-confirm="{title}" '
+                f'data-confirm-message="This splits the stems again and replaces its samples." data-confirm-ok="Analyze">'
                 f'<input type="hidden" name="src" value="{html.escape(s["input"], quote=True)}">'
-                f'<button type="submit" title="re-analyze (re-runs demucs + chops)">↻</button>'
+                f'<button type="submit" title="Analyze Again" aria-label="Analyze again">{_REANALYZE_ICON}</button>'
                 f'</form>'
             )
+        sub = f"{_sharp(s['key'])} · {s['bpm']:.0f} BPM · {_fmt_mss(s['duration'])}"
         song_cards += f"""
-    <div class="song-card">
+    <div class="song-card" data-title="{html.escape(s['title'].lower(), quote=True)}">
       <a class="song-link" href="{html.escape(s['report'], quote=True)}">
         <div class="cover">{cover_html}</div>
-        <div class="meta">
-          <div class="title">{html.escape(s['title'])}</div>
-          <div class="stats"><span>{html.escape(_sharp(s['key']))}</span><span>{s['bpm']:.0f} bpm</span><span>{_fmt_mss(s['duration'])}</span></div>
-          <div class="badges">{badges}</div>
-        </div>
+        <div class="title">{html.escape(s['title'])}</div>
+        <div class="song-sub">{html.escape(sub)}</div>
       </a>
       {reanalyze_html}
     </div>"""
 
     jobs_html = ""
-    if active_jobs or done_recent:
-        titles = {s["slug"]: s["title"] for s in songs}
-        status_cls = {"queued": "running", "running": "running", "done": "ok", "error": "err", "interrupted": "orphan"}
+    if active_jobs or failed_recent:
+        stage_labels = dict(JOB_STAGES)
 
         def render_card(j: dict) -> str:
-            elapsed = int((j.get("ended") or time.time()) - j["started"])
-            cls = status_cls.get(j["status"], "")
-            name = titles.get(j.get("slug") or "") or str(j["url"])
             live = j["status"] in ACTIVE_STATUSES
-            meta = (html.escape(str(j.get("message") or j.get("stage") or j["status"])) if live
-                    else f'{html.escape(j["status"])} · {elapsed}s')
+            name = _job_title(j)
+            if j["status"] == "queued":
+                meta = "Waiting to start…"
+            elif live:
+                meta = stage_labels.get(j.get("stage") or "", "Starting") + "…"
+            else:
+                meta = "Failed"
             progress = (f'<div class="job-progress"><span style="width:{int(j.get("progress", 0) or 0)}%"></span></div>'
                         if live else "")
-            # a failed job keeps its last log lines in the tooltip, so the cause is a hover away
-            tip = _tail(Path(j["log"]), 4) if j["status"] in ("error", "interrupted") else name
-            href = _job_report_url(j) or f'/jobs/{j["id"]}'
-            return (f'<a class="job-card {cls}" href="{html.escape(href, quote=True)}" title="{html.escape(tip, quote=True)}">'
+            return (f'<a class="job-card {"running" if live else "err"}" href="/jobs/{j["id"]}" title="{html.escape(name, quote=True)}">'
                     f'<span class="job-name"><i class="job-dot"></i>{html.escape(name)}</span>'
-                    f'<span class="job-meta">{meta}</span>{progress}</a>')
+                    f'<span class="job-meta">{html.escape(meta)}</span>{progress}</a>')
 
-        cards = "".join(render_card(j) for j in [*active_jobs, *done_recent])
-        n_jobs = len(active_jobs) + len(done_recent)
-        jobs_html = (f'<section class="jobs"><div class="sec-head"><h2 class="small">Recent Jobs</h2>'
-                     f'<span class="count">{n_jobs}</span></div><div class="job-row">{cards}</div></section>')
+        cards = "".join(render_card(j) for j in [*active_jobs, *failed_recent])
+        jobs_html = (f'<section class="jobs"><div class="sec-head"><h2 class="small">Recent Jobs</h2></div>'
+                     f'<div class="job-row">{cards}</div></section>')
 
     suggestion_cards = "".join(
         f'<form method="POST" action="/analyze">'
@@ -688,6 +830,11 @@ def render_homepage(port: int = 8765) -> str:
         '<p class="empty">No songs yet. Paste a YouTube link, choose an audio file, or try one of these.</p>'
         f'<div class="suggestions">{suggestion_cards}</div>'
     ) if not songs else ""
+    n_label = _songs_label(len(songs))
+    # the app's toolbar names the page, so the developer readout only shows in a browser
+    mast_info = "" if _shell_os() else f'<pre class="mast-info">{_mast_info(port, len(songs))}</pre>'
+    search = ('<input type="search" class="lib-search" data-toolbar-search data-shortcut="filter" '
+              'placeholder="Search" aria-label="Search the library">') if songs else ""
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Cipher · music analysis library</title>
@@ -703,7 +850,6 @@ def render_homepage(port: int = 8765) -> str:
     /* page-local: text on an accent fill, and card shadows that read on both backgrounds */
     --on-accent:#fff;
     --card-shadow:0 1px 2px rgba(0,0,0,0.06),0 2px 8px rgba(0,0,0,0.04);
-    --card-shadow-hover:0 2px 4px rgba(0,0,0,0.08),0 8px 24px rgba(0,0,0,0.08);
     --ui:-apple-system,BlinkMacSystemFont,system-ui,'Segoe UI',sans-serif;
   }}
   @media (prefers-color-scheme: dark) {{
@@ -714,32 +860,32 @@ def render_homepage(port: int = 8765) -> str:
       --accent:#a99bff; --accent-2:#f08ab8; --gold:#ffb86b; --gold-soft:#4a3d24;
       --on-accent:#16171d;
       --card-shadow:0 1px 2px rgba(0,0,0,0.35),0 2px 8px rgba(0,0,0,0.25);
-      --card-shadow-hover:0 2px 4px rgba(0,0,0,0.4),0 10px 28px rgba(0,0,0,0.4);
     }}
   }}
   *{{box-sizing:border-box}}
-  html,body{{background:var(--paper);color:var(--ink);margin:0;font-family:var(--ui);font-size:13px;line-height:1.45;-webkit-font-smoothing:antialiased}}
-  .wrap{{max-width:1240px;margin:0 auto;padding:0.6rem 2.5rem 6rem}}
+  html,body{{background:var(--paper);color:var(--ink);margin:0;font-family:var(--ui);font-size:13px;line-height:1.3;-webkit-font-smoothing:antialiased}}
+  .wrap{{max-width:1240px;margin:0 auto;padding:8px 24px 64px}}
+  html[data-shell="desktop"] :is(button,.file-pick){{cursor:default}}
 
-  /* MASTHEAD: wide, short animation plus a console readout */
-  .mast{{display:flex;gap:1.4rem;align-items:center;height:84px;margin:0.4rem 0 1.4rem;border-bottom:1px solid var(--rule-soft)}}
+  /* MASTHEAD: a wide, short ribbon, plus a console readout in a browser */
+  .mast{{display:flex;gap:20px;align-items:center;height:64px;margin:0 0 12px}}
   .mast-art{{flex:1;min-width:0;height:100%;display:block}}
   .mast-info{{margin:0;font:10.5px/1.55 'JetBrains Mono',ui-monospace,Menlo,monospace;color:var(--ink-soft);text-align:right;white-space:pre}}
 
   /* ANALYZE: a grouped form, like a macOS settings pane. The rainbow edge is the one flourish. */
-  .new-form{{position:relative;margin:0.4rem 0 2rem;padding:16px 18px 14px;border-radius:10px;border:1.5px solid transparent;
+  .new-form{{position:relative;margin:0 0 32px;padding:16px 18px 14px;border-radius:10px;border:1.5px solid transparent;
     background:linear-gradient(var(--paper-2),var(--paper-2)) padding-box,var(--rainbow) border-box;
     box-shadow:0 8px 32px -18px color-mix(in srgb,var(--accent) 55%,transparent)}}
   .new-form h2{{margin:0 0 2px;font:600 15px/1.3 var(--ui);color:var(--ink)}}
   .new-form .sub{{margin:0 0 12px;color:var(--ink-soft);font-size:12px}}
   .new-form .row{{display:flex;gap:8px;align-items:stretch}}
-  .new-form input[type=url]{{flex:1;min-width:0;font:14px var(--ui);height:32px;padding:0 10px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:6px;box-shadow:inset 0 1px 1px rgba(0,0,0,0.04)}}
+  .new-form input[type=url]{{flex:1;min-width:0;font:13px var(--ui);height:32px;padding:0 10px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:6px;box-shadow:inset 0 1px 1px rgba(0,0,0,0.04)}}
   .new-form input[type=url]::placeholder{{color:var(--ink-faint)}}
   .new-form input[type=url]:focus{{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}}
   .new-form .go{{font:500 13px/1 var(--ui);height:32px;padding:0 18px;border:0;border-radius:6px;cursor:pointer;color:var(--on-accent);background:var(--accent);
-    box-shadow:0 1px 2px rgba(0,0,0,0.15),inset 0 1px 0 rgba(255,255,255,0.15);transition:filter 0.15s,transform 0.1s}}
+    box-shadow:0 1px 2px rgba(0,0,0,0.15),inset 0 1px 0 rgba(255,255,255,0.15);transition:filter 0.15s}}
   .new-form .go:hover{{filter:brightness(1.08)}}
-  .new-form .go:active{{filter:brightness(0.92);transform:scale(0.98)}}
+  .new-form .go:active{{filter:brightness(0.92)}}
   /* in the desktop app use the user's system accent, where the web view knows it */
   @supports (color:AccentColor) {{
     html[data-shell="desktop"] .new-form .go{{background:AccentColor;color:AccentColorText}}
@@ -747,55 +893,60 @@ def render_homepage(port: int = 8765) -> str:
   }}
   .new-form .drop-row{{display:flex;align-items:center;gap:10px;margin-top:10px;padding:8px 10px;border:1px dashed var(--rule);border-radius:8px;color:var(--ink-soft);font-size:12px}}
   .new-form .drop-row .or{{flex:1}}
-  .new-form select{{font:12px var(--ui);height:24px;padding:0 6px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:6px}}
-  .new-form .file-pick{{font:500 12px var(--ui);border:1px solid var(--rule);background:var(--paper);color:var(--ink);padding:3px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;box-shadow:0 1px 1px rgba(0,0,0,0.05)}}
+  .new-form select{{font:13px var(--ui);height:24px;padding:0 6px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:6px}}
+  .new-form .file-pick{{font:13px/22px var(--ui);height:24px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);padding:0 10px;border-radius:6px;cursor:pointer;white-space:nowrap;box-shadow:0 1px 1px rgba(0,0,0,0.05)}}
   .new-form .file-pick:hover{{background:var(--paper-3)}}
   .new-form.drop .drop-row{{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--ink)}}
   .new-form.busy{{opacity:0.7;pointer-events:none}}
-  .new-form .upload-status{{margin-top:8px;font-size:12px;color:var(--accent)}}
+  .new-form .upload-status{{margin-top:8px;font-size:12px;color:var(--ink-soft)}}
 
   /* section headers, macOS style: a semibold title with a secondary count */
   .sec-head{{display:flex;align-items:baseline;gap:8px;margin:0 0 10px}}
-  .sec-head h2{{margin:0;font:600 22px/1.2 var(--ui);letter-spacing:-0.01em;color:var(--ink)}}
-  .sec-head h2.small{{font-size:15px}}
+  .sec-head h2{{margin:0;font:700 22px/1.2 var(--ui);letter-spacing:-0.01em;color:var(--ink)}}
+  .sec-head h2.small{{font:600 15px/1.3 var(--ui);letter-spacing:0}}
   .sec-head .count{{font-size:13px;color:var(--ink-faint)}}
-  .sec-head .aside{{margin-left:auto;font-size:11px;color:var(--ink-faint)}}
 
-  /* JOBS: small native list tiles */
-  .jobs{{margin:0 0 2rem}}
-  .job-row{{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:thin}}
-  .job-card{{flex:0 0 14.5rem;display:flex;flex-direction:column;gap:3px;padding:8px 10px;border:1px solid var(--rule-soft);border-radius:8px;background:var(--paper-2);color:var(--ink);text-decoration:none;font-size:12px;box-shadow:0 1px 1px rgba(0,0,0,0.04)}}
+  /* JOBS: small tiles that wrap onto more rows */
+  .jobs{{margin:0 0 32px}}
+  .job-row{{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}}
+  .job-card{{min-width:0;display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--rule-soft);border-radius:10px;background:var(--paper-2);color:var(--ink);text-decoration:none}}
   .job-card:hover{{background:var(--paper-3)}}
-  .job-name{{display:flex;align-items:center;gap:6px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+  .job-name{{display:flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
   .job-dot{{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ink-faint)}}
-  .job-card.ok .job-dot{{background:#34c759}}
   .job-card.err .job-dot{{background:#ff453a}}
   .job-card.running .job-dot{{background:var(--accent);animation:job-pulse 1.2s ease-in-out infinite}}
   @keyframes job-pulse{{50%{{opacity:0.35}}}}
-  .job-meta{{font-size:11px;color:var(--ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}}
+  .job-meta{{font-size:11px;color:var(--ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
   .job-progress{{height:3px;border-radius:2px;background:var(--rule-soft);overflow:hidden}}
   .job-progress span{{display:block;height:100%;background:var(--rainbow);transition:width 0.3s}}
 
-  /* SONG GRID */
-  .lib-head{{margin:2.4rem 0 12px}}
-  .songs{{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:18px}}
-  .song-card{{position:relative;display:flex;flex-direction:column;background:var(--paper-2);border:1px solid var(--rule-soft);border-radius:10px;overflow:hidden;box-shadow:var(--card-shadow);transition:transform 0.15s,box-shadow 0.15s}}
-  .song-card:hover{{transform:translateY(-2px);box-shadow:var(--card-shadow-hover)}}
-  .song-link{{display:flex;flex-direction:column;text-decoration:none;color:var(--ink)}}
-  /* re-analyze button: a small floating "↻" in the cover's top-right, only visible on hover */
-  .reanalyze{{position:absolute;top:8px;right:8px;margin:0;opacity:0;transition:opacity 0.15s}}
-  .song-card:hover .reanalyze,.reanalyze:focus-within{{opacity:1}}
-  .reanalyze button{{font:14px/1 var(--ui);width:26px;height:26px;border:1px solid var(--rule);background:color-mix(in srgb,var(--paper) 88%,transparent);color:var(--ink-soft);border-radius:50%;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}}
-  .reanalyze button:hover{{color:var(--accent);border-color:var(--accent)}}
-  .cover{{aspect-ratio:1/1;background:var(--paper-3);position:relative;overflow:hidden}}
+  /* SONG GRID: artwork with a title and a secondary line, like Apple Music */
+  .lib-head{{margin:0 0 12px;align-items:center}}
+  .app-only{{display:none}}
+  html[data-shell="desktop"] .app-only{{display:block}}
+  html[data-shell="desktop"] .page-title,html[data-shell="desktop"] .lib-head.none{{display:none}}
+  html:not([data-shell]) .lib-search{{margin-left:auto;width:200px;height:24px;padding:0 8px 0 26px;font:13px var(--ui);color:var(--ink);border:1px solid var(--rule);border-radius:6px;
+    background:var(--paper) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238a8e9b' stroke-width='1.6' stroke-linecap='round'><circle cx='7' cy='7' r='4.5'/><path d='m10.5 10.5 3 3'/></svg>") no-repeat 8px center/12px}}
+  html:not([data-shell]) .lib-search:focus{{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}}
+  .songs{{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:24px 20px}}
+  .song-card{{position:relative;min-width:0}}
+  .song-link{{display:block;text-decoration:none;color:var(--ink);outline:none}}
+  .cover{{aspect-ratio:1/1;border-radius:8px;overflow:hidden;background:var(--paper-3);
+    box-shadow:0 1px 2px rgba(0,0,0,0.1),0 4px 14px rgba(0,0,0,0.08)}}
+  @media (prefers-color-scheme: dark) {{ .cover{{box-shadow:0 1px 2px rgba(0,0,0,0.4),0 4px 14px rgba(0,0,0,0.35)}} }}
+  .song-link:focus-visible .cover{{outline:3px solid color-mix(in srgb,var(--accent) 70%,transparent);outline-offset:2px}}
   .cover img{{width:100%;height:100%;object-fit:cover;display:block}}
   .placeholder{{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font:40px var(--ui);color:var(--ink-faint)}}
-  .meta{{padding:8px 10px 10px}}
-  .title{{font:600 13px/1.3 var(--ui);color:var(--ink);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-height:2.6em}}
-  .stats{{display:flex;gap:8px;margin-top:3px;font-size:11px;color:var(--ink-soft);font-variant-numeric:tabular-nums}}
-  .badges{{display:flex;gap:4px;margin-top:6px}}
-  .badges:empty{{display:none}}
-  .badge{{font-size:10px;font-weight:500;color:var(--ink-soft);background:var(--paper-3);padding:1px 6px;border-radius:4px}}
+  .title{{margin-top:8px;font:600 13px/1.3 var(--ui);color:var(--ink);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
+  .song-sub{{margin-top:2px;font-size:12px;color:var(--ink-soft);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+  /* analyze again: a small round button on the artwork's corner, on hover or keyboard focus */
+  .reanalyze{{position:absolute;top:6px;right:6px;margin:0;opacity:0;transition:opacity 0.15s}}
+  .song-card:hover .reanalyze,.song-card:focus-within .reanalyze{{opacity:1}}
+  .reanalyze button{{display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:50%;cursor:pointer;
+    color:#fff;background:rgba(0,0,0,0.45);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}}
+  .reanalyze button:hover{{background:rgba(0,0,0,0.6)}}
+  .reanalyze button:focus-visible{{outline:2px solid var(--accent);outline-offset:2px}}
+  .no-match{{padding:32px 0;text-align:center;color:var(--ink-soft);font-size:13px}}
 
   .empty{{text-align:center;padding:2rem 1rem 1.2rem;color:var(--ink-soft);font-size:13px}}
   .suggestions{{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:10px;margin:0 0 3rem;--gl:42%}}
@@ -807,21 +958,16 @@ def render_homepage(port: int = 8765) -> str:
   .suggestions form:nth-child(6n+4){{--h:140}} .suggestions form:nth-child(6n+5){{--h:205}} .suggestions form:nth-child(6n){{--h:260}}
   .suggestions .song{{font-size:13px;font-weight:600}}
   @media (max-width:720px){{
-    .wrap{{padding:1rem 1rem 4rem}}
-    .mast{{height:60px;gap:0.8rem}}
+    .wrap{{padding:8px 16px 48px}}
+    .mast{{height:52px;gap:12px}}
     .mast-info{{font-size:9px}}
-    .new-form{{margin:0.75rem 0 2rem;padding:14px}}
+    .new-form{{padding:14px}}
     .new-form .row{{flex-direction:column;gap:8px}}
     .new-form input[type=url]{{flex:none;width:100%;height:38px}}
     .new-form .go{{min-height:38px}}
     .new-form .drop-row{{flex-wrap:wrap}}
-    .job-card{{flex-basis:12rem}}
-    .lib-head{{margin-top:2rem}}
-    .sec-head .aside{{display:none}}
-    .songs{{grid-template-columns:1fr;gap:12px}}
-    .song-link{{display:grid;grid-template-columns:6.5rem 1fr}}
-    .cover{{aspect-ratio:1/1}}
-    .meta{{padding:10px}}
+    html:not([data-shell]) .lib-search{{width:140px}}
+    .songs{{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:20px 14px}}
   }}
 </style>
 </head><body>
@@ -829,7 +975,7 @@ def render_homepage(port: int = 8765) -> str:
 
 <header class="mast">
   <canvas class="mast-art" aria-hidden="true"></canvas>
-  <pre class="mast-info">{_mast_info(port, len(songs))}</pre>
+  {mast_info}
 </header>
 
 <main>
@@ -854,22 +1000,52 @@ def render_homepage(port: int = 8765) -> str:
 
 {jobs_html}
 
-<div class="sec-head lib-head">
-  <h2>Library</h2>
-  <span class="count">{len(songs)} song{'s' if len(songs) != 1 else ''}</span>
-  <span class="aside">Sorted by most recent</span>
+<div class="sec-head lib-head{'' if songs else ' none'}">
+  <h2 class="page-title">Library</h2>
+  <span class="count page-title">{n_label}</span>
+  <h2 class="small app-only">Recently Added</h2>
+  {search}
 </div>
 
 {empty}
 <div class="songs">{song_cards}</div>
+<p class="no-match" hidden></p>
 </main>
 
 </div>
 <script>
-  // refresh while jobs run so they show progress, but never over a URL being typed or an upload
+  // refresh while jobs run so they show progress, but never over a URL or search being typed, or an upload
   if ({('true' if active_jobs else 'false')}) setInterval(() => {{
-    if (!document.querySelector('.new-form input[type=url]').value && !document.querySelector('.new-form.busy')) location.reload();
+    const search = document.querySelector('[data-toolbar-search]');
+    if (!document.querySelector('.new-form input[type=url]').value && !document.querySelector('.new-form.busy')
+        && !(search && search.value)) location.reload();
   }}, 5000);
+</script>
+<script>
+// library search: filter the artwork grid by title as you type. In the app the field sits in
+// the toolbar and the toolbar subtitle shows the count.
+(() => {{
+  const field = document.querySelector('[data-toolbar-search]');
+  if (!field) return;
+  const cards = [...document.querySelectorAll('.song-card')];
+  const none = document.querySelector('.no-match');
+  const label = n => n + (n === 1 ? ' song' : ' songs');
+  field.addEventListener('input', () => {{
+    const words = field.value.toLowerCase().split(/\\s+/).filter(Boolean);
+    let shown = 0;
+    for (const card of cards) {{
+      const hit = words.every(w => card.dataset.title.includes(w));
+      card.hidden = !hit;
+      shown += hit;
+    }}
+    none.hidden = shown > 0;
+    none.textContent = `No songs match “${{field.value.trim()}}”`;
+    const text = words.length ? `${{shown}} of ${{label(cards.length)}}` : label(cards.length);
+    const count = document.querySelector('.lib-head .count'), sub = document.querySelector('.cx-bar .cx-subtitle');
+    if (count) count.textContent = text;
+    if (sub) sub.textContent = text;
+  }});
+}})();
 </script>
 <script>
 // local files: the picker or a drop sends the file to /upload, which starts the job
@@ -1080,57 +1256,80 @@ def render_samples_browser() -> str:
       --stem-drums:#ff8fab; --stem-bass:#7cc8ff; --stem-vocals:#a99bff; --stem-guitar:#ffb86b; --stem-piano:#8fe3a1; --stem-other:#b0b3bf;
     }
   }
-  body { font: 13px/1.4 var(--ui); margin: 0; padding: 0 0 64px; background: var(--paper); color: var(--ink); overflow-x:hidden; -webkit-font-smoothing:antialiased; }
-  main { padding: 14px 16px 0; }  /* padding lives here so the shared nav bar spans the full width */
-  .head { display:flex; align-items:baseline; gap:8px; margin:4px 0 12px; }
-  h1 { font-size: 22px; font-weight: 600; letter-spacing:-0.01em; margin: 0; }
+  body { font: 13px/1.3 var(--ui); margin: 0; padding: 0 0 64px; background: var(--paper); color: var(--ink); overflow-x:hidden; -webkit-font-smoothing:antialiased; }
+  main { padding: 16px 20px 0; }  /* padding lives here so the shared nav bar spans the full width */
+  html[data-shell=desktop] main { padding-top: 0; }
+  html[data-shell=desktop] .page-title { display:none; }  /* the toolbar already shows the title and count */
+  .head { display:flex; align-items:baseline; gap:8px; margin:4px 0 8px; }
+  h1 { font-size: 22px; font-weight: 700; letter-spacing:-0.01em; margin: 0; }
   .count { color: var(--ink-faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+  button, select { cursor:default; }
 
-  /* filter bar: one grouped toolbar row of compact pop-up buttons, fields and a search field */
-  .filters { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:7px 10px; margin-bottom:12px;
-    background:color-mix(in srgb, var(--paper-2) 88%, transparent); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
-    border:1px solid var(--rule-soft); border-radius:10px; position:sticky; top:var(--cx-bar, 0px); z-index:10; }
-  .filters label { display:inline-flex; gap:5px; align-items:center; font-size:12px; color:var(--ink-soft); white-space:nowrap; }
-  .filters .sep { width:1px; align-self:stretch; margin:2px 2px; background:var(--rule); }
-  .filters select, .filters input[type=number], .filters input[type=search] { font:12px var(--ui); height:22px; color:var(--ink); background-color:var(--paper);
-    border:1px solid var(--rule); border-radius:5px; box-shadow:0 1px 1px rgba(0,0,0,0.05); }
-  .filters select { -webkit-appearance:none; appearance:none; padding:0 22px 0 8px; max-width:180px; text-overflow:ellipsis;
+  /* filter bar: one quiet row of pop-up buttons; the rest sits behind More Filters */
+  .filters { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; min-height:40px; padding:0 2px;
+    background:var(--paper); box-shadow:0 1px 0 var(--rule-soft); position:sticky; top:var(--cx-bar, 0px); z-index:10; }
+  .filters label { display:inline-flex; gap:6px; align-items:center; font-size:12px; color:var(--ink-soft); white-space:nowrap; }
+  .filters select, .pop-btn, .more-pop input[type=number], .filters input[type=search] { font:13px var(--ui); height:22px; color:var(--ink); background-color:var(--paper);
+    border:1px solid var(--rule); border-radius:6px; box-shadow:0 1px 1px rgba(0,0,0,0.05); }
+  .filters select { -webkit-appearance:none; appearance:none; padding:0 22px 0 8px; max-width:200px; text-overflow:ellipsis;
     background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 12'%3E%3Cpath d='M1.5 4.5 4 2l2.5 2.5M1.5 7.5 4 10l2.5-2.5' fill='none' stroke='%238a8e9b' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat:no-repeat; background-position:right 6px center; background-size:8px 12px; }
-  .filters input[type=number] { width:56px; padding:0 4px 0 6px; font-variant-numeric:tabular-nums; }
-  .filters input[type=checkbox] { accent-color:var(--accent); margin:0; }
+  .pop-btn { padding:0 10px; }
+  .pop-btn.on { color:var(--accent); border-color:color-mix(in srgb, var(--accent) 50%, var(--rule)); }
+  .more { position:relative; }
+  .more-pop { position:absolute; top:calc(100% + 6px); left:0; z-index:20; display:grid; grid-template-columns:max-content auto; gap:8px 12px; align-items:center;
+    min-width:240px; padding:12px 14px; background:var(--paper); border:1px solid var(--rule); border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,0.18); }
+  .more-pop[hidden] { display:none; }
+  .more-pop label { display:contents; font-size:13px; color:var(--ink); }
+  .more-pop .field { display:inline-flex; gap:4px; align-items:center; color:var(--ink-soft); font-size:12px; }
+  .more-pop input[type=number] { width:64px; padding:0 4px 0 6px; font-variant-numeric:tabular-nums; }
+  .more-pop .check { grid-column:1 / -1; display:flex; gap:6px; align-items:center; font-size:13px; color:var(--ink); }
+  .more-pop input[type=checkbox] { accent-color:var(--accent); margin:0; }
+  .more-pop .reset { grid-column:1 / -1; justify-self:end; border:0; background:none; padding:0; color:var(--accent); font:12px var(--ui); }
   .filters .search { margin-left:auto; }
-  .filters input[type=search] { width:200px; height:24px; padding:0 8px 0 24px; border-radius:7px;
+  .filters input[type=search] { width:200px; padding:0 8px 0 24px; border-radius:7px;
     background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='5' cy='5' r='3.6' fill='none' stroke='%238a8e9b' stroke-width='1.3'/%3E%3Cpath d='m7.7 7.7 2.8 2.8' stroke='%238a8e9b' stroke-width='1.3' stroke-linecap='round'/%3E%3C/svg%3E");
     background-repeat:no-repeat; background-position:8px center; background-size:12px; }
-  .filters select:focus, .filters input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .filters select:focus, .filters input:focus, .pop-btn:focus-visible { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
 
-  /* table, like a macOS list: no grid lines, alternating row tint, translucent sticky header */
-  table { width:100%; border-collapse:separate; border-spacing:0; font-size:13px; }
+  /* table, like a Finder list: no grid lines, alternating row tint, accent selection */
+  table { width:100%; border-collapse:separate; border-spacing:0; font-size:13px; margin-top:4px; }
   th, td { text-align:left; padding:0 8px; white-space:nowrap; }
-  td { height:30px; }
-  th { height:28px; font-size:11px; font-weight:600; color:var(--ink-soft); cursor:default; user-select:none;
+  td { height:24px; }
+  th { height:24px; font-size:11px; font-weight:600; color:var(--ink-soft); cursor:default; user-select:none;
     background:color-mix(in srgb, var(--paper) 86%, transparent); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
-    box-shadow:inset 0 -1px 0 var(--rule); position:sticky; top:calc(var(--filters-h, 48px) + 12px + var(--cx-bar, 0px)); z-index:5; }
+    box-shadow:inset 0 -1px 0 var(--rule); position:sticky; top:calc(var(--filters-h, 40px) + var(--cx-bar, 0px)); z-index:5; }
+  th[title] { text-decoration:underline dotted color-mix(in srgb, var(--ink-faint) 60%, transparent); text-underline-offset:3px; }
   td.num, th.num { font-variant-numeric:tabular-nums; text-align:right; }
+  tbody tr { user-select:none; }
   tbody tr:nth-child(even) td { background:color-mix(in srgb, var(--ink) 3.5%, var(--paper)); }
-  tbody tr:hover td { background:color-mix(in srgb, var(--accent) 10%, var(--paper)); }
-  tbody td:first-child { border-radius:6px 0 0 6px; } tbody td:last-child { border-radius:0 6px 6px 0; }
+  tbody tr:hover td { background:color-mix(in srgb, var(--ink) 6%, var(--paper)); }
+  tbody td:first-child { border-radius:5px 0 0 5px; } tbody td:last-child { border-radius:0 5px 5px 0; }
+  tbody tr.sel td { background:var(--accent); color:#fff; }
+  tbody tr.sel td.dim, tbody tr.sel .icon-btn { color:rgba(255,255,255,0.85); }
+  tbody tr.sel .preview { background:rgba(255,255,255,0.25); color:#fff; box-shadow:none; }
+  @media (prefers-color-scheme: dark) {
+    /* the browser fallback accent is light in dark mode, so selected text goes dark there */
+    html:not([data-shell=desktop]) tbody tr.sel td, html:not([data-shell=desktop]) tbody tr.sel td.dim,
+    html:not([data-shell=desktop]) tbody tr.sel .icon-btn, html:not([data-shell=desktop]) tbody tr.sel .preview { color:var(--on-accent); }
+  }
   td.song { max-width:280px; overflow:hidden; text-overflow:ellipsis; font-weight:500; }
   td.dim { color:var(--ink-soft); }
-  .preview { width:24px; height:24px; padding:0 0 0 2px; border:0; border-radius:50%; background:var(--paper-3); color:var(--ink); font-size:9px; line-height:24px; cursor:pointer;
-    box-shadow:inset 0 0 0 1px var(--rule-soft); }
-  .preview:hover { background:color-mix(in srgb, var(--accent) 18%, var(--paper-3)); }
-  .preview.playing { background:var(--accent); color:var(--on-accent); box-shadow:none; }
-  .icon-btn { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; padding:0; border:0; border-radius:5px; background:none; color:var(--ink-faint); text-decoration:none; cursor:pointer; font-size:12px; }
-  .icon-btn:hover { background:var(--paper-3); color:var(--accent); }
-  .score-bar { display:inline-block; height:6px; background:linear-gradient(90deg, #ffb86b, #8fe3a1); border-radius:3px; vertical-align:middle; margin-right:6px; }
+  td.empty { height:64px; text-align:center; color:var(--ink-faint); background:none !important; }
+  /* no song has folded duplicates yet: hide the empty Similar column */
+  table.no-dups th:nth-child(13), table.no-dups td:nth-child(13) { display:none; }
+  .preview { width:18px; height:18px; padding:0 0 0 1px; border:0; border-radius:50%; background:var(--paper-3); color:var(--ink); font-size:8px; line-height:18px;
+    box-shadow:inset 0 0 0 1px var(--rule-soft); vertical-align:middle; }
+  .preview:hover { background:color-mix(in srgb, var(--ink) 10%, var(--paper-3)); }
+  .preview.playing, tbody tr.sel .preview.playing { background:var(--accent); color:var(--on-accent); box-shadow:none; }
+  html[data-shell=desktop] .preview.playing { color:#fff; }
+  tbody tr.sel .preview.playing { background:#fff; color:var(--accent); }
+  .icon-btn { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; padding:0; border:0; border-radius:5px; background:none; color:var(--ink-faint); text-decoration:none; font-size:12px; vertical-align:middle; }
+  .icon-btn:hover { background:color-mix(in srgb, var(--ink) 8%, transparent); }
+  .score-bar { display:inline-block; height:5px; background:linear-gradient(90deg, #ffb86b, #8fe3a1); border-radius:3px; vertical-align:middle; margin-right:6px; }
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:0; background:var(--c, var(--ink-faint)); }
   .stem-drums { --c:var(--stem-drums); } .stem-bass { --c:var(--stem-bass); } .stem-vocals { --c:var(--stem-vocals); }
   .stem-guitar { --c:var(--stem-guitar); } .stem-piano { --c:var(--stem-piano); } .stem-other { --c:var(--stem-other); }
-  td.file { max-width:240px; overflow:hidden; text-overflow:ellipsis; }
-  a.file { color:var(--ink-faint); text-decoration:none; font-size:12px; }
-  a.file:hover { color:var(--accent); text-decoration:underline; }
 
   /* player: a translucent bar across the bottom of the window */
   #playerbar { position:fixed; left:0; right:0; bottom:0; z-index:30; display:flex; gap:12px; align-items:center; height:52px; padding:0 16px;
@@ -1150,8 +1349,7 @@ def render_samples_browser() -> str:
   .info-pop .raw { font-size:10px; color:var(--ink-soft); }
   @media (max-width: 700px) {
     main { padding:10px 8px 0; }
-    .filters { position:static; gap:8px; padding:10px; }
-    .filters .sep { display:none; }
+    .filters { position:static; gap:8px; padding:8px 0; }
     .filters label { min-height:32px; min-width:0; }
     .filters label:first-child { width:100%; }
     .filters label:first-child select { width:calc(100% - 38px); max-width:none; }
@@ -1160,10 +1358,9 @@ def render_samples_browser() -> str:
     th,td { padding:0 4px; overflow:hidden; text-overflow:ellipsis; }
     td { height:44px; }
     th { top:var(--cx-bar, 0px); }
-    th:nth-child(n+9),td:nth-child(n+9),th:nth-child(3),td:nth-child(3),th:nth-child(16),td:nth-child(16) { display:none; }
-    th:nth-child(1),td:nth-child(1) { width:50px; }
-    th:nth-child(2),td:nth-child(2) { width:34px; }
-    th:nth-child(4),td:nth-child(4) { width:30%; }
+    th:nth-child(n+8),td:nth-child(n+8) { display:none; }
+    th:nth-child(1),td:nth-child(1) { width:44px; }
+    th:nth-child(2),td:nth-child(2) { width:35%; }
     .preview { width:36px; height:36px; line-height:36px; font-size:11px; }
     .score-bar { display:none; }
     #playerbar audio { width:56vw; }
@@ -1171,48 +1368,47 @@ def render_samples_browser() -> str:
 </style></head>
 <body>
 <main>
-<div class="head"><h1>Samples</h1><span class="count" id="count"></span></div>
+<div class="head page-title"><h1>Samples</h1><span class="count" id="count"></span></div>
 <div class="filters">
-  <label>Song <select id="f-song" data-shortcut="filter"><option value="">All</option></select></label>
-  <label>Stem <select id="f-stem"><option value="">All</option></select></label>
-  <label>Mode <select id="f-mode"><option value="">All</option></select></label>
-  <span class="sep"></span>
-  <label>Min score <input id="f-score" type="number" step="0.01" min="0" max="1" value="0"></label>
-  <label>Max length <input id="f-maxlen" type="number" step="0.1" min="0" value="" placeholder="Any"></label>
-  <span class="sep"></span>
-  <label><input id="f-exemplars" type="checkbox"> Exemplars only</label>
-  <label><input id="f-downbeats" type="checkbox"> Has downbeats</label>
-  <span class="sep"></span>
-  <label>Sort by <select id="f-sort">
+  <label>Song <select id="f-song"><option value="">All Songs</option></select></label>
+  <label>Stem <select id="f-stem"><option value="">All Stems</option></select></label>
+  <label>Type <select id="f-mode"><option value="">All Types</option></select></label>
+  <label>Sort <select id="f-sort">
     <option value="score">Score</option>
-    <option value="transient_quality">Transient quality</option>
-    <option value="tail_quality">Tail quality</option>
+    <option value="transient_quality">Attack</option>
+    <option value="tail_quality">Tail</option>
     <option value="novelty">Novelty</option>
     <option value="loudness">Loudness</option>
-    <option value="dur_sec">Duration</option>
+    <option value="dur_sec">Length</option>
     <option value="bpm">BPM</option>
   </select></label>
-  <label>Limit <input id="f-limit" type="number" value="40" min="10" max="200"></label>
-  <label class="search"><input id="f-q" type="search" placeholder="Search" aria-label="Search samples"></label>
+  <div class="more">
+    <button type="button" class="pop-btn" id="more-btn" aria-haspopup="true" aria-expanded="false" aria-controls="more-pop">More Filters</button>
+    <div class="more-pop" id="more-pop" hidden>
+      <label for="f-score">Minimum score</label><span class="field"><input id="f-score" type="number" step="0.05" min="0" max="1" value="0"> of 1</span>
+      <label for="f-maxlen">Longest length</label><span class="field"><input id="f-maxlen" type="number" step="0.5" min="0" value="" placeholder="Any"> seconds</span>
+      <span class="check"><input id="f-downbeats" type="checkbox"> <label for="f-downbeats">Has a downbeat</label></span>
+      <button type="button" class="reset" id="f-reset">Reset</button>
+    </div>
+  </div>
+  <label class="search"><input id="f-q" type="search" data-toolbar-search data-shortcut="filter" placeholder="Search" aria-label="Search samples"></label>
 </div>
 <table id="t">
   <thead><tr>
-    <th scope="col" data-k="audio" aria-label="play"></th>
-    <th scope="col" data-k="dl" title="download" aria-label="download"></th>
-    <th scope="col" data-k="info" title="full metadata" aria-label="info"></th>
-    <th scope="col" data-k="song_slug">Song</th>
-    <th scope="col" data-k="stem">Stem</th>
-    <th scope="col" data-k="mode">Mode</th>
-    <th scope="col" data-k="score" class="num">Score</th>
-    <th scope="col" data-k="dur_sec" class="num">Length</th>
-    <th scope="col" data-k="bpm" class="num">BPM</th>
-    <th scope="col" data-k="key">Key</th>
-    <th scope="col" data-k="section">Section</th>
-    <th scope="col" data-k="transient_quality" class="num" title="transient quality">Attack</th>
-    <th scope="col" data-k="tail_quality" class="num" title="tail quality">Tail</th>
-    <th scope="col" data-k="novelty" class="num">Novelty</th>
-    <th scope="col" data-k="dup" class="num" title="duplicates folded into this one">Dups</th>
-    <th scope="col" data-k="file">File</th>
+    <th scope="col" aria-label="Play"></th>
+    <th scope="col">Song</th>
+    <th scope="col">Stem</th>
+    <th scope="col">Type</th>
+    <th scope="col" class="num" title="Overall quality, from 0 to 1.">Score</th>
+    <th scope="col" class="num">Length</th>
+    <th scope="col" class="num">BPM</th>
+    <th scope="col">Key</th>
+    <th scope="col">Section</th>
+    <th scope="col" class="num" title="How sharp and clean the start is, from 0 to 1.">Attack</th>
+    <th scope="col" class="num" title="How cleanly the sound fades out, from 0 to 1.">Tail</th>
+    <th scope="col" class="num" title="How unlike the rest of this stem it sounds, from 0 to 1.">Novelty</th>
+    <th scope="col" class="num" title="Near-identical takes folded into this one.">Similar</th>
+    <th scope="col" aria-label="Download and details"></th>
   </tr></thead>
   <tbody id="tb"></tbody>
 </table>
@@ -1226,80 +1422,91 @@ new ResizeObserver(([e]) => document.body.style.setProperty('--filters-h', e.tar
 const TITLES = __TITLES__;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
 const songTitle = slug => TITLES[slug] || slug;
-let DATA = null;
+const TYPES = { oneshot: 'One-shot', loop: 'Loop', phrase: 'Phrase', vocal_phrase: 'Vocal phrase' };
+const human = v => { const s = String(v || '').replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
+const typeName = v => TYPES[v] || human(v);
+const $ = id => document.getElementById(id);
+let DATA = null, SEL = null;
 async function load() {
   const r = await fetch('/api/samples');
   DATA = await r.json();
-  DATA.samples.forEach((s, i) => s._i = i);  // stable index for info popover
+  DATA.samples.forEach((s, i) => s._i = i);  // stable index for selection and the info popover
+  const label = { song: songTitle, stem: human, mode: typeName };
   ['song','stem','mode'].forEach(k => {
-    const sel = document.getElementById('f-'+k);
-    (DATA[k+'s']||[]).forEach(v => {
-      const o = document.createElement('option'); o.value=v; o.textContent = k === 'song' ? songTitle(v) : v;
-      sel.appendChild(o);
-    });
+    const sel = $('f-'+k);
+    const vals = (DATA[k+'s']||[]).slice();
+    if (k === 'song') vals.sort((a, b) => songTitle(a).localeCompare(songTitle(b)));
+    vals.forEach(v => sel.add(new Option(label[k](v), v)));
   });
+  $('t').classList.toggle('no-dups', !DATA.samples.some(s => s.dup_cluster_size));
   refresh();
 }
 function num(v, d=2) { return (v==null||isNaN(v)) ? '' : Number(v).toFixed(d); }
+const plural = n => n === 1 ? '1 sample' : `${n} samples`;
+function setCount(shown, total) {
+  const text = shown === total ? plural(total) : `${shown} of ${plural(total)}`;
+  $('count').textContent = text;
+  const sub = document.querySelector('.cx-bar .cx-subtitle');
+  if (sub) sub.textContent = text;
+}
+function extraFilters() {
+  const n = (parseFloat($('f-score').value) > 0) + ($('f-maxlen').value !== '') + $('f-downbeats').checked;
+  $('more-btn').textContent = n ? `More Filters (${n})` : 'More Filters';
+  $('more-btn').classList.toggle('on', n > 0);
+}
 function refresh() {
-  const song = document.getElementById('f-song').value;
-  const stem = document.getElementById('f-stem').value;
-  const mode = document.getElementById('f-mode').value;
-  const minS = parseFloat(document.getElementById('f-score').value) || 0;
-  const maxL = parseFloat(document.getElementById('f-maxlen').value);
-  const exem = document.getElementById('f-exemplars').checked;
-  const db = document.getElementById('f-downbeats').checked;
-  const sortK = document.getElementById('f-sort').value;
-  const limit = parseInt(document.getElementById('f-limit').value) || 40;
-  const q = document.getElementById('f-q').value.trim().toLowerCase();
-  let rows = DATA.samples.filter(r => {
+  const song = $('f-song').value, stem = $('f-stem').value, mode = $('f-mode').value;
+  const minS = parseFloat($('f-score').value) || 0;
+  const maxL = parseFloat($('f-maxlen').value);
+  const db = $('f-downbeats').checked;
+  const sortK = $('f-sort').value;
+  const q = $('f-q').value.trim().toLowerCase();
+  extraFilters();
+  const rows = DATA.samples.filter(r => {
     if (song && r.song_slug !== song) return false;
     if (stem && r.stem !== stem) return false;
     if (mode && r.mode !== mode) return false;
     if ((r.score||0) < minS) return false;
     if (!isNaN(maxL) && (r.dur_sec||0) > maxL) return false;
-    if (exem && !r.dup_cluster_size && !(r.mode === 'oneshot')) {/* keep all non-oneshots */}
-    if (exem && r.mode === 'oneshot' && r.dup_cluster_size === undefined && r.representative_of === undefined) {
-      // exemplars are either cluster reps OR singletons not in any cluster.
-      // post-dedup, every survivor is an exemplar — so this filter only matters for raw uncurated views.
-    }
     if (db && !(r.downbeats_in_sample && r.downbeats_in_sample.length)) return false;
-    if (q && ![songTitle(r.song_slug), r.song_slug, r.file, r.stem, r.mode, r.key, r.section].join(' ').toLowerCase().includes(q)) return false;
+    if (q && ![songTitle(r.song_slug), r.stem, typeName(r.mode), r.key, r.section].join(' ').toLowerCase().includes(q)) return false;
     return true;
   });
   rows.sort((a,b) => (b[sortK]||0) - (a[sortK]||0));
-  rows = rows.slice(0, limit);
-  document.getElementById('count').textContent = `${rows.length} of ${DATA.samples.length}`;
-  const tb = document.getElementById('tb');
-  tb.innerHTML = '';
-  for (const r of rows) {
-    const tr = document.createElement('tr');
-    const widthScore = Math.max(2, Math.round((r.score||0) * 60));
-    // download filename: <song>_<stem>_<mode>_<basename> — keeps it identifiable on disk
+  setCount(rows.length, DATA.samples.length);
+  const tb = $('tb');
+  if (!rows.length) {
+    tb.innerHTML = `<tr><td class="empty" colspan="14">${DATA.samples.length ? 'No samples match these filters.' : 'No samples yet. Analyze a song from the library first.'}</td></tr>`;
+    return;
+  }
+  const player = $('player');
+  tb.innerHTML = rows.map(r => {
+    const widthScore = Math.max(2, Math.round((r.score||0) * 40));
+    const title = esc(songTitle(r.song_slug)), stemName = human(r.stem);
+    // download filename: <song>_<stem>_<mode>_<basename> keeps it identifiable on disk
     const base = (r.file||'').split('/').pop();
-    const dlName = `${r.song_slug}_${r.stem||'x'}_${r.mode||'x'}_${base}`;
-    tr.innerHTML = `
-      <td><button class="preview" data-src="${r.audio_url}" data-name="${esc(songTitle(r.song_slug))} · ${r.stem || ''}" aria-label="play ${esc(songTitle(r.song_slug))} ${r.stem || ''}">▶</button></td>
-      <td><a class="icon-btn" href="${r.audio_url}" download="${dlName}" title="download ${dlName}">⬇</a></td>
-      <td><button class="icon-btn" data-i="${r._i}" title="show all metadata">ⓘ</button></td>
-      <td class="song" title="${esc(songTitle(r.song_slug))}">${esc(songTitle(r.song_slug))}</td>
-      <td class="stem-${r.stem}"><i class="dot"></i>${r.stem||''}</td>
-      <td class="dim">${r.mode||''}${r.bars?' · '+r.bars+(r.bars==1?' bar':' bars'):''}</td>
-      <td class="num"><span class="score-bar" style="width:${widthScore}px"></span>${num(r.score,3)}</td>
-      <td class="num">${num(r.dur_sec)}s</td>
+    const dlName = esc(`${r.song_slug}_${r.stem||'x'}_${r.mode||'x'}_${base}`);
+    const playing = player.dataset.src === r.audio_url && !player.paused;
+    return `<tr data-i="${r._i}"${SEL === r._i ? ' class="sel" aria-selected="true"' : ''}>
+      <td><button class="preview${playing ? ' playing' : ''}" data-src="${esc(r.audio_url)}" data-name="${title} · ${esc(stemName)}" aria-label="Play ${title} ${esc(stemName)}">▶</button></td>
+      <td class="song" title="${title}">${title}</td>
+      <td class="stem-${esc(r.stem||'')}"><i class="dot"></i>${esc(stemName)}</td>
+      <td class="dim">${esc(typeName(r.mode))}${r.bars?' · '+r.bars+(r.bars==1?' bar':' bars'):''}</td>
+      <td class="num"><span class="score-bar" style="width:${widthScore}px"></span>${num(r.score)}</td>
+      <td class="num">${num(r.dur_sec)} s</td>
       <td class="num">${num(r.bpm,0)}</td>
-      <td>${r.key||''}</td>
-      <td class="dim">${r.section||''}</td>
+      <td>${esc(r.key||'')}</td>
+      <td class="dim">${esc(r.section||'')}</td>
       <td class="num">${num(r.transient_quality)}</td>
       <td class="num">${num(r.tail_quality)}</td>
       <td class="num">${num(r.novelty)}</td>
-      <td class="num" title="${(r.representative_of||[]).join('\\n')}">${r.dup_cluster_size?'·'+r.dup_cluster_size:''}</td>
-      <td class="file" title="${r.file}"><a class="file" href="${r.audio_url}" target="_blank">${r.file}</a></td>`;
-    tb.appendChild(tr);
-  }
+      <td class="num">${r.dup_cluster_size||''}</td>
+      <td><a class="icon-btn" href="${esc(r.audio_url)}" download="${dlName}" title="Download" aria-label="Download">⬇</a><button class="icon-btn" data-info="${r._i}" title="Details" aria-label="Details">ⓘ</button></td>
+    </tr>`;
+  }).join('');
 }
 // info popover: full metadata dump for a single row, anchored to the (i) button
-const pop = document.getElementById('info-pop');
+const pop = $('info-pop');
 function fmtVal(v) {
   if (v === null || v === undefined) return '';
   if (typeof v === 'number') return Number.isInteger(v) ? String(v) : v.toFixed(4).replace(/0+$/,'').replace(/\\.$/,'');
@@ -1311,53 +1518,81 @@ function showInfo(idx, anchor) {
   const r = DATA.samples[idx];
   // group keys by category for legibility
   const groups = {
-    'provenance': ['song_slug','stem','mode','bars','grid','file','source_file','source_song','section'],
-    'timing': ['start_sec','dur_sec','start_sample','end_sample','sr','bpm','bar_count_float','key','key_confidence'],
-    'audio stats': ['peak_dbfs','rms_dbfs','attack_db','tail_db','seam_delta_db','dc_offset','strength'],
-    'score': ['score','transient_quality','tail_quality','loudness','length_fit','novelty','loop_repeat_score','loop_distinctiveness','loop_contrast','n_repeats'],
-    'dedup': ['dup_cluster_size','representative_of','loopable_variant'],
-    'cues': ['downbeats_in_sample'],
+    'Source': ['song_slug','stem','mode','bars','grid','file','source_file','source_song','section'],
+    'Timing': ['start_sec','dur_sec','start_sample','end_sample','sr','bpm','bar_count_float','key','key_confidence'],
+    'Audio': ['peak_dbfs','rms_dbfs','attack_db','tail_db','seam_delta_db','dc_offset','strength'],
+    'Score': ['score','transient_quality','tail_quality','loudness','length_fit','novelty','loop_repeat_score','loop_distinctiveness','loop_contrast','n_repeats'],
+    'Similar takes': ['dup_cluster_size','representative_of','loopable_variant'],
+    'Downbeats': ['downbeats_in_sample'],
   };
   let html = '';
   for (const [g, keys] of Object.entries(groups)) {
-    const rows = keys.filter(k => r[k] !== undefined && r[k] !== null && r[k] !== '').map(k => `<b>${k}</b><span>${fmtVal(r[k])}</span>`).join('');
+    const rows = keys.filter(k => r[k] !== undefined && r[k] !== null && r[k] !== '').map(k => `<b>${k}</b><span>${esc(fmtVal(r[k]))}</span>`).join('');
     if (rows) html += `<h4>${g}</h4><div class="kv">${rows}</div>`;
   }
-  pop.innerHTML = html + `<h4 style="margin-top:8px">raw json</h4><div class="raw">${JSON.stringify(r, (k,v) => k.startsWith('_')?undefined:v, 2)}</div>`;
+  pop.innerHTML = html + `<h4 style="margin-top:8px">Raw data</h4><div class="raw">${esc(JSON.stringify(r, (k,v) => k.startsWith('_')?undefined:v, 2))}</div>`;
   const rect = anchor.getBoundingClientRect();
   pop.style.display = 'block';
-  pop.style.left = Math.min(rect.left, window.innerWidth - 480) + 'px';
+  pop.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 480)) + 'px';
   pop.style.top = Math.min(rect.bottom + 4, window.innerHeight - 100) + 'px';
 }
-document.addEventListener('click', e => {
-  const preview = e.target.closest('button.preview');
-  if (preview) {
-    const player = document.getElementById('player');
-    document.querySelectorAll('.preview.playing').forEach(b => b.classList.remove('playing'));
-    if (player.dataset.src === preview.dataset.src && !player.paused) {
-      player.pause();
-      return;
-    }
-    player.src = preview.dataset.src;
-    player.dataset.src = preview.dataset.src;
-    document.getElementById('now').textContent = preview.dataset.name;
-    document.getElementById('now').classList.remove('idle');
-    preview.classList.add('playing');
-    player.play().catch(() => {});
-    return;
-  }
-  const btn = e.target.closest('button[data-i]');
-  if (btn) { showInfo(parseInt(btn.dataset.i), btn); e.stopPropagation(); return; }
-  if (!pop.contains(e.target)) pop.style.display = 'none';
-});
+const player = $('player');
 const clearPlaying = () => document.querySelectorAll('.preview.playing').forEach(b => b.classList.remove('playing'));
-document.getElementById('player').addEventListener('ended', clearPlaying);
+function play(btn) {
+  clearPlaying();
+  if (player.dataset.src === btn.dataset.src && !player.paused) { player.pause(); return; }
+  player.src = btn.dataset.src;
+  player.dataset.src = btn.dataset.src;
+  $('now').textContent = btn.dataset.name;
+  $('now').classList.remove('idle');
+  btn.classList.add('playing');
+  player.play().catch(() => {});
+}
+function select(tr) {
+  document.querySelectorAll('#tb tr.sel').forEach(t => { t.classList.remove('sel'); t.removeAttribute('aria-selected'); });
+  SEL = tr ? Number(tr.dataset.i) : null;
+  if (tr) { tr.classList.add('sel'); tr.setAttribute('aria-selected', 'true'); tr.scrollIntoView({ block: 'nearest' }); }
+}
+const morePop = $('more-pop'), moreBtn = $('more-btn');
+function showMore(open) { morePop.hidden = !open; moreBtn.setAttribute('aria-expanded', String(open)); }
+document.addEventListener('click', e => {
+  if (e.target.closest('#more-btn')) { showMore(morePop.hidden); return; }
+  if (!e.target.closest('.more')) showMore(false);
+  const preview = e.target.closest('button.preview');
+  if (preview) { select(preview.closest('tr')); play(preview); return; }
+  const btn = e.target.closest('button[data-info]');
+  if (btn) { select(btn.closest('tr')); showInfo(parseInt(btn.dataset.info), btn); e.stopPropagation(); return; }
+  if (!pop.contains(e.target)) pop.style.display = 'none';
+  const tr = e.target.closest('#tb tr[data-i]');
+  if (tr && !e.target.closest('a')) select(tr);
+});
+// double click plays a row, like opening a file in Finder
+$('tb').addEventListener('dblclick', e => {
+  const tr = e.target.closest('tr[data-i]');
+  if (tr && !e.target.closest('a,button')) play(tr.querySelector('.preview'));
+});
+// arrow keys move the selection, Space plays it; capture so Esc closes the pop-up before ui_common stops audio
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !morePop.hidden) { showMore(false); moreBtn.focus(); e.preventDefault(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input,select,textarea')) return;
+  const cur = document.querySelector('#tb tr.sel');
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const next = cur ? (e.key === 'ArrowDown' ? cur.nextElementSibling : cur.previousElementSibling) : $('tb').querySelector('tr[data-i]');
+    if (next && next.dataset.i !== undefined) select(next);
+    e.preventDefault();
+  } else if (e.key === ' ' && cur && !e.target.closest('button,a')) {
+    play(cur.querySelector('.preview'));
+    e.preventDefault();
+  }
+}, true);
+player.addEventListener('ended', clearPlaying);
 // Esc (see ui_common) pauses the player
 addEventListener('cipher:stop', clearPlaying);
-document.querySelectorAll('.filters select, .filters input').forEach(el => {
-  el.addEventListener('input', refresh);
-  el.addEventListener('change', refresh);
+$('f-reset').addEventListener('click', () => {
+  $('f-score').value = '0'; $('f-maxlen').value = ''; $('f-downbeats').checked = false; refresh();
 });
+// the search field may be moved into the toolbar, so bind it by id, not by its place in the page
+[...document.querySelectorAll('.filters select, .more-pop input'), $('f-q')].forEach(el => el.addEventListener('input', refresh));
 load();
 </script>
 </body></html>"""
@@ -1387,7 +1622,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; "
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; "
             "connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; "
             "frame-ancestors 'self'",
@@ -1470,9 +1705,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_error(403, "Unexpected Host header")
             return
         if self.path == "/" or self.path.startswith("/?"):
-            html = render_homepage(port=self.port)
+            songs = list_songs()
             # nav bar plus the HMR poll, like every other page
-            html = _with_chrome(html, "Library")
+            html = _with_chrome(render_homepage(port=self.port, songs=songs), "Library", _songs_label(len(songs)))
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -1485,6 +1720,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 {key: value for key, value in job.items()
                  if key not in {"src", "log", "events", "traceback"}}
                 | {"report_url": _job_report_url(job)}
+                # a link's song name shows up once it's downloaded, so the job page asks again
+                | ({"title": _job_title(job)} if job.get("status") in ACTIVE_STATUSES else {})
                 for job in jobs
             ]
             self.send_response(200)
@@ -1526,7 +1763,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not job:
                 self.send_error(404, "no such job")
                 return
-            html = _with_chrome(render_job_log(job), f"job {jid}")
+            html = _with_chrome(render_job_log(job), _job_title(job), _job_subtitle(job))
             data = html.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -1563,7 +1800,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if self.path == "/samples" or self.path.startswith("/samples?"):
-            html = _with_chrome(render_samples_browser(), "Samples").encode("utf-8")
+            n = _aggregate_samples()["n"]
+            subtitle = "1 sample" if n == 1 else f"{n} samples"
+            html = _with_chrome(render_samples_browser(), "Samples", subtitle=subtitle).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -1572,7 +1811,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/digitakt":
             html = (Path(__file__).parent / "digitakt.html").read_text()
-            body = _with_chrome(html, "Digitakt").encode("utf-8")
+            # the page fills in "N selected" itself, since the picks live in the browser
+            body = _with_chrome(html, "Digitakt Packs").encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -1596,6 +1836,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             import digitakt
             self._send_json(200, digitakt.find_device())
             return
+        if self.path.startswith("/assets/"):
+            self._serve_asset()
+            return
         # media seeking needs 206 partial responses; stdlib http.server ignores
         # Range, which makes <audio> seeks (section buttons, waveform clicks)
         # snap to the buffered edge instead of the target time
@@ -1607,6 +1850,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_error(404)
             return
         super().do_GET()
+
+    def _serve_asset(self) -> None:
+        """Files shipped with the app (vendored scripts like wavesurfer.js), so pages work offline."""
+        assets = (CODE_ROOT / "assets").resolve()
+        path = (assets / unquote(urlsplit(self.path).path).removeprefix("/assets/")).resolve()
+        types = {".js": "text/javascript; charset=utf-8", ".png": "image/png"}
+        if not path.is_relative_to(assets) or not path.is_file() or path.suffix not in types:
+            self.send_error(404)
+            return
+        body = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", types[path.suffix])
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _serve_range(self, path: Path) -> bool:
         """Serve a single-byte-range request with a 206. Returns False on unparseable Range."""
@@ -1651,11 +1910,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             html = report_path.read_text()
         except Exception:
             return False
+        subtitle = None
         try:
-            title = display_title(Path(json.loads((report_path.parent / "analysis.json").read_text())["input"]).stem)
-        except (OSError, ValueError, KeyError):
+            info = json.loads((report_path.parent / "analysis.json").read_text())
+            title = display_title(Path(info["input"]).stem)
+            subtitle = f"{_sharp(info['key']['key'])} · {info['bpm']:.0f} BPM · {_fmt_mss(info['duration_sec'])}"
+        except (OSError, ValueError, KeyError, TypeError):
             title = report_path.parent.name
-        html = _with_chrome(html, title)
+        html = _with_chrome(html, title, subtitle)
         data = html.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -1719,6 +1981,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         body = self.rfile.read(length).decode("utf-8", errors="replace")
         if self.path == "/api/samples/more":
             self._post_more_samples(body)
+            return
+        m = re.fullmatch(r"/api/jobs/([0-9a-f]{6,16})/cancel", self.path)
+        if m:
+            job = cancel_job(m.group(1))
+            if job is None:
+                self._send_json(404, {"error": "No such job"})
+            else:
+                self._send_json(200, {"status": job.get("status")})
             return
         if self.path != "/analyze":
             self.send_error(404)

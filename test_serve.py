@@ -6,7 +6,10 @@ import html
 import http.client
 import json
 import re
+import subprocess
+import sys
 import threading
+import time
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -14,6 +17,7 @@ import pytest
 
 import serve
 from fs_utils import resolve_stored_input
+from job_store import process_exists, save_job
 
 
 @pytest.fixture
@@ -29,6 +33,8 @@ def server(tmp_path, monkeypatch):
     launched: list[list[str]] = []
 
     class FakeProc:
+        pid = None
+
         def wait(self):
             return 0
 
@@ -261,6 +267,36 @@ def test_youtube_url_starts_one_job_and_dedupes_variants(server):
     assert len(server.launched) == 1
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_cancel_stops_the_runner_and_its_children(server):
+    # a stand-in runner leading its own session, like the server starts it, with a
+    # long-running child in place of analyze.py
+    runner = subprocess.Popen(
+        [sys.executable, "-c",
+         "import subprocess, sys; c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']);"
+         " print(c.pid, flush=True); c.wait()"],
+        stdout=subprocess.PIPE, text=True, start_new_session=True)
+    threading.Thread(target=runner.wait, daemon=True).start()  # reap it, as the server does
+    assert runner.stdout is not None
+    child = int(runner.stdout.readline())
+    jobs = server.root / ".jobs"
+    save_job(jobs, {"id": "c0ffee01", "status": "running", "url": "Song.mp3", "src": "/x/Song.mp3",
+                    "started": time.time(), "pid": runner.pid, "log": str(jobs / "c0ffee01.log"),
+                    "events": str(jobs / "c0ffee01.events.jsonl")})
+
+    status, _, body = request(server, "POST", "/api/jobs/c0ffee01/cancel")
+    assert (status, json.loads(body)) == (200, {"status": "canceled"})
+    _, _, body = request(server, "GET", "/api/status")
+    assert [j["status"] for j in json.loads(body) if j["id"] == "c0ffee01"] == ["canceled"]
+    assert not process_exists(runner.pid)
+    # the orphaned child is reaped by init a moment after it dies
+    deadline = time.time() + 5
+    while process_exists(child) and time.time() < deadline:
+        time.sleep(0.05)
+    assert not process_exists(child)
+    assert request(server, "POST", "/api/jobs/deadbeef/cancel")[0] == 404
+
+
 @pytest.mark.parametrize("url", [
     "https://www.youtube.com/watch?v=VID123",
     "https://youtube.com/watch?v=VID123&si=track",
@@ -387,3 +423,26 @@ def test_digitakt_pack_route_builds_a_downloadable_zip_and_rejects_bad_input(ser
                 {"name": "x", "model": "digitakt", "items": "nope"}):
         status, data = post(bad)
         assert status == 400 and data["error"]
+
+
+@pytest.mark.parametrize("stem,title", [
+    ("A Tribe Called Quest - Can I Kick It？ (Official Audio) [D-uV8TGjaGU]", "A Tribe Called Quest - Can I Kick It?"),
+    ("Seal - Kiss From A Rose (Official Video) [HD] [hDd2G_V1rzc]", "Seal - Kiss From A Rose"),
+    ("Miles Davis - So What (Audio) (official music video) [ylXk1LBvIqU]", "Miles Davis - So What"),
+    ("Daft Punk - Around The World (Official Music Video Remastered) [K0HSD_i2DvA]",
+     "Daft Punk - Around The World (Remastered)"),
+    ("METERS  Cissy Strut (Lyrics)", "METERS Cissy Strut"),
+    ("Song (Remastered) (Visualizer) [4K]", "Song (Remastered)"),
+    ("(Official Audio)", "(Official Audio)"),
+])
+def test_display_title_drops_upload_labels(stem, title):
+    assert serve.display_title(stem) == title
+
+
+def test_desktop_toolbar_has_subtitle_and_search_slot(server, monkeypatch):
+    page = '<html><body><input type="search" data-toolbar-search></body></html>'
+    assert "cx-subtitle" not in serve._with_chrome(page, "Samples", "154 samples")
+    monkeypatch.setattr(serve, "SHELL_ACTIONS", {"open-folder": dict})
+    out = serve._with_chrome(page, "Samples", "154 samples")
+    assert '<span class="cx-name">Samples</span><span class="cx-subtitle">154 samples</span>' in out
+    assert '<div class="cx-search"></div>' in out

@@ -41,7 +41,7 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 
 The app runs the same server inside the system web view: WebKit on macOS and Edge WebView2 on Windows. No browser ships with it. On Linux without GTK or Qt bindings, it opens your browser instead.
 
-On macOS the toolbar sits in the title bar next to the traffic lights and follows light and dark mode. The menu bar has **File → Analyze File…** (⌘O) and **Analyze Clipboard URL** (⇧⌘V), **Go** (⌘1/2/3 for the library, samples and Digitakt, ⌘[ and ⌘] for back and forward), **View → Reload** (⌘R) and **Open Library Folder** (⇧⌘F). Windows shows the same menus in the window and the same keys with Ctrl. Press `?` on any page for the full list. When an analysis finishes while the app is in the background, its Dock icon bounces and shows a badge.
+On macOS the toolbar sits in the title bar next to the traffic lights, follows light and dark mode, and uses your System Settings accent color. The menu bar has **File → Analyze File…** (⌘O), **Analyze Link from Clipboard** (⇧⌘V) and **Show Library in Finder** (⇧⌘F), **Go** (⌘1/2/3 for the library, samples and Digitakt packs, ⌘[ and ⌘] for back and forward), and **View → Reload** (⌘R) and **Hide Sidebar**. Windows shows the same menus in the window and the same keys with Ctrl. Press `?` on any page for the full list. When an analysis finishes while the app is in the background, its Dock icon bounces and shows a badge.
 
 `uv run python packaging/build.py` builds a small app for your OS into `dist/`. It holds a launcher, the source and uv, which installs the rest on first launch.
 
@@ -59,7 +59,7 @@ Pick samples, choose Digitakt or Digitakt II, and click **Build pack**. You get 
 
 ## Optional extras
 
-- **Lyrics:** `brew install whisperkit-cli`. Without it, Cipher skips lyrics.
+- **Lyrics:** `brew install whisperkit-cli`. Without it, Cipher skips lyrics. Its speech model (about 1.6 GB) downloads into `analysis/_cache/whisperkit` the first time.
 - **Full profile:** accept the [MuScriptor license](https://huggingface.co/MuScriptor/muscriptor-medium), then run `uvx hf auth login`.
 - **Tighter loops:** `brew install rubberband`. Without it, loops get one even stretch and drum hits sound a little softer.
 

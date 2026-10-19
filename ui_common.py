@@ -16,7 +16,7 @@ FAVICON_SVG = (
     "%3C/g%3E%3C/svg%3E"
 )
 
-_NAV_LINKS = (("Library", "/"), ("Samples", "/samples"), ("Digitakt", "/digitakt"))
+_NAV_LINKS = (("Library", "/"), ("Samples", "/samples"), ("Digitakt Packs", "/digitakt"))
 
 # ---- browser: a terminal-flavoured strip that scrolls away with the page ----
 
@@ -74,16 +74,18 @@ _NAV_SCRIPT = """<script>
 
 # The desktop app follows the macOS layout people know from Music, Finder and Mail:
 # a translucent sidebar on the leading edge for the app's areas (the traffic lights sit
-# over it), and a toolbar with back/forward and the page title on the leading side and
-# the primary action (+, analyze a song) on the trailing side. <html> gets padding for
-# both; pages add --cx-bar to their own sticky offsets, and in a browser both are unset.
+# over it), and a toolbar with back/forward and the page title (plus an optional
+# subtitle) on the leading side, and the page's search field and the primary action
+# (+, analyze a song) on the trailing side. <html> gets padding for both; pages add
+# --cx-bar to their own sticky offsets, and in a browser both are unset.
 _BAR_STYLE = """<style>
 html[data-shell=desktop]{--cx-bar:52px;--cx-side:212px;padding-top:var(--cx-bar);padding-left:var(--cx-side)}
 /* in the app, accents follow the accent color picked in System Settings, like native apps */
 @supports (color:AccentColor){html[data-shell=desktop]{--accent:AccentColor}}
 html[data-shell=desktop].cx-noside{--cx-side:0px}
 html[data-shell=desktop] #playerbar{left:calc(var(--cx-side) + 12px)}
-.cx-side,.cx-bar{--ink:#1d1d22;--dim:#8a8d99;--fill:rgba(0,0,0,.06);--line:rgba(0,0,0,.09);--sel:rgba(106,79,216,.16);--tint:#6a4fd8;
+.cx-side,.cx-bar{--ink:#1d1d22;--dim:#8a8d99;--fill:rgba(0,0,0,.06);--line:rgba(0,0,0,.09);--field:rgba(0,0,0,.05);
+  --sel:rgba(106,79,216,.16);--tint:var(--accent,#6a4fd8);
   font:13px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;color:var(--ink);
   -webkit-user-select:none;user-select:none;cursor:default;box-sizing:border-box}
 .cx-side{position:fixed;top:0;left:0;bottom:0;width:var(--cx-side);z-index:1001;overflow:auto;
@@ -92,12 +94,11 @@ html[data-shell=desktop] #playerbar{left:calc(var(--cx-side) + 12px)}
 html.cx-noside .cx-side{display:none}
 .cx-side h3{margin:14px 8px 4px;padding:0;font:600 11px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
   text-transform:none;letter-spacing:normal;color:var(--dim)}
-.cx-side h3:first-child{margin-top:2px}
 .cx-side a{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px;color:inherit;text-decoration:none;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cx-side a:hover{background:var(--fill)}
-.cx-side a[aria-current]{background:var(--sel);background:color-mix(in srgb,AccentColor 20%,transparent)}
-.cx-side svg{flex:none;width:16px;height:16px;fill:none;stroke:var(--tint);stroke:AccentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.cx-side a[aria-current]{background:var(--sel);background:color-mix(in srgb,var(--tint) 22%,transparent)}
+.cx-side svg{flex:none;width:16px;height:16px;fill:none;stroke:var(--tint);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .cx-side .cx-song svg{stroke:var(--dim)}
 .cx-side .cx-song span{overflow:hidden;text-overflow:ellipsis}
 .cx-bar{position:fixed;top:0;left:var(--cx-side);right:0;z-index:1000;height:var(--cx-bar);display:flex;align-items:center;gap:6px;
@@ -109,11 +110,31 @@ html[data-os=mac].cx-noside .cx-bar{padding-left:84px}
 .cx-bar button:hover:not(:disabled),.cx-bar a:hover{background:var(--fill)}
 .cx-bar button:disabled{opacity:.35}
 .cx-bar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.cx-bar .cx-title{flex:1;min-width:0;margin-left:4px;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:16px 0}
+/* title and subtitle stack in the middle of the bar, like a macOS window subtitle; the
+   text lets clicks through so the whole block stays a drag region */
+.cx-bar .cx-title{flex:1;min-width:0;align-self:stretch;margin-left:4px;display:flex;flex-direction:column;justify-content:center;gap:1px}
+.cx-bar .cx-name,.cx-bar .cx-subtitle{pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cx-bar .cx-name{font-size:15px;font-weight:600;line-height:18px}
+.cx-bar .cx-subtitle{font-size:11px;line-height:14px;color:var(--dim)}
+.cx-bar .cx-subtitle:empty{display:none}
+/* a page's <input type=search data-toolbar-search> moves here (see the script) */
+.cx-bar .cx-search{flex:0 1 auto;min-width:0;display:flex;margin:0 2px 0 6px}
+.cx-bar .cx-search:empty{display:none}
+html[data-shell=desktop] [data-toolbar-search]{visibility:hidden}
+.cx-bar .cx-search input{visibility:visible;-webkit-appearance:none;appearance:none;box-sizing:border-box;width:200px;min-width:96px;max-width:100%;
+  height:28px;margin:0;padding:0 8px 0 27px;border:0;border-radius:7px;box-shadow:inset 0 0 0 .5px var(--line);outline:none;
+  background:var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238a8d99' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='6.8' cy='6.8' r='4.8'/%3E%3Cpath d='m10.4 10.4 4 4'/%3E%3C/svg%3E") no-repeat 9px 50%/13px 13px;
+  font:13px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;color:var(--ink);cursor:text;
+  -webkit-user-select:text;user-select:text;transition:width .2s ease}
+.cx-bar .cx-search input::placeholder{color:var(--dim)}
+.cx-bar .cx-search input::-webkit-search-decoration{display:none}
+.cx-bar .cx-search input:focus{width:260px;box-shadow:0 0 0 3px rgba(106,79,216,.4);box-shadow:0 0 0 3px color-mix(in srgb,var(--tint) 45%,transparent)}
+@media (prefers-reduced-motion:reduce){.cx-bar .cx-search input{transition:none}}
 html.cx-inactive .cx-bar,html.cx-inactive .cx-side{--ink:#a3a6b0;--tint:#a3a6b0}
 /* the window chrome follows the system appearance, like the pages it frames */
 @media (prefers-color-scheme:dark){
-  .cx-side,.cx-bar{--ink:#ececf1;--dim:#8d909c;--fill:rgba(255,255,255,.07);--line:rgba(255,255,255,.1);--sel:rgba(169,155,255,.22);--tint:#a99bff}
+  .cx-side,.cx-bar{--ink:#ececf1;--dim:#8d909c;--fill:rgba(255,255,255,.07);--line:rgba(255,255,255,.1);--field:rgba(255,255,255,.08);
+    --sel:rgba(169,155,255,.22);--tint:var(--accent,#a99bff)}
   .cx-side{background:rgba(36,37,44,.82)}
   .cx-bar{background:rgba(28,29,34,.82)}
   html.cx-inactive .cx-bar,html.cx-inactive .cx-side{--ink:#6c6f7b;--tint:#6c6f7b}
@@ -126,7 +147,7 @@ _ICONS = {
     "Library": '<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/>'
                '<rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>',
     "Samples": '<path d="M2 8h1M5 5v6M8 2v12M11 5v6M14 8h-1"/>',
-    "Digitakt": '<path d="M8 1.8 14 5v6l-6 3.2L2 11V5z"/><path d="M2 5l6 3.2L14 5M8 8.2V14"/>',
+    "Digitakt Packs": '<path d="M8 1.8 14 5v6l-6 3.2L2 11V5z"/><path d="M2 5l6 3.2L14 5M8 8.2V14"/>',
     "song": '<path d="M6 12.5V3.5l7-1.5v9"/><circle cx="4.5" cy="12.5" r="1.8"/><circle cx="11.5" cy="11" r="1.8"/>',
     "back": '<path d="M10 3 5 8l5 5"/>',
     "forward": '<path d="M6 3l5 5-5 5"/>',
@@ -140,8 +161,9 @@ def _icon(name: str) -> str:
 
 
 # Back/forward grey out like native buttons when there is nowhere to go, the chrome dims
-# while the window is in the background, the sidebar toggle remembers its state, and
-# double-clicking the toolbar zooms the window.
+# while the window is in the background, the sidebar toggle remembers its state (and
+# tells the macOS menu bar, so View reads Show Sidebar or Hide Sidebar), double-clicking
+# the toolbar zooms the window, and the page's toolbar search field moves into the bar.
 _BAR_SCRIPT = """<script>
 (() => {
   const root = document.documentElement;
@@ -152,15 +174,32 @@ _BAR_SCRIPT = """<script>
   if (nav && 'canGoForward' in nav) fwd.disabled = !nav.canGoForward;
   back.addEventListener('click', () => history.back());
   fwd.addEventListener('click', () => history.forward());
-  document.querySelector('.cx-toggle').addEventListener('click', () => {
+  // the toggle's tooltip and the macOS View menu name what clicking will do next
+  const toggle = document.querySelector('.cx-toggle');
+  const syncSide = () => {
+    const hidden = root.classList.contains('cx-noside');
+    toggle.title = hidden ? 'Show Sidebar' : 'Hide Sidebar';
+    if (root.dataset.os === 'mac')
+      fetch('/api/shell/sidebar-' + (hidden ? 'hidden' : 'shown'), { method: 'POST' }).catch(() => {});
+  };
+  toggle.addEventListener('click', () => {
     const hidden = root.classList.toggle('cx-noside');
     hidden ? localStorage.setItem('cx-noside', '1') : localStorage.removeItem('cx-noside');
+    syncSide();
   });
+  syncSide();
   const active = () => root.classList.toggle('cx-inactive', !document.hasFocus());
   addEventListener('focus', active); addEventListener('blur', active); active();
   if (root.dataset.os === 'mac') document.querySelector('.cx-bar').addEventListener('dblclick', e => {
     if (e.target.classList.contains('pywebview-drag-region')) fetch('/api/shell/zoom', { method: 'POST' });
   });
+  // moving the node keeps the page's listeners on it
+  const search = document.querySelector('.cx-search');
+  const adopt = () => {
+    const field = document.querySelector('input[data-toolbar-search]');
+    if (field && !search.contains(field)) search.append(field);
+  };
+  document.readyState === 'loading' ? addEventListener('DOMContentLoaded', adopt) : adopt();
 })();
 </script>"""
 
@@ -186,10 +225,29 @@ _KEYS_STYLE = """<style>
   box-shadow:0 8px 30px rgba(0,0,0,.25);pointer-events:none;transition:opacity .25s}
 .cx-toast[hidden]{display:block;opacity:0}
 html[data-shell=desktop] .cx-panel{-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);background:rgba(251,250,247,.9)}
+/* alerts in the style of a macOS NSAlert: icon, bold title, small text, verb buttons */
+.cx-alert{position:fixed;inset:0;z-index:2002;display:grid;place-items:center;background:rgba(0,0,0,.18)}
+.cx-alert .cx-box{width:260px;padding:20px 16px 16px;border-radius:12px;text-align:center;
+  background:rgba(246,246,248,.92);color:#1d1d22;-webkit-backdrop-filter:blur(30px);backdrop-filter:blur(30px);
+  box-shadow:0 0 0 .5px rgba(0,0,0,.18),0 18px 50px rgba(0,0,0,.3);font:13px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif}
+.cx-alert img{width:56px;height:56px;display:block;margin:0 auto 10px}
+.cx-alert h2{font-size:13px;font-weight:700;margin:0 0 6px}
+.cx-alert p{font-size:11px;margin:0 0 14px;color:#55585f}
+.cx-alert .cx-btns{display:flex;gap:8px}
+.cx-alert button{flex:1;height:28px;border-radius:7px;border:0;font:inherit;cursor:default;
+  background:rgba(0,0,0,.07);color:inherit}
+.cx-alert button.cx-ok{background:var(--accent,#0a84ff);background:AccentColor;color:#fff;font-weight:500}
+.cx-alert button.cx-ok.cx-danger{background:#e5484d}
+.cx-alert .cx-no:focus-visible{outline:3px solid color-mix(in srgb,AccentColor 50%,transparent);outline-offset:1px}
+.cx-alert .cx-ok:focus-visible{outline:none}
 @media (prefers-color-scheme:dark){
   .cx-sheet{--panel:#24252c;--ink:#ececf1;--dim:#8a8e9b;--key:#2c2e36;--line:#3a3d48;background:rgba(0,0,0,.45)}
   .cx-toast{background:rgba(44,46,54,.92);color:#ececf1;box-shadow:0 8px 30px rgba(0,0,0,.5)}
   html[data-shell=desktop] .cx-panel{background:rgba(36,37,44,.9)}
+  .cx-alert{background:rgba(0,0,0,.35)}
+  .cx-alert .cx-box{background:rgba(44,46,54,.92);color:#ececf1;box-shadow:0 0 0 .5px rgba(255,255,255,.14),0 18px 50px rgba(0,0,0,.55)}
+  .cx-alert p{color:#a3a6b0}
+  .cx-alert button{background:rgba(255,255,255,.12)}
 }
 </style>"""
 
@@ -211,6 +269,47 @@ _KEYS_SCRIPT = """<script>
     toast.textContent = text; toast.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 2600);
   };
+
+  // cipherConfirm('Stop Analyzing?', {message, ok: 'Stop', danger: true}) → Promise<boolean>.
+  // A macOS-style alert with verb buttons, where window.confirm only offers OK and Cancel.
+  window.cipherConfirm = (title, { message = '', ok = 'OK', cancel = 'Cancel', danger = false } = {}) =>
+    new Promise(resolve => {
+      const back = document.createElement('div');
+      back.className = 'cx-alert';
+      back.innerHTML = '<div class="cx-box" role="alertdialog" aria-modal="true"><img src="/assets/icon.png" alt="">'
+        + '<h2></h2><p></p><div class="cx-btns"><button type="button" class="cx-no"></button>'
+        + '<button type="button" class="cx-ok"></button></div></div>';
+      back.querySelector('h2').textContent = title;
+      const text = back.querySelector('p');
+      message ? (text.textContent = message) : text.remove();
+      const yes = back.querySelector('.cx-ok'), no = back.querySelector('.cx-no');
+      yes.textContent = ok; no.textContent = cancel; yes.classList.toggle('cx-danger', danger);
+      const prev = document.activeElement;
+      const done = answer => {
+        removeEventListener('keydown', keys, true); back.remove();
+        if (prev instanceof HTMLElement) prev.focus();
+        resolve(answer);
+      };
+      const keys = e => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
+        else if (e.key === 'Enter' && document.activeElement !== no) { e.preventDefault(); e.stopPropagation(); done(true); }
+      };
+      yes.addEventListener('click', () => done(true));
+      no.addEventListener('click', () => done(false));
+      addEventListener('keydown', keys, true);
+      document.body.append(back);
+      yes.focus();
+    });
+  // <form data-confirm="Title" data-confirm-message="…" data-confirm-ok="Verb"> asks first
+  document.addEventListener('submit', async e => {
+    const form = e.target;
+    if (!(form instanceof HTMLFormElement) || !form.dataset.confirm || form.dataset.confirmed) return;
+    e.preventDefault();
+    const d = form.dataset;
+    if (await cipherConfirm(d.confirm, { message: d.confirmMessage, ok: d.confirmOk || 'OK' })) {
+      d.confirmed = '1'; form.requestSubmit();
+    }
+  });
 
   async function shell(action) {
     const r = await fetch('/api/shell/' + action, { method: 'POST' });
@@ -249,13 +348,13 @@ _KEYS_SCRIPT = """<script>
       [['Mod', 'L'], 'Type a YouTube link (library)', desktop],
     ]],
     ['Go', [
-      [['Mod', '1'], 'Library', desktop], [['Mod', '2'], 'Samples', desktop], [['Mod', '3'], 'Digitakt', desktop],
+      [['Mod', '1'], 'Library', desktop], [['Mod', '2'], 'Samples', desktop], [['Mod', '3'], 'Digitakt Packs', desktop],
       [['Mod', '['], 'Back', true], [['Mod', ']'], 'Forward', true],
       [['Mod', 'R'], 'Reload', desktop],
-      [['Mod', 'Shift', 'F'], 'Open the library folder', desktop],
+      [['Mod', 'Shift', 'F'], mac ? 'Show the library in Finder' : 'Show the library folder', desktop],
     ]],
     ['On this page', [
-      [['/'], 'Filter samples (samples, digitakt)', true],
+      [['/'], 'Search this page', '[data-shortcut=filter]'],
       [['Space'], 'Play or pause the song (report)', true],
       [['Esc'], 'Stop audio', true],
       [['?'], 'Show these shortcuts', true],
@@ -311,31 +410,35 @@ _KEYS_SCRIPT = """<script>
 </script>"""
 
 
-def nav_bar(here: str, shell: str | None = None, recent: list[tuple[str, str]] | None = None) -> str:
+def nav_bar(here: str, shell: str | None = None, recent: list[tuple[str, str]] | None = None,
+            subtitle: str | None = None) -> str:
     """The shared chrome plus keyboard shortcuts. In a browser: back button, a breadcrumb
     on sub-pages, and links. In the desktop app (`shell` names the OS: mac, windows or
     linux) a macOS-style sidebar with the app's areas and `recent` songs (title, url),
-    and a toolbar in the window's title bar."""
+    and a toolbar in the window's title bar showing `here` with `subtitle` under it.
+    The subtitle element is always there (empty hides it) so pages can update it live."""
     keys = _KEYS_STYLE + _KEYS_SCRIPT
     if shell:
         def row(label: str, href: str, icon: str, current: bool, cls: str = "") -> str:
             return (f'<a class="{cls}" href="{html.escape(href, quote=True)}"{" aria-current=page" if current else ""}>'
                     f'{_icon(icon)}<span>{html.escape(label)}</span></a>')
-        areas = "".join(row("Digitakt Packs" if label == "Digitakt" else label, href, label, label == here)
-                        for label, href in _NAV_LINKS)
+        areas = "".join(row(label, href, label, label == here) for label, href in _NAV_LINKS)
         songs = "".join(row(title, url, "song", title == here, "cx-song") for title, url in recent or [])
         drag = "pywebview-drag-region" if shell == "mac" else ""
         # a div, not <aside>: pages style their own <aside> (the Digitakt pack panel)
-        side = (f'<div class="cx-side {drag}" role="navigation" aria-label="Sidebar"><h3>Cipher</h3>{areas}'
+        # no header over the areas, like Music and Finder's top items
+        side = (f'<div class="cx-side {drag}" role="navigation" aria-label="Sidebar">{areas}'
                 + (f'<h3>Recent</h3>{songs}' if songs else "") + '</div>')
         mod = "⌘" if shell == "mac" else "Ctrl+"
         # pywebview drags the window from elements with this class (see desktop.py); only
         # the macOS window lacks a normal title bar to drag
         return (f'{_BAR_STYLE}{side}<nav class="cx-bar {drag}" aria-label="Toolbar">'
-                f'<button class="cx-toggle" type="button" title="Show or hide the sidebar" aria-label="Sidebar">{_icon("sidebar")}</button>'
+                f'<button class="cx-toggle" type="button" title="Hide Sidebar" aria-label="Sidebar">{_icon("sidebar")}</button>'
                 f'<button class="cx-back" type="button" title="Back ({mod}[)" aria-label="Back">{_icon("back")}</button>'
                 f'<button class="cx-fwd" type="button" title="Forward ({mod}])" aria-label="Forward">{_icon("forward")}</button>'
-                f'<div class="cx-title {drag}">{html.escape(here)}</div>'
+                f'<div class="cx-title {drag}"><span class="cx-name">{html.escape(here)}</span>'
+                f'<span class="cx-subtitle">{html.escape(subtitle or "")}</span></div>'
+                '<div class="cx-search"></div>'
                 f'<a class="cx-add" href="/" title="Analyze a song ({mod}O for a file)" aria-label="Analyze a song">{_icon("add")}</a>'
                 f'</nav>{_BAR_SCRIPT}{keys}')
     # the window or tab title already says Cipher, so the crumb only names sub-pages
@@ -351,6 +454,23 @@ def nav_bar(here: str, shell: str | None = None, recent: list[tuple[str, str]] |
             f'{_NAV_SCRIPT}{keys}')
 
 
+# Upload labels that say nothing about the song: "(Official Audio)", "[HD]" and so on.
+# "(Remastered)" names a different recording, so it stays, also when it trails a label.
+_TITLE_JUNK = re.compile(
+    r"\s*([(\[])\s*(?:official\s+(?:music\s+|lyric\s+)?video|official\s+audio|official\s+visuali[sz]er|"
+    r"audio|lyrics|lyric\s+video|visuali[sz]er|hd|4k)"
+    r"(?:\s+((?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?))?\s*[)\]]",
+    re.IGNORECASE,
+)
+# yt-dlp swaps characters filenames can't hold for full-width look-alikes
+_FULL_WIDTH = str.maketrans({"？": "?", "！": "!", "：": ":", "｜": "|", "＂": '"'})
+
+
 def display_title(stem: str) -> str:
-    """A song file's name without the trailing YouTube id: "Song [dQw4w9WgXcQ]" → "Song"."""
-    return re.sub(r"\s*\[[\w-]{11}\]$", "", stem) or stem
+    """A song file's name as people would write it: no trailing YouTube id, no upload
+    labels, normal punctuation, single spaces.
+    "Can I Kick It？ (Official Audio) [D-uV8TGjaGU]" → "Can I Kick It?"."""
+    title = re.sub(r"\s*\[[\w-]{11}\]$", "", stem)
+    title = _TITLE_JUNK.sub(lambda m: f" ({m.group(2)})" if m.group(2) else "", title)
+    title = re.sub(r"\s+", " ", title.translate(_FULL_WIDTH)).strip()
+    return title or stem
