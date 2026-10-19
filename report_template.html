@@ -3,18 +3,18 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,@@favicon_svg@@">
 <style>
   :root {
-    --paper:      #fbfaf7;
-    --paper-2:    #f4f2ec;
-    --paper-3:    #ebe8e0;
-    --ink:        #16140f;
-    --ink-soft:   #56524a;
-    --ink-faint:  #706c63;
-    --rule:       #d4d0c4;
-    --rule-soft:  #e4e0d4;
-    --accent:     #7a1b14;
-    --accent-2:   #b8431e;
-    --gold:       #c89529;
-    --gold-soft:  #f4dc92;
+    --paper:      #fcfcfe;
+    --paper-2:    #f5f6fa;
+    --paper-3:    #eceef5;
+    --ink:        #16171d;
+    --ink-soft:   #545866;
+    --ink-faint:  #6e7280;
+    --rule:       #d9dce6;
+    --rule-soft:  #e8eaf1;
+    --accent:     #6a4fd8;
+    --accent-2:   #d4559b;
+    --gold:       #f2994a;
+    --gold-soft:  #ffe1a8;
   }
 
   * { box-sizing: border-box; }
@@ -32,8 +32,8 @@
   }
   body {
     background-image:
-      radial-gradient(ellipse at 15% 0%, rgba(200,149,41,0.04), transparent 55%),
-      radial-gradient(ellipse at 85% 100%, rgba(122,27,20,0.025), transparent 55%);
+      radial-gradient(ellipse at 15% 0%, rgba(242,153,74,0.04), transparent 55%),
+      radial-gradient(ellipse at 85% 100%, rgba(106,79,216,0.025), transparent 55%);
     background-attachment: fixed;
   }
 
@@ -42,7 +42,7 @@
   /* TOPBAR --------------------------------------------------- */
   .topbar-wrap {
     position: sticky; top: 0; z-index: 60;
-    background: rgba(251, 250, 247, 0.92);
+    background: rgba(252, 252, 254, 0.92);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
     border-bottom: 1px solid var(--rule);
@@ -199,6 +199,7 @@
     font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.18em;
     color: var(--ink-soft);
     padding-bottom: 0.5rem;
+    padding-right: 2.6rem;  /* room for the ↻ re-analyze button in the corner */
   }
   .mast-meta strong { color: var(--ink); font-weight: 500; letter-spacing: 0.22em; }
   h1.title {
@@ -619,8 +620,8 @@
     margin-right: 0.6rem;
   }
   #piano { display: block; margin: 0 auto; max-width: 100%; }
-  .key-white { fill: #ffffff; stroke: #56524a; stroke-width: 1.1; transition: fill 0.12s; }
-  .key-black { fill: #16140f; stroke: #000; transition: fill 0.12s; }
+  .key-white { fill: #ffffff; stroke: #545866; stroke-width: 1.1; transition: fill 0.12s; }
+  .key-black { fill: #16171d; stroke: #000; transition: fill 0.12s; }
   .key-white.lit { fill: var(--gold-soft); }
   .key-black.lit { fill: var(--accent); }
   .key-label { font-family: 'JetBrains Mono', monospace; font-size: 10px; }
@@ -1104,9 +1105,9 @@ const mainWs = makePlayer({
     container: '#ws-main',
     peaks: [data.main.peaks],
     duration: data.main.duration,
-    waveColor: '#a09c92',
-    progressColor: '#16140f',
-    cursorColor: '#7a1b14',
+    waveColor: '#9a9eae',
+    progressColor: '#16171d',
+    cursorColor: '#6a4fd8',
     cursorWidth: 2,
     height: 110,
     barWidth: 2,
@@ -1198,7 +1199,7 @@ const stemBands = (() => {
       const v = i1 > i0 ? sum / (i1 - i0) : 0;
       if (v > bestV) { bestV = v; best = s; }
     }
-    const color = best ? best.color : '#a09c92';
+    const color = best ? best.color : '#9a9eae';
     const last = bands[bands.length - 1];
     if (last && last.color === color) last.end = end;
     else bands.push({ start, end, color });
@@ -1252,7 +1253,7 @@ function applyMiniColors() {
   const view = miniSample ? 'sample' : miniView;
   const key = view + ':' + cv.width;
   if (key === miniKey) return;
-  let o = { waveColor: '#a09c92', progressColor: '#16140f', cursorWidth: 1.5 };
+  let o = { waveColor: '#9a9eae', progressColor: '#16171d', cursorWidth: 1.5 };
   if (view === 'sample') {
     o = { waveColor: 'rgba(22, 20, 15, 0.07)', progressColor: 'rgba(22, 20, 15, 0.07)', cursorWidth: 0 };
   } else {
@@ -1302,7 +1303,7 @@ data.stems.forEach(s => {
       duration: s.duration,
       waveColor: s.color + '60',
       progressColor: s.color,
-      cursorColor: '#16140f',
+      cursorColor: '#16171d',
       cursorWidth: 1,
       height: 48,
       barWidth: 1.5,
@@ -1321,9 +1322,9 @@ const miniWs = WaveSurfer.create({
   media: mainWs.getMediaElement(),
   peaks: [data.main.peaks],
   duration: data.main.duration,
-  waveColor: '#a09c92',
-  progressColor: '#16140f',
-  cursorColor: '#7a1b14',
+  waveColor: '#9a9eae',
+  progressColor: '#16171d',
+  cursorColor: '#6a4fd8',
   cursorWidth: 1.5,
   height: 32,
   barWidth: 1.5,
@@ -1814,7 +1815,7 @@ spSection.addEventListener('keydown', e => {
       t.setAttribute('y', H - 8);
       t.setAttribute('text-anchor', 'middle');
       t.setAttribute('class', 'key-label');
-      t.setAttribute('fill', '#a09c92');
+      t.setAttribute('fill', '#9a9eae');
       t.setAttribute('pointer-events', 'none');
       t.textContent = n.replace('#', '♯');
       svg.appendChild(t);

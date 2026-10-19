@@ -2,14 +2,13 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Digitakt packs · Cipher</title>
 <style>
-  :root { --paper:#fbfaf7; --paper-2:#f4f2ec; --paper-3:#ebe8e0; --ink:#16140f; --ink-soft:#56524a; --ink-faint:#706c63;
-          --rule:#d4d0c4; --rule-soft:#e4e0d4; --accent:#7a1b14; --gold:#c89529; }
+  :root { --paper:#fcfcfe; --paper-2:#f5f6fa; --paper-3:#eceef5; --ink:#16171d; --ink-soft:#545866; --ink-faint:#6e7280;
+          --rule:#d9dce6; --rule-soft:#e8eaf1; --accent:#6a4fd8; --gold:#f2994a; }
   * { box-sizing:border-box }
   body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.45 'Instrument Sans',system-ui,sans-serif; -webkit-font-smoothing:antialiased }
   .mono { font-family:'JetBrains Mono',ui-monospace,monospace }
-  header { display:flex; align-items:baseline; gap:1.2rem; padding:1.4rem 2rem 1rem; border-bottom:1px solid var(--ink) }
+  header { display:flex; align-items:baseline; gap:1.2rem; padding:1.4rem 2rem 1rem; border-bottom:1px solid var(--rule) }
   header h1 { margin:0; font:380 2.2rem/1 'Fraunces',Georgia,serif; letter-spacing:-0.03em }
-  header h1 a { color:inherit; text-decoration:none }
   header h1 em { color:var(--accent); font-weight:320 }
   #status { margin-left:auto; font:0.72rem 'JetBrains Mono',monospace; text-transform:uppercase; letter-spacing:0.14em; color:var(--ink-soft) }
   #status::before { content:"●"; margin-right:0.45em; color:var(--ink-faint) }
@@ -24,7 +23,7 @@
   .song h2 small { font:0.7rem 'JetBrains Mono',monospace; color:var(--ink-faint); margin-left:0.6rem; letter-spacing:0.08em }
   .row { display:grid; grid-template-columns:2rem 1.4rem minmax(0,1fr) auto; gap:0.6rem; align-items:center; padding:0.35rem 0.4rem; border-bottom:1px solid var(--rule-soft); cursor:pointer; border-radius:3px }
   .row:hover { background:var(--paper-2) }
-  .row.sel { background:#f3e9dc }
+  .row.sel { background:#efedfd }
   .row input { accent-color:var(--accent); width:1rem; height:1rem; margin:0 }
   .play { width:1.8rem; height:1.8rem; border-radius:50%; border:1px solid var(--rule); background:var(--paper); cursor:pointer; font-size:0.7rem; color:var(--ink) }
   .play.on { background:var(--ink); color:var(--paper); border-color:var(--ink) }
@@ -58,7 +57,7 @@
 </style></head>
 <body>
 <header>
-  <h1><a href="/">Cipher</a> · <em>Digitakt</em></h1>
+  <h1>Digitakt <em>packs</em></h1>
   <span id="status">Looking for a Digitakt…</span>
 </header>
 <div class="layout">

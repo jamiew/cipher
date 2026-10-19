@@ -5,7 +5,8 @@
 - Add a desktop app for macOS, Windows and Linux. It opens Cipher in the system web view, so it's a small download. CI builds and tests all three, and `v*` tags draft a GitHub release.
 - Analyze audio files from your computer: **Choose file**, or drop one on the analyze box.
 - Suggest six songs to try when the library is empty.
-- Shrink the homepage header to a generative ribbon animation plus a readout of the version, server, data folder and library size.
+- Shrink the homepage header to a generative ribbon animation plus a readout of the version, server, data folder and library size. The ribbon follows your mouse, and a click sends a ripple through it.
+- Swap the beige and brown palette for cool neutrals with gentle rainbow accents, including a recolored app icon.
 - Add a nav bar to every page with back, a breadcrumb, and links to the library, samples and Digitakt pages. The desktop app also gets a native **Go** menu and window titles that follow the page.
 - Give the job page a terminal look: ASCII banner, stage checklist with spinners and timings, a block progress meter and a colored log.
 - Give the desktop app its own name and icon in the Dock and menu bar instead of Python's.

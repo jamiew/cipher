@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from fs_utils import CODE_ROOT, DATA_ROOT, resolve_stored_input
 from job_store import ACTIVE_STATUSES, job_path, load_jobs, save_job
-from ui_common import FAVICON_SVG, nav_bar
+from ui_common import FAVICON_SVG, display_title, nav_bar
 
 ROOT = DATA_ROOT
 JOBS_DIR = ROOT / ".jobs"
@@ -243,7 +243,7 @@ def _song_meta(slug_dir: Path, aj: Path) -> dict:
     src = resolve_stored_input(stored, ROOT)
     return {
         "slug": slug_dir.name,
-        "title": Path(stored).stem,
+        "title": display_title(Path(stored).stem),
         "input": str(src) if src else "",
         "key": data["key"]["key"],
         "key_conf": data["key"]["confidence"],
@@ -309,35 +309,35 @@ def render_job_log(job: dict) -> str:
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>job {job['id']} · {html.escape(str(job['url']))}</title>
 <style>
-  body {{ background:#16140f; color:#e9e6dd; margin:0; font-family:'JetBrains Mono',ui-monospace,monospace; font-size:14.5px; line-height:1.55; }}
-  header {{ padding:1.1rem 1.6rem 1.2rem; border-bottom:1px solid #2a261d; background:#1d1a14; display:grid; grid-template-columns:auto 1fr; gap:0.4rem 2.2rem; }}
+  body {{ background:#16171d; color:#e8e9ef; margin:0; font-family:'JetBrains Mono',ui-monospace,monospace; font-size:14.5px; line-height:1.55; }}
+  header {{ padding:1.1rem 1.6rem 1.2rem; border-bottom:1px solid #2a2c36; background:#1c1d24; display:grid; grid-template-columns:auto 1fr; gap:0.4rem 2.2rem; }}
   .banner {{ margin:0; padding:0; font-size:12px; line-height:1.15; white-space:pre; font-weight:700;
-    background:linear-gradient(90deg,#c89529 0%,#e9c46a 20%,#c89529 40%,#7a1b14 70%,#c89529 100%); background-size:300% 100%;
+    background:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff,#ff8fab); background-size:300% 100%;
     -webkit-background-clip:text; background-clip:text; color:transparent; animation:shimmer 6s linear infinite; }}
   @keyframes shimmer {{ to {{ background-position:-300% 0; }} }}
   .head {{ min-width:0; }}
   h1 {{ margin:0 0 0.25rem; font-size:1rem; font-weight:500; overflow-wrap:anywhere; display:flex; align-items:center; gap:0.7rem; }}
-  .meta {{ font-size:0.82rem; color:#a09c92; }}
-  .badge {{ display:inline-block; padding:1px 8px; background:#a09c92; color:#16140f; font-weight:700; text-transform:uppercase; letter-spacing:0.1em; font-size:0.72rem; }}
-  .badge.queued, .badge.running {{ background:#c89529; }}
+  .meta {{ font-size:0.82rem; color:#9a9eae; }}
+  .badge {{ display:inline-block; padding:1px 8px; background:#9a9eae; color:#16171d; font-weight:700; text-transform:uppercase; letter-spacing:0.1em; font-size:0.72rem; }}
+  .badge.queued, .badge.running {{ background:#f2994a; }}
   .badge.done {{ background:#6fae7b; }}
   .badge.error {{ background:#e0645a; }}
-  .eq {{ color:#c89529; letter-spacing:1px; }}
-  a {{ color:#c89529; }}
+  .eq {{ color:#f2994a; letter-spacing:1px; }}
+  a {{ color:#f2994a; }}
   .stages {{ grid-column:1 / -1; margin:0.7rem 0 0; display:grid; grid-template-columns:repeat(auto-fill,minmax(13.5rem,1fr)); gap:0.15rem 1.4rem; font-size:0.86rem; }}
-  .stages div {{ color:#5f5a4f; white-space:nowrap; }}
+  .stages div {{ color:#5f6372; white-space:nowrap; }}
   .stages .done {{ color:#8fbf98; }}
   .stages .now {{ color:#f0d48a; }}
-  .stages .t {{ color:#6d685c; margin-left:0.4rem; }}
-  .meter {{ grid-column:1 / -1; margin-top:0.5rem; white-space:pre; color:#c89529; font-size:0.9rem; overflow:hidden; }}
-  .meter .msg {{ color:#e9e6dd; }}
-  .error {{ grid-column:1 / -1; margin-top:0.6rem; padding:0.6rem 0.8rem; border-left:3px solid #e0645a; background:#2a1a17; color:#f2b8b0; white-space:pre-wrap; }}
+  .stages .t {{ color:#6c7080; margin-left:0.4rem; }}
+  .meter {{ grid-column:1 / -1; margin-top:0.5rem; white-space:pre; color:#f2994a; font-size:0.9rem; overflow:hidden; }}
+  .meter .msg {{ color:#e8e9ef; }}
+  .error {{ grid-column:1 / -1; margin-top:0.6rem; padding:0.6rem 0.8rem; border-left:3px solid #e0645a; background:#2a1c24; color:#f2b8b0; white-space:pre-wrap; }}
   pre#log {{ margin:0; padding:1.2rem 1.6rem 3rem; white-space:pre-wrap; word-wrap:break-word; font-size:0.9rem; }}
   #log .arrow {{ color:#e9c46a; }}
   #log .step {{ color:#f08a7e; font-weight:700; }}
-  #log .dim {{ color:#6d685c; }}
+  #log .dim {{ color:#6c7080; }}
   #log .bad {{ color:#e0645a; }}
-  .cursor {{ display:inline-block; width:0.6em; background:#c89529; animation:blink 1s steps(1) infinite; }}
+  .cursor {{ display:inline-block; width:0.6em; background:#f2994a; animation:blink 1s steps(1) infinite; }}
   @keyframes blink {{ 50% {{ opacity:0; }} }}
   @media (max-width:720px) {{ header {{ grid-template-columns:1fr; }} .banner {{ font-size:9px; }} }}
 </style></head><body>
@@ -401,10 +401,12 @@ async function refresh() {{
       fetch('/api/status', {{ cache: 'no-store' }}).then(r => r.json()),
       fetch('/api/jobs/' + jid + '/log?n=300', {{ cache: 'no-store' }}).then(r => r.text()),
     ]);
-    const stick = innerHeight + scrollY >= document.body.scrollHeight - 40;
+    job = s.find(x => x.id === jid);
+    // follow the log while the job runs; a finished job opens at the top
+    const live = job && (job.status === 'queued' || job.status === 'running');
+    const stick = live && innerHeight + scrollY >= document.body.scrollHeight - 40;
     $('log').innerHTML = l ? l.split('\\n').map(colour).join('\\n') : '(log empty)';
     if (stick) scrollTo(0, document.body.scrollHeight);
-    job = s.find(x => x.id === jid);
     if (!job) return;
     if (job.stage && !seen[job.stage]) seen[job.stage] = Date.now() / 1000;
     $('badge').textContent = job.status;
@@ -608,18 +610,18 @@ def render_homepage(port: int = 8765) -> str:
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,{FAVICON_SVG}">
 <style>
   :root {{
-    --paper:#fbfaf7; --paper-2:#f4f2ec; --paper-3:#ebe8e0;
-    --ink:#16140f; --ink-soft:#56524a; --ink-faint:#706c63;
-    --rule:#d4d0c4; --rule-soft:#e4e0d4;
-    --accent:#7a1b14; --gold:#c89529;
+    --paper:#fcfcfe; --paper-2:#f5f6fa; --paper-3:#eceef5;
+    --ink:#16171d; --ink-soft:#545866; --ink-faint:#6e7280;
+    --rule:#d9dce6; --rule-soft:#e8eaf1;
+    --accent:#6a4fd8; --gold:#f2994a;
   }}
   *{{box-sizing:border-box}}
   html,body{{background:var(--paper);color:var(--ink);margin:0;font-family:'Instrument Sans',system-ui,sans-serif;font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}}
-  body{{background-image:radial-gradient(ellipse at 15% 0%, rgba(200,149,41,0.05), transparent 55%),radial-gradient(ellipse at 85% 100%, rgba(122,27,20,0.03), transparent 55%);background-attachment:fixed}}
+  body{{background-image:radial-gradient(ellipse at 15% 0%, rgba(242,153,74,0.05), transparent 55%),radial-gradient(ellipse at 85% 100%, rgba(106,79,216,0.03), transparent 55%);background-attachment:fixed}}
   .wrap{{max-width:1240px;margin:0 auto;padding:0.6rem 2.5rem 6rem}}
 
   /* MASTHEAD: wide, short animation plus a console readout */
-  .mast{{display:flex;gap:1.4rem;align-items:center;height:84px;margin:0.4rem 0 1.4rem;border-bottom:1px solid var(--rule)}}
+  .mast{{display:flex;gap:1.4rem;align-items:center;height:84px;margin:0.4rem 0 1.4rem;border-bottom:1px solid var(--rule-soft)}}
   .mast-art{{flex:1;min-width:0;height:100%;display:block}}
   .mast-info{{margin:0;font:0.66rem/1.55 'JetBrains Mono',ui-monospace,monospace;color:var(--ink-soft);text-align:right;white-space:pre}}
 
@@ -682,7 +684,10 @@ def render_homepage(port: int = 8765) -> str:
   .suggestions{{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:0.7rem;margin:0 0 3rem}}
   .suggestions button{{width:100%;height:100%;text-align:left;background:var(--paper-2);border:1px solid var(--rule);border-radius:6px;padding:0.9rem 1rem;cursor:pointer;display:flex;flex-direction:column;gap:0.3rem;color:var(--ink)}}
   .suggestions button:hover{{border-color:var(--accent);background:var(--paper)}}
-  .suggestions .genre{{font:0.66rem 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:0.18em;color:var(--accent)}}
+  .suggestions .genre{{font:0.66rem 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:0.18em;color:hsl(var(--h),60%,45%)}}
+  .suggestions form:nth-child(6n+1){{--h:340}} .suggestions form:nth-child(6n+2){{--h:25}} .suggestions form:nth-child(6n+3){{--h:45}}
+  .suggestions form:nth-child(6n+4){{--h:140}} .suggestions form:nth-child(6n+5){{--h:205}} .suggestions form:nth-child(6n){{--h:260}}
+  .suggestions button{{border-top:3px solid hsl(var(--h),75%,72%)}}
   .suggestions .song{{font-family:'Fraunces',Georgia,serif;font-size:1.05rem}}
   .new-form .file-pick{{display:flex;align-items:center;font:0.78rem 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:0.12em;border:1px solid var(--rule);background:var(--paper);color:var(--ink);padding:0 1rem;border-radius:3px;cursor:pointer;white-space:nowrap}}
   .new-form .file-pick:hover{{border-color:var(--accent);color:var(--accent)}}
@@ -738,7 +743,7 @@ def render_homepage(port: int = 8765) -> str:
     <label class="file-pick" title="Analyze an audio file from this computer">Choose file<input type="file" accept="audio/*,.webm,.mp4,.opus,.flac" hidden></label>
     <button type="submit">Run analysis</button>
   </div>
-  <div class="hint">Or drop an audio file here. Standard adds lyrics and stem MIDI. Quick skips them. Full also runs the slower MuScriptor model.</div>
+  <div class="hint">Or drop an audio file here. Quick skips lyrics and MIDI; Full adds MuScriptor.</div>
   <div class="upload-status" role="status" hidden></div>
 </form>
 
@@ -798,15 +803,33 @@ def render_homepage(port: int = 8765) -> str:
 <script>
 // Header: a harmonograph ribbon. Threads of layered sines, tapered to points at both ends
 // and twisted so neighbours cross into loops; they swell on the beat like a waveform.
+// The pointer combs the threads: near it they bend toward it and fan apart, and a click
+// sends a ripple out from where you clicked.
 (() => {{
   const canvas = document.querySelector('.mast-art');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const INK = '22,20,15', OX = '122,27,20', GOLD = '200,149,41';
-  const BPM = 96, BEAT = 60 / BPM, BEAT_PX = 64, TOP = 13, THREADS = 22;
-  const ACCENT = {{ 6: OX, 15: GOLD }};  // two coloured threads carry travelling dots
+  const INK = '22,23,29';
+  const BEAT = 60 / 96, BEAT_PX = 64, TOP = 4, THREADS = 22;
+  const ACCENT = new Set([6, 15]);  // two stronger threads carry travelling dots
+  // a gentle rainbow across the ribbon: pink, peach, butter, mint, sky, lavender
+  const hue = i => (340 + i / (THREADS - 1) * 280) % 360;
   let W = 0, H = 0, dpr = 1;
+  // pointer state, eased every frame so the ribbon glides instead of snapping
+  const mouse = {{ x: 0.5, y: 0, pull: 0, tx: 0.5, ty: 0, tpull: 0 }};
+  let ripple = {{ x: 0.5, at: -10 }};
+  canvas.addEventListener('pointermove', e => {{
+    const r = canvas.getBoundingClientRect();
+    mouse.tx = (e.clientX - r.left) / r.width;
+    mouse.ty = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2));
+    mouse.tpull = 1;
+  }});
+  canvas.addEventListener('pointerleave', () => {{ mouse.tpull = 0; }});
+  canvas.addEventListener('pointerdown', e => {{
+    const r = canvas.getBoundingClientRect();
+    ripple = {{ x: (e.clientX - r.left) / r.width, at: performance.now() / 1000 }};
+  }});
 
   function resize() {{
     dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
@@ -824,11 +847,20 @@ def render_homepage(port: int = 8765) -> str:
                + Math.sin(2 * Math.PI * u * 7 - t * 0.9 + v * 5.1) * 0.22
                + Math.sin(2 * Math.PI * u * 13 + t * 1.7) * 0.06;
     const twist = Math.cos(2 * Math.PI * u * 1.5 - t * 0.25) * v * 1.4;
-    return taper * (wave * pulse + twist);
+    // comb: a soft bump around the pointer that pulls threads toward it and fans them out
+    const near = Math.exp(-((u - mouse.x) ** 2) / 0.006) * mouse.pull;
+    const comb = near * (mouse.y * 0.9 + v * 1.6);
+    // ripple: a ring moving out from the click, fading over about two seconds
+    const age = t - ripple.at, dist = Math.abs(u - ripple.x);
+    const ring = age > 0 && age < 2 ? Math.exp(-((dist - age * 0.35) ** 2) / 0.002) * (1 - age / 2) : 0;
+    return taper * (wave * pulse + twist) * (1 - near * 0.6) + comb + ring * Math.sin(v * 9 + t * 6) * 0.5;
   }}
 
   function draw(now = 20000) {{
     const t = reduced ? 20 : now / 1000;
+    mouse.x += (mouse.tx - mouse.x) * 0.12;
+    mouse.y += (mouse.ty - mouse.y) * 0.12;
+    mouse.pull += (mouse.tpull - mouse.pull) * 0.06;
     const mid = TOP + (H - TOP) / 2, span = (H - TOP) / 2 - 3;
     ctx.clearRect(0, 0, W, H);
 
@@ -843,31 +875,22 @@ def render_homepage(port: int = 8765) -> str:
     ctx.lineJoin = 'round';
     for (let i = 0; i < THREADS; i++) {{
       const v = i / (THREADS - 1) - 0.5;
-      const accent = ACCENT[i];
+      const accent = ACCENT.has(i), h = hue(i);
       const y = x => mid + thread(v, x / W, t) * span;
       ctx.beginPath();
       for (let x = 0; x <= W; x += 2) x ? ctx.lineTo(x, y(x)) : ctx.moveTo(x, y(x));
-      ctx.lineWidth = accent ? 1.2 : 0.8;
-      ctx.strokeStyle = accent ? `rgba(${{accent}},0.75)` : `rgba(${{INK}},${{0.06 + 0.12 * (1 - Math.abs(v) * 2)}})`;
+      ctx.lineWidth = accent ? 1.4 : 0.9;
+      ctx.strokeStyle = `hsla(${{h}},78%,${{accent ? 55 : 62}}%,${{accent ? 0.9 : 0.22 + 0.25 * (1 - Math.abs(v) * 2)}})`;
       ctx.stroke();
       if (accent) {{
         const x = ((t * 0.035 + i * 0.37) % 1) * W;
-        ctx.fillStyle = `rgb(${{accent}})`;
+        ctx.fillStyle = `hsl(${{h}},78%,52%)`;
         ctx.beginPath();
         ctx.arc(x, y(x), 2.4, 0, Math.PI * 2);
         ctx.fill();
       }}
     }}
 
-    ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
-    ctx.textBaseline = 'top';
-    const secs = t % 3600;
-    ctx.fillStyle = `rgba(${{INK}},0.4)`;
-    ctx.fillText(`${{String(Math.floor(secs / 60)).padStart(2, '0')}}:${{(secs % 60).toFixed(1).padStart(4, '0')}}`, 0, 0);
-    ctx.fillStyle = `rgb(${{GOLD}})`;
-    ctx.textAlign = 'right';
-    ctx.fillText(`${{BPM}} BPM · BAR ${{Math.floor(beat / 4) + 1}}.${{beat % 4 + 1}}`, W, 0);
-    ctx.textAlign = 'left';
     if (!reduced) requestAnimationFrame(draw);
   }}
 
@@ -932,8 +955,8 @@ def render_samples_browser() -> str:
   th.sorted { color: #06f; }
   td.num { font-variant-numeric: tabular-nums; text-align: right; }
   .preview { min-width:42px; min-height:36px; border:1px solid #aaa; background:#fff; border-radius:999px; cursor:pointer; }
-  .preview.playing { background:#7a1b14; color:#fff; border-color:#7a1b14; }
-  #playerbar { position:fixed; left:12px; right:12px; bottom:10px; z-index:30; display:flex; gap:10px; align-items:center; padding:8px 12px; background:#16140f; color:#fff; border-radius:8px; box-shadow:0 4px 18px #0004; }
+  .preview.playing { background:#6a4fd8; color:#fff; border-color:#6a4fd8; }
+  #playerbar { position:fixed; left:12px; right:12px; bottom:10px; z-index:30; display:flex; gap:10px; align-items:center; padding:8px 12px; background:#16171d; color:#fff; border-radius:8px; box-shadow:0 4px 18px #0004; }
   #playerbar audio { width:min(520px,70vw); height:34px; }
   #now { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1; }
   .score-bar { display: inline-block; height: 10px; background: linear-gradient(90deg, #fc6, #6c6); border-radius: 2px; vertical-align: middle; margin-right: 4px; }
@@ -968,7 +991,7 @@ def render_samples_browser() -> str:
 </style></head>
 <body>
 <main>
-<h1><a href="/" style="color:inherit">Cipher</a> · samples <span class="count" id="count"></span></h1>
+<h1>Samples <span class="count" id="count"></span></h1>
 <div class="filters">
   <label>song <select id="f-song"><option value="">all</option></select></label>
   <label>stem <select id="f-stem"><option value="">all</option></select></label>
@@ -1436,7 +1459,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except Exception:
             return False
         try:
-            title = Path(json.loads((report_path.parent / "analysis.json").read_text())["input"]).stem
+            title = display_title(Path(json.loads((report_path.parent / "analysis.json").read_text())["input"]).stem)
         except (OSError, ValueError, KeyError):
             title = report_path.parent.name
         html = _with_chrome(html, title)
