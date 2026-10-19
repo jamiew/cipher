@@ -15,6 +15,69 @@
     --accent-2:   #d4559b;
     --gold:       #f2994a;
     --gold-soft:  #ffe1a8;
+    color-scheme: light dark;
+    /* report-only colors that differ between light and dark */
+    --topbar-bg:  rgba(252, 252, 254, 0.92);
+    --hover-tint: rgba(0, 0, 0, 0.05);
+    --glow-1:     rgba(242, 153, 74, 0.04);
+    --glow-2:     rgba(106, 79, 216, 0.025);
+    --key-white:  #ffffff;
+    --key-white-stroke: #545866;
+    --key-white-lit: var(--gold-soft);
+    --key-black:  #16171d;
+    --key-black-stroke: #000000;
+    --key-label:  #9a9eae;
+    --chord-sub-active: var(--gold-soft);
+    --wave:       #9a9eae;
+    /* native macOS look: system font, rounded panels, bordered push buttons */
+    --font-ui: -apple-system, BlinkMacSystemFont, system-ui, 'Helvetica Neue', sans-serif;
+    --radius-panel: 10px;
+    --radius-control: 6px;
+    --control-bg: #ffffff;
+    --control-hover: #f2f3f6;
+    --control-border: rgba(0, 0, 0, 0.14);
+    --control-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.12);
+    --seg-track: rgba(0, 0, 0, 0.06);
+    --seg-on: #ffffff;
+    --popover-shadow: 0 8px 28px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper:      #1c1d22;
+      --paper-2:    #24252c;
+      --paper-3:    #2c2e36;
+      --ink:        #ececf1;
+      --ink-soft:   #b0b3bf;
+      --ink-faint:  #8a8e9b;
+      --rule:       #3a3d48;
+      --rule-soft:  #2e3039;
+      --accent:     #a99bff;
+      --accent-2:   #f08ab8;
+      --gold:       #ffb86b;
+      --gold-soft:  #4a3d24;
+      --topbar-bg:  rgba(28, 29, 34, 0.9);
+      --hover-tint: rgba(255, 255, 255, 0.07);
+      --glow-1:     rgba(255, 184, 107, 0.05);
+      --glow-2:     rgba(169, 155, 255, 0.05);
+      /* white keys turn dark gray, black keys near-black; lit keys stay bright */
+      --key-white:  #3a3d48;
+      --key-white-stroke: #1c1d22;
+      --key-white-lit: var(--gold);
+      --key-black:  #0e0f12;
+      --key-black-stroke: #000000;
+      --key-label:  #8a8e9b;
+      --chord-sub-active: #2c2e36;
+      --wave:       #6f7383;
+      --control-bg: #33353e;
+      --control-hover: #3c3e48;
+      --control-border: rgba(255, 255, 255, 0.1);
+      --control-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.45);
+      --seg-track: rgba(255, 255, 255, 0.07);
+      --seg-on: #5a5d6a;
+      --popover-shadow: 0 10px 32px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+    }
+    /* the matplotlib charts are drawn on white, so give them a light panel */
+    :root .plot { background: #fcfcfe; border-color: var(--rule); border-radius: 10px; }
   }
 
   * { box-sizing: border-box; }
@@ -24,16 +87,16 @@
     color: var(--ink);
     margin: 0;
     padding: 0;
-    font-family: 'Instrument Sans', -apple-system, system-ui, sans-serif;
-    font-size: 16.5px;
-    line-height: 1.55;
-    font-feature-settings: "ss01", "cv11";
+    font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
   }
   body {
     background-image:
-      radial-gradient(ellipse at 15% 0%, rgba(242,153,74,0.04), transparent 55%),
-      radial-gradient(ellipse at 85% 100%, rgba(106,79,216,0.025), transparent 55%);
+      radial-gradient(ellipse at 15% 0%, var(--glow-1), transparent 55%),
+      radial-gradient(ellipse at 85% 100%, var(--glow-2), transparent 55%);
     background-attachment: fixed;
   }
 
@@ -42,7 +105,7 @@
   /* TOPBAR --------------------------------------------------- */
   .topbar-wrap {
     position: sticky; top: var(--cx-bar, 0px); z-index: 60;
-    background: rgba(252, 252, 254, 0.92);
+    background: var(--topbar-bg);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
     border-bottom: 1px solid var(--rule);
@@ -66,14 +129,12 @@
     margin-top: 0.5rem;
   }
   .topbar-brand {
-    font-family: 'Fraunces', Georgia, serif;
-    font-weight: 420; font-style: italic;
-    font-size: 1.05rem; line-height: 1;
+    font-family: var(--font-ui);
+    font-weight: 600;
+    font-size: 0.95rem; line-height: 1;
     color: var(--ink); text-decoration: none;
     letter-spacing: -0.01em;
-    padding: 0.25rem 0.55rem 0.25rem 0;
-    margin-right: 0.6rem;
-    border-right: 1px solid var(--rule);
+    padding: 0.25rem 0;
     flex-shrink: 0;
     display: inline-flex; align-items: center; gap: 0.35rem;
   }
@@ -95,17 +156,17 @@
   .topbar-play svg { fill: var(--paper); margin-left: 1px; pointer-events: none; }
   .topbar-play.playing svg { margin-left: 0; }
   .topbar-title {
-    font-family: 'Fraunces', Georgia, serif;
-    font-style: italic; font-weight: 420;
-    font-size: 0.98rem; line-height: 1.15;
+    font-family: var(--font-ui);
+    font-weight: 600;
+    font-size: 0.92rem; line-height: 1.2;
     color: var(--ink);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .topbar-title .topbar-sub {
     display: block;
-    font-family: 'JetBrains Mono', monospace;
-    font-style: normal; font-weight: 400;
-    font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.15em;
+    font-family: var(--font-ui);
+    font-weight: 400;
+    font-size: 0.72rem;
     color: var(--ink-faint); margin-top: 0.1rem;
   }
   .topbar-ws { min-width: 0; position: relative; }
@@ -128,43 +189,44 @@
     margin-left: -0.75px; background: var(--accent);
   }
   .topbar-time {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: var(--font-ui);
     font-size: 0.72rem; color: var(--ink-soft);
-    text-align: right; letter-spacing: 0.04em;
+    text-align: right;
   }
   .topbar-time.is-sample { color: var(--accent); }
-  .mini-view { display: flex; border: 1px solid var(--rule); border-radius: 2px; }
+  /* sections / stems: a native segmented control */
+  .mini-view { display: flex; gap: 2px; padding: 2px; background: var(--seg-track); border-radius: var(--radius-control); }
   .mini-view button {
-    font-family: 'JetBrains Mono', monospace; font-size: 0.6rem;
-    text-transform: uppercase; letter-spacing: 0.12em;
-    padding: 0.28rem 0.5rem; border: 0; border-radius: 0;
-    background: none; color: var(--ink-faint); cursor: pointer;
+    font-family: var(--font-ui); font-size: 0.75rem; font-weight: 500;
+    padding: 0.2rem 0.65rem; border: 0; border-radius: 5px;
+    background: none; color: var(--ink-soft); cursor: pointer;
   }
-  .mini-view button + button { border-left: 1px solid var(--rule); }
   .mini-view button:hover { color: var(--ink); }
-  .mini-view button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  .mini-view button[aria-pressed="true"] { background: var(--seg-on); color: var(--ink); box-shadow: var(--control-shadow); }
   /* stems shown for the playing sample, not by the user's pick */
-  .mini-view button.is-auto:not([aria-pressed="true"]) { color: var(--accent); box-shadow: inset 0 -2px 0 var(--gold); }
+  .mini-view button.is-auto:not([aria-pressed="true"]) { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  /* section tabs: a native segmented control */
   .topbar-tabs {
-    display: flex; gap: 0; overflow-x: auto;
+    display: flex; gap: 2px; overflow-x: auto;
     align-items: center;
-    padding-bottom: 0.15rem;
-    scrollbar-width: thin;
+    padding: 2px; margin: 0.15rem 0;
+    width: fit-content; max-width: 100%;
+    background: var(--seg-track); border-radius: 7px;
+    scrollbar-width: none;
   }
+  .topbar-nav { display: flex; align-items: center; gap: 1rem; min-width: 0; }
   .tab {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.14em;
-    color: var(--ink-faint); text-decoration: none;
-    padding: 0.4rem 0.85rem 0.35rem;
-    border-bottom: 2px solid transparent;
-    transition: color 0.12s, border-color 0.12s;
+    font-family: var(--font-ui);
+    font-size: 0.8rem; font-weight: 500;
+    color: var(--ink-soft); text-decoration: none;
+    padding: 0.22rem 0.8rem;
+    border-radius: 5px;
+    transition: color 0.12s, background 0.12s;
     flex-shrink: 0;
     white-space: nowrap;
   }
   .tab:hover { color: var(--ink); }
-  .tab .tab-num { color: var(--ink-faint); margin-right: 0.4em; font-size: 0.85em; }
-  .tab.active { color: var(--ink); border-bottom-color: var(--accent); }
-  .tab.active .tab-num { color: var(--accent); }
+  .tab.active { color: var(--ink); background: var(--seg-on); box-shadow: var(--control-shadow); }
 
   /* offset for sticky topbar when jumping to anchors */
   section.block { scroll-margin-top: 7rem; }
@@ -172,70 +234,60 @@
   .topbar-wrap.with-mini ~ .wrap section.block { scroll-margin-top: 10.5rem; }
 
   /* MASTHEAD ------------------------------------------------- */
-  .mast { border-top: 1px solid var(--ink); padding-top: 1.2rem; margin-bottom: 3.5rem; position: relative; }
+  .mast { padding-top: 0.6rem; margin-bottom: 2.5rem; position: relative; }
   .mast-grid {
-    display: grid; grid-template-columns: minmax(180px, 220px) 1fr; gap: 1.8rem; align-items: start;
+    display: grid; grid-template-columns: minmax(160px, 200px) 1fr; gap: 1.8rem; align-items: end;
   }
   .mast-art {
     width: 100%; aspect-ratio: 1 / 1; display: block;
-    border: 1px solid var(--ink); object-fit: cover;
-    box-shadow: 4px 4px 0 var(--ink); background: var(--paper);
+    border: 0.5px solid var(--control-border); border-radius: 8px; object-fit: cover;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); background: var(--paper-2);
   }
   /* re-analyze button: small ↻ at top-right of the masthead. matches the homepage. */
   .mast-reanalyze { position: absolute; top: 1.4rem; right: 0; margin: 0; }
   .mast-reanalyze button {
-    font-family: 'JetBrains Mono', monospace; font-size: 0.95rem;
-    width: 1.9rem; height: 1.9rem; line-height: 1;
-    border: 1px solid var(--rule); background: var(--paper); color: var(--ink-soft);
-    border-radius: 50%; cursor: pointer;
-    transition: background 0.12s, color 0.12s, border-color 0.12s;
+    font-size: 0.95rem;
+    width: 1.9rem; height: 1.9rem; line-height: 1; padding: 0;
   }
-  .mast-reanalyze button:hover { background: var(--paper); color: var(--accent); border-color: var(--accent); }
   @media (max-width: 640px) {
     .mast-grid { grid-template-columns: 1fr; }
     .mast-art { max-width: 220px; }
   }
   .mast-meta {
     display: flex; justify-content: space-between; align-items: baseline;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.18em;
-    color: var(--ink-soft);
-    padding-bottom: 0.5rem;
+    font-size: 0.85rem; font-weight: 500;
+    color: var(--ink-faint);
+    padding-bottom: 0.3rem;
     padding-right: 2.6rem;  /* room for the ↻ re-analyze button in the corner */
   }
-  .mast-meta strong { color: var(--ink); font-weight: 500; letter-spacing: 0.22em; }
+  .mast-meta strong { color: var(--ink); font-weight: 600; }
   h1.title {
-    font-family: 'Fraunces', Georgia, serif;
-    font-weight: 380;
-    font-variation-settings: "opsz" 144, "SOFT" 100;
-    font-size: clamp(2.8rem, 7vw, 5.2rem);
-    line-height: 0.96;
-    letter-spacing: -0.022em;
-    margin: 1.2rem 0 0.6rem;
+    font-family: var(--font-ui);
+    font-weight: 700;
+    font-size: clamp(2.2rem, 5vw, 3.6rem);
+    line-height: 1.04;
+    letter-spacing: -0.028em;
+    margin: 0.3rem 0 0.4rem;
     color: var(--ink);
   }
   h1.title em {
-    font-style: italic;
-    font-weight: 320;
+    font-style: normal;
+    font-weight: 600;
     color: var(--accent);
-    font-variation-settings: "opsz" 144, "SOFT" 100;
   }
   h1.title .title-link { color: inherit; text-decoration: none; }
   h1.title .title-link:hover { color: var(--accent); }
   h1.title .title-id {
-    font-family: 'JetBrains Mono', monospace;
-    font-style: normal;
     font-weight: 400;
     color: var(--ink-faint);
-    font-size: 0.26em;
-    letter-spacing: 0.04em;
-    vertical-align: 0.7em;
+    font-size: 0.3em;
+    letter-spacing: 0;
+    vertical-align: 0.6em;
     margin-left: 0.5em;
   }
   .dek {
-    font-family: 'Fraunces', Georgia, serif;
-    font-style: italic;
-    font-weight: 350;
+    font-family: var(--font-ui);
+    font-weight: 400;
     font-size: 1.15rem;
     color: var(--ink-soft);
     margin: 0 0 2rem;
@@ -245,58 +297,55 @@
   .player-wrap {
     background: var(--paper-2);
     border: 1px solid var(--rule);
+    border-radius: var(--radius-panel);
     padding: 1rem 1.25rem;
     margin: 2rem 0 3rem;
   }
   .player-wrap audio { width: 100%; display: block; }
   .player-wrap .player-label {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.2em;
+    font-family: var(--font-ui);
+    font-size: 0.7rem;
     color: var(--ink-soft); margin-bottom: 0.55rem;
   }
 
-  /* STATS GRID ----------------------------------------------- */
+  /* STATS: native grouped panels ------------------------------ */
   .stats {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 0;
-    margin: 0 0 2rem;
-    border-top: 1px solid var(--ink);
-    border-bottom: 1px solid var(--ink);
+    gap: 0.75rem;
+    margin: 0 0 1.6rem;
   }
-  .stat { padding: 1.2rem 1.5rem 1.4rem; border-right: 1px solid var(--rule); }
-  .stat:last-child { border-right: none; }
+  .stat {
+    padding: 0.9rem 1.1rem 1rem;
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-panel);
+  }
   .stat .label {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.2em;
-    color: var(--ink-faint); margin-bottom: 0.5rem;
+    font-size: 0.8rem; font-weight: 500;
+    color: var(--ink-faint); margin-bottom: 0.3rem;
   }
   .stat .val {
-    font-family: 'Fraunces', Georgia, serif;
-    font-variation-settings: "opsz" 96, "SOFT" 50;
-    font-weight: 320;
-    font-size: 2.4rem; line-height: 1; letter-spacing: -0.015em;
+    font-weight: 600;
+    font-size: 1.9rem; line-height: 1.1; letter-spacing: -0.02em;
     color: var(--ink);
   }
+  .stat .val-unit { font-size: 0.55em; font-weight: 500; color: var(--ink-faint); margin-left: 0.25em; letter-spacing: 0; }
   .stat .sub {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.7rem; margin-top: 0.5rem; color: var(--ink-soft);
-    letter-spacing: 0.03em;
+    font-size: 0.8rem; margin-top: 0.3rem; color: var(--ink-soft);
   }
 
   /* META LINES ----------------------------------------------- */
   .meta-line {
-    font-family: 'Fraunces', Georgia, serif;
-    font-style: italic; font-weight: 380;
+    font-weight: 400;
     color: var(--ink-soft);
     margin: 0.4rem 0;
-    font-size: 0.98rem;
+    font-size: 0.92rem;
   }
   .meta-line .meta-label {
-    font-family: 'JetBrains Mono', monospace;
-    font-style: normal; font-weight: 500;
-    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.18em;
-    color: var(--ink); margin-right: 0.5rem;
+    font-weight: 600;
+    font-size: 0.92rem;
+    color: var(--ink); margin-right: 0.4rem;
   }
   /* quick-stats chips: metadata + clickable jumps */
   .quick-stats {
@@ -304,102 +353,82 @@
     margin: 1.4rem 0 1rem;
   }
   .qs-chip {
-    display: inline-flex; align-items: baseline; gap: 0.45rem;
-    padding: 0.5rem 0.8rem 0.45rem;
-    background: transparent;
-    border: 1px solid var(--rule);
-    color: var(--ink);
+    display: inline-flex; align-items: baseline; gap: 0.35rem;
+    padding: 0.3rem 0.75rem;
     text-decoration: none;
-    font-family: 'JetBrains Mono', monospace;
-    cursor: pointer;
-    transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.05s;
   }
-  .qs-chip:hover { border-color: var(--ink); background: var(--ink); color: var(--paper); }
-  .qs-chip:hover .qs-l { color: var(--paper); opacity: 0.85; }
-  .qs-chip:active { transform: translateY(1px); }
-  .qs-chip .qs-n {
-    font-family: 'Fraunces', Georgia, serif;
-    font-weight: 420; font-size: 1.1rem;
-    font-variation-settings: "opsz" 36;
-    line-height: 1; color: inherit;
-  }
-  .qs-chip .qs-l {
-    font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.16em;
-    color: var(--ink-soft);
-  }
+  .qs-chip .qs-n { font-weight: 600; font-size: 0.9rem; line-height: 1; color: var(--ink); }
+  .qs-chip .qs-l { font-size: 0.85rem; color: var(--ink-soft); }
 
+  /* section jump buttons: push buttons with a colored dot */
   .sect-btn {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.72rem; letter-spacing: 0.04em;
-    display: inline-flex; align-items: center; gap: 0.4rem;
-    padding: 0.28rem 0.55rem 0.28rem 0.45rem;
+    display: inline-flex; align-items: center; gap: 0.45rem;
+    padding: 0.28rem 0.7rem 0.28rem 0.6rem;
     margin: 0 0.3rem 0.35rem 0;
-    background: transparent;
-    border: 1px solid var(--rule);
-    border-left: 3px solid var(--sc, var(--ink-soft));
-    color: var(--ink-soft);
-    cursor: pointer;
-    transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.05s;
-    border-radius: 1px;
   }
-  .sect-btn:hover { background: var(--sc, var(--ink)); color: var(--paper); border-color: var(--sc); }
-  .sect-btn:hover .sect-dot { background: var(--paper); }
-  .sect-btn:hover .sect-time { color: var(--paper); opacity: 0.85; }
-  .sect-btn:active { transform: translateY(1px); }
-  .sect-btn.active { background: color-mix(in srgb, var(--sc) 14%, transparent); color: var(--ink); border-color: var(--sc); }
+  .sect-btn.active {
+    background: color-mix(in srgb, var(--sc) 18%, var(--control-bg));
+    border-color: color-mix(in srgb, var(--sc) 60%, transparent);
+  }
   .sect-btn .sect-dot {
-    width: 6px; height: 6px; border-radius: 50%;
+    width: 8px; height: 8px; border-radius: 50%;
     background: var(--sc, var(--ink-soft));
-    flex: 0 0 6px;
+    flex: 0 0 8px;
   }
-  .sect-btn .sect-name { font-weight: 500; color: inherit; }
+  .sect-btn .sect-name { font-weight: 600; color: inherit; }
   .sect-btn .sect-time { color: var(--ink-faint); }
+  .sect-btns-row { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.6rem 0 1rem; }
+  .sect-btns-row .sect-btn { margin: 0; }
 
-  /* larger, more inviting variant when rendered inside the song-shape section */
-  .sect-btns-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.4rem 0 1rem; }
-  .sect-btns-row .sect-btn {
-    font-size: 0.82rem; letter-spacing: 0.02em;
-    gap: 0.55rem;
-    padding: 0.55rem 0.95rem 0.55rem 0.7rem;
-    margin: 0;
-    border: 1px solid var(--ink-soft);
-    border-left-width: 4px;
-    background: var(--paper);
+  /* NATIVE CONTROLS: bordered rounded push buttons, one style for every button */
+  .qs-chip, .sect-btn, .stem-dl, .sp-fs, .sp-auto, .mast-reanalyze button {
+    font-family: var(--font-ui); font-size: 0.8rem; font-weight: 500; line-height: 1.3;
     color: var(--ink);
-    box-shadow: 2px 2px 0 var(--rule);
+    background: var(--control-bg);
+    border: 0.5px solid var(--control-border);
+    border-radius: var(--radius-control);
+    box-shadow: var(--control-shadow);
+    cursor: pointer;
+    transition: background 0.1s;
   }
-  .sect-btns-row .sect-btn:hover { box-shadow: 3px 3px 0 var(--sc); transform: translate(-1px, -1px); }
-  .sect-btns-row .sect-btn:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--sc); }
-  .sect-btns-row .sect-btn .sect-dot { width: 9px; height: 9px; flex-basis: 9px; }
-  .sect-btns-row .sect-btn .sect-name { font-weight: 500; }
-  .sect-btns-row .sect-btn .sect-time { font-size: 0.78rem; }
+  .qs-chip:hover, .sect-btn:hover, .stem-dl:hover, .sp-fs:hover, .sp-auto:hover, .mast-reanalyze button:hover {
+    background: var(--control-hover);
+  }
+  .qs-chip:active, .sect-btn:active, .stem-dl:active, .sp-fs:active, .sp-auto:active, .mast-reanalyze button:active {
+    filter: brightness(0.94);
+  }
+  .stem-dl:focus-visible, .sp-fs:focus-visible, .sp-auto:focus-visible, .sect-btn:focus-visible, .qs-chip:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px;
+  }
 
-  /* (i) info popovers on section headers */
-  .block-info { position: relative; display: inline-block; margin-left: 0.4rem; vertical-align: 0.1em; }
+  /* (i) info popovers on section headers, styled like native popovers */
+  .block-info { position: relative; display: inline-block; margin-left: 0.2rem; vertical-align: 0.05em; }
   .block-info > summary {
     list-style: none; cursor: pointer; user-select: none;
     display: inline-flex; align-items: center; justify-content: center;
     width: 22px; height: 22px; border-radius: 50%;
     color: var(--ink-faint);
-    transition: color 0.12s, background 0.12s, transform 0.05s;
+    transition: color 0.12s, background 0.12s;
   }
   .block-info > summary::-webkit-details-marker { display: none; }
   .block-info > summary::marker { display: none; content: ""; }
-  .block-info > summary:hover { color: var(--ink); background: rgba(0,0,0,0.05); }
+  .block-info > summary:hover { color: var(--ink); background: var(--hover-tint); }
   .block-info[open] > summary { color: var(--accent); }
   .block-info-body {
-    position: absolute; top: calc(100% + 4px); left: -4px;
-    z-index: 20; min-width: 260px; max-width: 380px;
-    background: var(--paper); border: 1px solid var(--ink);
-    box-shadow: 4px 4px 0 var(--ink);
-    padding: 0.8rem 1rem; font-size: 0.92rem; line-height: 1.5;
-    font-family: 'Fraunces', Georgia, serif; font-style: italic;
+    position: absolute; top: calc(100% + 8px); left: -10px;
+    z-index: 20; min-width: 260px; max-width: 360px;
+    background: var(--control-bg);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--popover-shadow);
+    padding: 0.75rem 0.95rem; font-size: 0.85rem; line-height: 1.45; font-weight: 400;
+    font-family: var(--font-ui);
     color: var(--ink-soft);
     animation: info-pop 0.15s ease-out;
   }
+  .block-info-body b, .block-info-body strong { color: var(--ink); font-weight: 600; }
   @keyframes info-pop {
-    from { opacity: 0; transform: translateY(-4px); }
-    to { opacity: 1; transform: translateY(0); }
+    from { opacity: 0; transform: scale(0.97); }
+    to { opacity: 1; transform: none; }
   }
   @media (max-width: 640px) {
     .block-info-body {
@@ -409,26 +438,17 @@
   }
 
   /* SECTION BLOCKS ------------------------------------------- */
-  section.block { margin: 4.5rem 0 0; padding-top: 1.4rem; border-top: 1px solid var(--rule); }
-  .block-head { display: flex; align-items: baseline; gap: 1.5rem; margin-bottom: 0.4rem; }
-  .block-head .num {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.78rem; font-weight: 500;
-    color: var(--accent); letter-spacing: 0.1em;
-    padding-top: 0.5rem;
-  }
+  section.block { margin: 3.5rem 0 0; padding-top: 1.2rem; border-top: 1px solid var(--rule-soft); }
+  .block-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; }
   h2.display {
-    font-family: 'Fraunces', Georgia, serif;
-    font-weight: 380;
-    font-variation-settings: "opsz" 72, "SOFT" 50;
-    font-size: clamp(1.7rem, 3.5vw, 2.4rem);
-    line-height: 1.05; letter-spacing: -0.012em;
+    font-family: var(--font-ui);
+    font-weight: 600;
+    font-size: 1.6rem;
+    line-height: 1.15; letter-spacing: -0.015em;
     margin: 0; color: var(--ink);
     border: none; padding: 0;
   }
-  h2.display em { font-style: italic; color: var(--ink-soft); font-weight: 340; }
   .sec-anchor {
-    font-family: 'JetBrains Mono', monospace;
     color: var(--ink-faint); text-decoration: none;
     font-size: 1rem; opacity: 0;
     transition: opacity 0.15s, color 0.15s;
@@ -437,8 +457,8 @@
   .block-head:hover .sec-anchor { opacity: 1; }
   .sec-anchor:hover { color: var(--accent); }
   .dek-sub {
-    font-family: 'Fraunces', Georgia, serif;
-    font-style: italic; font-weight: 360;
+    font-family: var(--font-ui);
+    font-weight: 400;
     color: var(--ink-soft);
     font-size: 1rem;
     margin: 0.3rem 0 1.5rem;
@@ -449,17 +469,18 @@
   .plot {
     background: transparent;
     border: 1px solid var(--rule);
+    border-radius: var(--radius-panel);
     padding: 0.75rem 1rem 0.4rem;
-    margin: 1.4rem 0 2rem;
+    margin: 0.8rem 0 2rem;
   }
   .plot img { display: block; width: 100%; margin: 0; }
   .charts-sub { margin: 2rem 0 0; scroll-margin-top: 9.5rem; }
   .charts-sub-h {
-    font-family: 'Fraunces', Georgia, serif;
-    font-weight: 400; font-size: 1.15rem; margin: 0 0 0.4rem;
-    color: var(--ink); display: flex; align-items: baseline; gap: 0.5rem;
+    font-family: var(--font-ui);
+    font-weight: 600; font-size: 1.05rem; margin: 0 0 0.4rem;
+    color: var(--ink); display: flex; align-items: center; gap: 0.4rem;
   }
-  .charts-sub-h em { font-style: italic; color: var(--ink-soft); font-weight: 340; font-size: 0.85em; }
+  .charts-sub-h em { font-style: normal; color: var(--ink-faint); font-weight: 400; font-size: 0.9em; }
 
   /* STEMS LIST ----------------------------------------------- */
   .stems-list { border-top: 1px solid var(--rule-soft); }
@@ -471,45 +492,36 @@
     border-bottom: 1px solid var(--rule-soft);
   }
   .stem-dl {
-    display: inline-flex; align-items: center; gap: 0.4rem;
-    padding: 0.35rem 0.7rem;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.12em;
-    color: var(--ink-soft);
-    background: var(--paper-2, transparent);
-    border: 1px solid var(--rule);
-    border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 0.35rem;
+    padding: 0.22rem 0.65rem;
     text-decoration: none;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
     flex-shrink: 0;
   }
-  .stem-dl:hover { color: var(--paper); background: var(--accent); border-color: var(--accent); }
   .stem-dl svg { flex-shrink: 0; }
   .stem-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
   .stem-cut { cursor: pointer; }
   .stem-cut:disabled, .sp-more:disabled { opacity: 0.6; cursor: progress; }
   .stem-meta { min-width: 0; }
   .stem-label {
-    font-family: 'Fraunces', Georgia, serif;
-    font-style: italic; font-weight: 420;
-    font-size: 1.15rem;
+    font-family: var(--font-ui);
+    font-weight: 600;
+    font-size: 1rem;
     color: var(--ink);
-    text-transform: lowercase;
-    line-height: 1.1;
+    text-transform: capitalize;
+    line-height: 1.2;
   }
   .stem-desc {
     display: block;
-    font-family: 'JetBrains Mono', monospace;
-    font-style: normal; font-weight: 400;
-    font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.15em;
-    color: var(--ink-faint); margin-top: 0.25rem;
+    font-family: var(--font-ui);
+    font-weight: 400;
+    font-size: 0.78rem;
+    color: var(--ink-faint); margin-top: 0.15rem;
   }
   .stem-ws { min-height: 48px; cursor: pointer; }
   .stem-time {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.78rem; color: var(--ink-soft);
+    font-family: var(--font-ui);
+    font-size: 0.85rem; color: var(--ink-soft);
     text-align: right;
-    letter-spacing: 0.04em;
   }
 
   /* WAVESURFER PLAY BUTTON ----------------------------------- */
@@ -532,18 +544,18 @@
     display: flex; gap: 1.2rem; align-items: center;
     background: var(--paper-2);
     border: 1px solid var(--rule);
+    border-radius: var(--radius-panel);
     padding: 1.4rem 1.6rem;
-    margin: 1.5rem 0 2rem;
+    margin: 1.2rem 0 2rem;
   }
   .ws-main-wrap .ws-play { width: 3rem; height: 3rem; }
   .ws-main-inner { flex: 1; min-width: 0; }
   #ws-main { min-height: 110px; cursor: pointer; }
   .ws-meta {
     margin-top: 0.5rem;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.75rem;
+    font-family: var(--font-ui);
+    font-size: 0.82rem;
     color: var(--ink-soft);
-    letter-spacing: 0.05em;
     display: flex; gap: 0.6rem;
   }
   .ws-divider { color: var(--ink-faint); }
@@ -553,44 +565,44 @@
   .card {
     background: var(--paper-2);
     border: 1px solid var(--rule);
-    padding: 1.4rem 1.6rem 1.6rem;
+    border-radius: var(--radius-panel);
+    padding: 1.2rem 1.4rem 1.4rem;
     min-width: 0;
   }
   .card h3 {
-    font-family: 'JetBrains Mono', monospace;
-    font-weight: 500; font-size: 0.72rem;
-    text-transform: uppercase; letter-spacing: 0.2em;
-    color: var(--accent);
-    margin: 0 0 1rem; padding: 0;
-    border-bottom: 1px solid var(--rule); padding-bottom: 0.6rem;
+    font-family: var(--font-ui);
+    font-weight: 600; font-size: 0.85rem;
+    color: var(--ink-soft);
+    margin: 0 0 0.8rem; padding: 0;
+    border-bottom: 1px solid var(--rule); padding-bottom: 0.5rem;
   }
   .card ul { list-style: none; padding: 0; margin: 0; }
-  .card li { padding: 0.32rem 0; border-bottom: 1px dotted var(--rule-soft); }
+  .card li { padding: 0.32rem 0; border-bottom: 1px solid var(--rule-soft); font-size: 0.92rem; color: var(--ink-soft); }
   .card li:last-child { border-bottom: none; }
   .card li a {
     color: var(--ink);
     text-decoration: none;
     border-bottom: 1px solid transparent;
-    font-family: 'Fraunces', Georgia, serif; font-style: italic; font-weight: 400;
-    font-size: 1rem;
+    font-family: var(--font-ui); font-weight: 400;
+    font-size: 0.92rem;
   }
   .card li a:hover { border-bottom-color: var(--accent); color: var(--accent); }
   .card p.dek-sub { margin-top: 0.7rem; font-size: 0.92rem; }
   .midi-table { width: 100%; border-collapse: collapse; }
   .midi-table th {
-    font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 0.66rem;
-    text-transform: uppercase; letter-spacing: 0.16em; color: var(--ink-faint);
+    font-family: var(--font-ui); font-weight: 500; font-size: 0.8rem;
+    color: var(--ink-faint); text-transform: capitalize;
     text-align: left; padding: 0 0 0.5rem; border-bottom: 1px solid var(--rule);
   }
-  .midi-table td { padding: 0.45rem 1rem 0.45rem 0; border-bottom: 1px dotted var(--rule-soft); }
+  .midi-table td { padding: 0.45rem 1rem 0.45rem 0; border-bottom: 1px solid var(--rule-soft); }
   .midi-table tr:last-child td { border-bottom: none; }
-  .midi-table .midi-track { font-family: 'Fraunces', Georgia, serif; font-style: italic; font-size: 1rem; }
+  .midi-table .midi-track { font-family: var(--font-ui); font-size: 0.92rem; font-weight: 500; text-transform: capitalize; }
   .midi-table .midi-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 0.55rem; vertical-align: 1px; }
-  .midi-table .midi-engine, .midi-table .midi-notes { font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; color: var(--ink-soft); }
-  .midi-table .midi-sub .midi-track { font-family: 'JetBrains Mono', monospace; font-style: normal; font-size: 0.76rem; color: var(--ink-soft); padding-left: 1.6rem; }
+  .midi-table .midi-engine, .midi-table .midi-notes { font-family: var(--font-ui); font-size: 0.85rem; color: var(--ink-soft); }
+  .midi-table .midi-sub .midi-track { font-family: var(--font-ui); font-weight: 400; text-transform: none; font-size: 0.82rem; color: var(--ink-soft); padding-left: 1.6rem; }
   .midi-table .midi-sub td { padding-top: 0.2rem; padding-bottom: 0.2rem; border-bottom: none; }
-  .midi-table a { font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--rule); }
-  .midi-table a:hover { color: var(--accent); border-bottom-color: var(--accent); }
+  .midi-table a { font-family: var(--font-ui); font-size: 0.85rem; color: var(--accent); text-decoration: none; }
+  .midi-table a:hover { text-decoration: underline; }
 
   /* CHORD PROGRESSION ---------------------------------------- */
   /* piano widget sticks to top *while inside* the voicings section so the
@@ -599,6 +611,7 @@
   .piano-wrap {
     background: var(--paper-2);
     border: 1px solid var(--rule);
+    border-radius: var(--radius-panel);
     padding: 1.4rem 1.6rem;
     margin: 1.6rem 0;
     text-align: center;
@@ -607,66 +620,64 @@
     z-index: 5;
   }
   .piano-label {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: var(--font-ui);
     color: var(--ink-soft);
     margin-bottom: 1rem;
     min-height: 1.5rem;
-    font-size: 0.85rem; letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font-size: 0.85rem;
   }
   .piano-label .ch-name {
-    font-family: 'Fraunces', Georgia, serif;
-    font-style: italic; font-weight: 420;
-    font-size: 1.5rem; text-transform: none;
-    letter-spacing: 0; color: var(--ink);
+    font-family: var(--font-ui);
+    font-weight: 600;
+    font-size: 1.4rem;
+    letter-spacing: -0.01em; color: var(--ink);
     margin-right: 0.6rem;
   }
   #piano { display: block; margin: 0 auto; max-width: 100%; }
-  .key-white { fill: #ffffff; stroke: #545866; stroke-width: 1.1; transition: fill 0.12s; }
-  .key-black { fill: #16171d; stroke: #000; transition: fill 0.12s; }
-  .key-white.lit { fill: var(--gold-soft); }
+  .key-white { fill: var(--key-white); stroke: var(--key-white-stroke); stroke-width: 1.1; transition: fill 0.12s; }
+  .key-black { fill: var(--key-black); stroke: var(--key-black-stroke); transition: fill 0.12s; }
+  .key-white.lit { fill: var(--key-white-lit); }
   .key-black.lit { fill: var(--accent); }
-  .key-label { font-family: 'JetBrains Mono', monospace; font-size: 10px; }
+  .key-label { font-family: var(--font-ui); font-size: 10px; fill: var(--key-label); }
 
   /* prog-box is now an inline lead-sheet (no scroll containment — that fought the sticky piano).
      each row is a timestamp + chord-chip strip + lyric line (when transcription overlaps). */
   .prog-box {
     background: var(--paper-2);
     border: 1px solid var(--rule);
-    padding: 1rem 1.2rem;
+    border-radius: var(--radius-panel);
+    padding: 0.6rem 0.8rem;
     margin: 1.6rem 0;
-    font-family: 'Fraunces', Georgia, serif;
+    font-family: var(--font-ui);
     color: var(--ink);
-    letter-spacing: -0.005em;
   }
   .ls-row {
     display: grid; grid-template-columns: 3.6rem 1fr;
     gap: 1.1rem; align-items: baseline;
-    padding: 0.55rem 0.4rem;
+    padding: 0.55rem 0.6rem;
     border-bottom: 1px solid var(--rule-soft);
     cursor: pointer;
     transition: background 0.12s;
   }
   .ls-row:last-child { border-bottom: none; }
   .ls-row:hover { background: var(--paper-3); }
-  .ls-row.active { background: var(--gold-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .ls-row.active { background: var(--gold-soft); box-shadow: inset 3px 0 0 var(--accent); border-radius: 6px; }
   .ls-time {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.72rem; color: var(--ink-faint);
-    letter-spacing: 0.04em;
+    font-family: var(--font-ui);
+    font-size: 0.8rem; color: var(--ink-faint);
     padding-top: 0.15rem;
   }
   .ls-body { min-width: 0; }
   .ls-chords {
-    font-size: 1.05rem; line-height: 1.5;
+    font-size: 1rem; line-height: 1.5;
     color: var(--ink); margin-bottom: 0.1rem;
   }
   /* lyric rows: chips are absolutely positioned along the line at their actual start-time fraction */
   .ls-chords-aligned { position: relative; height: 1.6em; }
   .chord-pos { position: absolute; top: 0; transform: translateX(-2px); white-space: nowrap; }
   .ls-lyric {
-    font-size: 1.05rem; line-height: 1.4;
-    font-style: italic; color: var(--ink-soft);
+    font-size: 1rem; line-height: 1.4;
+    color: var(--ink-soft);
   }
   /* word-timed lines: each chord floats over the word it starts on. The tall line height
      leaves room above every wrapped line, and a chord's word is at least as wide as the chord. */
@@ -678,7 +689,7 @@
   .ls-row.ls-instr .ls-chords { color: var(--ink-soft); }
   .ls-row.ls-instr { background: transparent; }
   .prog-box sub {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: var(--font-ui);
     font-size: 0.5em; color: var(--ink-faint);
     font-style: normal; font-weight: 400; vertical-align: super; bottom: 0;
     margin-left: 1px;
@@ -688,14 +699,14 @@
     display: inline-block;
     padding: 0.1em 0.4em;
     margin: 0 0.05em;
-    border-radius: 3px;
-    font-style: italic; font-weight: 420;
+    border-radius: 5px;
+    font-weight: 500;
     transition: background 0.12s, color 0.12s;
     user-select: none;
   }
   .chord:hover { background: var(--paper-3); }
   .chord.active { background: var(--accent); color: var(--paper); }
-  .chord.active sub { color: var(--gold-soft); }
+  .chord.active sub { color: var(--chord-sub-active); }
 
   /* LYRICS --------------------------------------------------- */
   /* lyrics-box sticks while inside the lyrics section so the active line
@@ -703,6 +714,7 @@
   .lyrics-box {
     background: var(--paper-2);
     border: 1px solid var(--rule);
+    border-radius: var(--radius-panel);
     padding: 0.6rem 0;
     max-height: 60vh;
     overflow-y: auto;
@@ -725,24 +737,23 @@
     background: var(--gold-soft);
     box-shadow: inset 3px 0 0 var(--accent);
   }
-  .lyric-row.active .lyric-text { color: var(--ink); font-weight: 420; }
+  .lyric-row.active .lyric-text { color: var(--ink); font-weight: 500; }
   .lyric-t {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.72rem;
+    font-family: var(--font-ui);
+    font-size: 0.8rem;
     color: var(--ink-faint);
-    letter-spacing: 0.05em;
   }
   .lyric-text {
-    font-family: 'Fraunces', Georgia, serif;
-    font-style: italic; font-weight: 380;
-    font-size: 1.1rem;
+    font-family: var(--font-ui);
+    font-weight: 400;
+    font-size: 1rem;
     line-height: 1.45;
     color: var(--ink);
   }
 
   /* SAMPLE BROWSER ------------------------------------------- */
   .kbd {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: var(--font-ui);
     font-size: 0.78em;
     padding: 1px 5px;
     background: var(--paper-2);
@@ -752,30 +763,24 @@
   }
   /* samples: one small grid of cards; fullscreen adds arrow-key browsing */
   .sp-count {
-    font-family: 'JetBrains Mono', monospace; font-size: 0.72rem;
-    letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint);
+    font-family: var(--font-ui); font-size: 0.85rem;
+    color: var(--ink-faint);
   }
-  .sp-fs {
-    margin-left: auto;
-    font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; letter-spacing: 0.06em;
-    padding: 0.4rem 0.8rem; border: 1px solid var(--ink); border-radius: 2px;
-    background: var(--paper); color: var(--ink); cursor: pointer;
-  }
-  .sp-fs:hover { background: var(--ink); color: var(--paper); }
+  .sp-fs { margin-left: auto; padding: 0.25rem 0.75rem; }
   .sp-group + .sp-group { margin-top: 1.4rem; }
   .sp-group-h {
-    font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; font-weight: 500;
-    letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-soft);
+    font-family: var(--font-ui); font-size: 0.85rem; font-weight: 600;
+    color: var(--ink-soft); text-transform: capitalize;
     margin: 0 0 0.5rem;
   }
   .sp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.6rem; }
   .sp-card {
     display: flex; flex-direction: column;
     border: 1px solid var(--rule); border-left: 3px solid var(--c);
-    border-radius: 3px; background: var(--paper-2);
+    border-radius: 8px; background: var(--paper-2);
   }
-  .sp-card:hover { border-color: var(--ink-soft); border-left-color: var(--c); }
-  .sp-card.playing { border-color: var(--c); background: var(--paper); }
+  .sp-card:hover { border-color: var(--ink-faint); border-left-color: var(--c); }
+  .sp-card.playing { border-color: var(--c); background: var(--paper-3); }
   .sp-play {
     display: flex; flex-direction: column; gap: 0.4rem;
     padding: 0.55rem 0.65rem 0.35rem; margin: 0;
@@ -784,19 +789,18 @@
   .sp-play:focus { outline: none; }
   .sp-card:has(.sp-play:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
   .sp-row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
-  .sp-kind { font-family: 'Fraunces', Georgia, serif; font-style: italic; font-size: 0.98rem; color: var(--ink); }
-  .sp-dur, .sp-foot { font-family: 'JetBrains Mono', monospace; font-size: 0.66rem; color: var(--ink-faint); }
+  .sp-kind { display: inline-block; font-family: var(--font-ui); font-size: 0.9rem; font-weight: 600; color: var(--ink); }
+  .sp-kind::first-letter { text-transform: uppercase; }
+  .sp-dur, .sp-foot { font-family: var(--font-ui); font-size: 0.75rem; color: var(--ink-faint); }
   .sp-wave { display: block; width: 100%; height: 44px; }
   .sp-foot { display: flex; justify-content: space-between; align-items: baseline; padding: 0 0.65rem 0.45rem; }
   .sp-acts { display: flex; gap: 0.7rem; }
-  .sp-dl, .sp-more { color: var(--ink-faint); text-decoration: none; }
+  .sp-dl, .sp-more { color: var(--accent); text-decoration: none; font-weight: 500; }
   .sp-more { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
-  .sp-dl:hover, .sp-more:hover { color: var(--accent); }
+  .sp-dl:hover, .sp-more:hover { text-decoration: underline; }
   .sp-card.is-new { border-color: var(--accent); border-left-color: var(--c); box-shadow: 0 0 0 1px var(--accent); }
-  .sp-empty { font-family: 'Fraunces', Georgia, serif; font-style: italic; color: var(--ink-soft); }
-  .sp-auto { font: 0.7rem 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: 0.1em; padding: 0.35rem 0.85rem;
-    margin: 0 0.3rem; border: 1px solid var(--accent); border-radius: 999px; background: var(--paper); color: var(--accent); cursor: pointer; }
-  .sp-auto:hover { background: var(--accent); color: var(--paper); }
+  .sp-empty { font-family: var(--font-ui); color: var(--ink-soft); }
+  .sp-auto { padding: 0.25rem 0.75rem; margin: 0 0.3rem; }
   .sp-auto:disabled { opacity: 0.6; cursor: progress; }
   .sp-keys { display: none; }
 
@@ -814,11 +818,12 @@
   .samples-section:fullscreen .sp-wave, .samples-section.is-fs .sp-wave { height: 72px; }
   .samples-section:fullscreen .sp-keys, .samples-section.is-fs .sp-keys {
     display: block; margin: 1.5rem 0 0;
-    font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; color: var(--ink-soft);
+    font-family: var(--font-ui); font-size: 0.8rem; color: var(--ink-soft);
   }
   .sp-keys kbd {
-    font-family: inherit; font-size: 0.7rem; padding: 0.05rem 0.35rem; margin-right: 0.15rem;
-    border: 1px solid var(--ink-soft); border-radius: 2px; background: var(--paper);
+    font-family: inherit; font-size: 0.75rem; padding: 0.05rem 0.4rem; margin-right: 0.15rem;
+    border: 0.5px solid var(--control-border); border-radius: 4px; background: var(--control-bg);
+    box-shadow: var(--control-shadow);
   }
   body.sp-fs-on { overflow: hidden; }
 
@@ -826,9 +831,9 @@
   .colophon {
     margin: 6rem 0 0;
     padding-top: 1.5rem;
-    border-top: 1px solid var(--ink);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.18em;
+    border-top: 1px solid var(--rule);
+    font-family: var(--font-ui);
+    font-size: 0.78rem;
     color: var(--ink-soft);
     display: flex; justify-content: space-between; flex-wrap: wrap;
     gap: 0.6rem;
@@ -849,22 +854,19 @@
   @media (max-width: 760px) {
     .wrap { padding: 2.5rem 1.2rem 5rem; }
     .stats { grid-template-columns: repeat(2, 1fr); }
-    .stat { border-bottom: 1px solid var(--rule); }
-    .stat:nth-child(odd) { border-right: 1px solid var(--rule); }
-    .stat:nth-child(even) { border-right: none; }
     .two-col, .stems-grid { grid-template-columns: 1fr; }
     .card { max-width: 100%; overflow-x: auto; padding: 1.1rem 1rem 1.2rem; }
     .stem { grid-template-columns: 1fr; gap: 0.4rem; }
     .block-head { flex-wrap: wrap; gap: 0.5rem 1rem; }
     .topbar { padding: 0.35rem 1rem 0.4rem; }
-    .topbar-brand { font-size: 0.95rem; padding-right: 0.4rem; margin-right: 0.4rem; }
+    .topbar-brand { display: none; }
     .topbar-row {
       grid-template-columns: 2.2rem 1fr 4rem;
       gap: 0.55rem;
     }
     .topbar-wrap.with-mini .topbar-row { max-height: 3rem; }
     .topbar-ws, .mini-view { display: none; }
-    .tab { padding: 0.35rem 0.6rem 0.3rem; font-size: 0.62rem; letter-spacing: 0.1em; }
+    .tab { padding: 0.2rem 0.55rem; font-size: 0.75rem; }
     .topbar-title { font-size: 0.88rem; }
     .topbar-title .topbar-sub { font-size: 0.55rem; }
     section.block { scroll-margin-top: 7rem; margin-top: 3rem; }
@@ -877,22 +879,24 @@
 </head><body>
 <header class="topbar-wrap">
   <div class="topbar">
+    <div class="topbar-nav">
+    <a class="topbar-brand" href="../../" title="back to all songs"><span class="topbar-brand-dot"></span>Cipher</a>
     <nav class="topbar-tabs">
-      <a class="topbar-brand" href="../../" title="back to all songs"><span class="topbar-brand-dot"></span>Cipher</a>
-      <a class="tab" href="#sec-song" data-target="sec-song"><span class="tab-num">01</span>song</a>
-      <a class="tab" href="#sec-stems" data-target="sec-stems"><span class="tab-num">02</span>stems</a>
-      <a class="tab" href="#samples-section" data-target="samples-section"><span class="tab-num">03</span>samples</a>
-      <a class="tab" href="#sec-chords" data-target="sec-chords"><span class="tab-num">04</span>chords &amp; lyrics</a>
-      <a class="tab" href="#sec-midi" data-target="sec-midi"><span class="tab-num">05</span>midi</a>
-      <a class="tab" href="#sec-data" data-target="sec-data"><span class="tab-num">06</span>data</a>
-      <a class="tab" href="#sec-charts" data-target="sec-charts"><span class="tab-num">07</span>charts</a>
+      <a class="tab" href="#sec-song" data-target="sec-song">Song</a>
+      <a class="tab" href="#sec-stems" data-target="sec-stems">Stems</a>
+      <a class="tab" href="#samples-section" data-target="samples-section">Samples</a>
+      <a class="tab" href="#sec-chords" data-target="sec-chords">Chords &amp; lyrics</a>
+      <a class="tab" href="#sec-midi" data-target="sec-midi">MIDI</a>
+      <a class="tab" href="#sec-data" data-target="sec-data">Data</a>
+      <a class="tab" href="#sec-charts" data-target="sec-charts">Charts</a>
     </nav>
+    </div>
     <div class="topbar-row">
       <button class="topbar-play" id="topbar-play" aria-label="play"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
       <div class="topbar-title">@@title_plain@@<span class="topbar-sub">@@sharp_key@@ · @@bpm@@ bpm · @@fmt_mss_duration@@</span></div>
       <div class="topbar-ws" id="topbar-ws"><div id="ws-mini"></div><canvas id="mini-stem" aria-hidden="true"></canvas><div class="mini-mark" id="mini-mark" hidden><span class="mini-head" id="mini-head"></span></div></div>
       <div class="topbar-time" id="topbar-time"><span id="time-mini">0:00</span></div>
-      <div class="mini-view" role="group" aria-label="color the mini waveform by"><button type="button" data-view="sections" aria-pressed="true">sections</button><button type="button" data-view="stems" aria-pressed="false">stems</button></div>
+      <div class="mini-view" role="group" aria-label="color the mini waveform by"><button type="button" data-view="sections" aria-pressed="true">Sections</button><button type="button" data-view="stems" aria-pressed="false">Stems</button></div>
     </div>
   </div>
 </header>
@@ -917,10 +921,10 @@
 </header>
 
 <div class="stats">
-  <div class="stat"><div class="label">key</div><div class="val">@@sharp_key@@</div><div class="sub">confidence @@conf@@</div></div>
-  <div class="stat"><div class="label">tempo</div><div class="val">@@bpm@@<span style="font-size:0.6em; color:var(--ink-faint); margin-left:0.2em;">bpm</span></div><div class="sub">@@summary_n_beats@@ beats@@half_tempo_note@@</div></div>
-  <div class="stat"><div class="label">duration</div><div class="val">@@fmt_mss_duration@@</div><div class="sub">@@duration@@s</div></div>
-  <div class="stat"><div class="label">chord segs</div><div class="val">@@len_merged@@</div><div class="sub">from @@len_chords@@</div></div>
+  <div class="stat"><div class="label">Key</div><div class="val">@@sharp_key@@</div><div class="sub">confidence @@conf@@</div></div>
+  <div class="stat"><div class="label">Tempo</div><div class="val">@@bpm@@<span class="val-unit">bpm</span></div><div class="sub">@@summary_n_beats@@ beats@@half_tempo_note@@</div></div>
+  <div class="stat"><div class="label">Duration</div><div class="val">@@fmt_mss_duration@@</div><div class="sub">@@duration@@s</div></div>
+  <div class="stat"><div class="label">Chord segments</div><div class="val">@@len_merged@@</div><div class="sub">from @@len_chords@@</div></div>
 </div>
 
 <p class="meta-line"><span class="meta-label">Alt keys</span> @@sharp_alts@@</p>
@@ -934,7 +938,6 @@
 
 <section class="block" id="sec-song">
   <header class="block-head">
-    <span class="num">01</span>
     <h2 class="display">Song</h2>
     <a class="sec-anchor" href="#sec-song" aria-label="link to this section">#</a>
     @@info_info_shape@@
@@ -951,7 +954,6 @@
 
 <section class="block" id="sec-stems">
   <header class="block-head">
-    <span class="num">02</span>
     <h2 class="display">Stems</h2>
     <a class="sec-anchor" href="#sec-stems" aria-label="link to this section">#</a>
     @@info_info_stems@@
@@ -963,12 +965,11 @@
 
 <section class="block samples-section" id="samples-section">
   <header class="block-head">
-    <span class="num">03</span>
     <h2 class="display">Samples</h2>
     <a class="sec-anchor" href="#samples-section" aria-label="link to this section">#</a>
     @@info_info_samples@@
     <span class="sp-count">@@n_samples_count@@ samples</span>
-    <button type="button" class="sp-fs" id="sp-fs" aria-pressed="false">fullscreen</button>
+    <button type="button" class="sp-fs" id="sp-fs" aria-pressed="false">Full screen</button>
   </header>
   <div id="sp-body"></div>
   <p class="sp-keys"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> move and play &nbsp;·&nbsp; <kbd>space</kbd> play / stop &nbsp;·&nbsp; <kbd>D</kbd> download &nbsp;·&nbsp; <kbd>esc</kbd> exit</p>
@@ -976,13 +977,12 @@
 
 <section class="block" id="sec-chords">
   <header class="block-head">
-    <span class="num">04</span>
-    <h2 class="display">Chords <em>&amp;</em> Lyrics</h2>
+    <h2 class="display">Chords &amp; Lyrics</h2>
     <a class="sec-anchor" href="#sec-chords" aria-label="link to this section">#</a>
     @@info_info_voicings@@
   </header>
   <div class="piano-wrap">
-    <div class="piano-label" id="piano-label"><span class="ch-name">—</span><span id="piano-notes">tap a chord to highlight notes</span></div>
+    <div class="piano-label" id="piano-label"><span class="ch-name">—</span><span id="piano-notes">Tap a chord to highlight its notes</span></div>
     <svg id="piano" width="700" height="120" viewBox="0 0 700 120"></svg>
   </div>
   <div class="prog-box" id="prog-box">@@prog_html@@</div>
@@ -992,7 +992,6 @@
 
 <section class="block" id="sec-midi">
   <header class="block-head">
-    <span class="num">05</span>
     <h2 class="display">MIDI</h2>
     <a class="sec-anchor" href="#sec-midi" aria-label="link to this section">#</a>
     @@info_info_midi@@
@@ -1010,7 +1009,6 @@
 
 <section class="block" id="sec-data">
   <header class="block-head">
-    <span class="num">06</span>
     <h2 class="display">Data</h2>
     <a class="sec-anchor" href="#sec-data" aria-label="link to this section">#</a>
   </header>
@@ -1034,7 +1032,6 @@
 
 <section class="block" id="sec-charts">
   <header class="block-head">
-    <span class="num">07</span>
     <h2 class="display">Charts</h2>
     <a class="sec-anchor" href="#sec-charts" aria-label="link to this section">#</a>
   </header>
@@ -1072,6 +1069,34 @@ import RegionsPlugin from 'https://unpkg.com/wavesurfer.js@7/dist/plugins/region
 
 const data = JSON.parse(document.getElementById('ws-data').textContent);
 const fmt = t => Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0');
+
+// THEME: canvas and wavesurfer colors can't use CSS variables directly, so read them
+// here and repaint when the system switches between light and dark.
+const darkMQ = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => darkMQ.matches;
+const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function hexRgb(hex) {
+  const h = hex.replace('#','');
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c+c).join('') : h, 16);
+  return [(n>>16)&255, (n>>8)&255, n&255];
+}
+// blend a #rrggbb hex toward white by t (0..1), returned as #rrggbb so callers can append alpha
+function mixWhite(hex, t) {
+  return '#' + hexRgb(hex).map(v => Math.round(v + (255 - v) * t).toString(16).padStart(2, '0')).join('');
+}
+// on dark paper, lift dim stem colors (drums gray, bass purple) so they stay readable
+function vivid(hex) {
+  if (!isDark() || !/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(hex)) return hex;
+  const [r, g, b] = hexRgb(hex);
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return lum < 0.45 ? mixWhite(hex, 0.3) : hex;
+}
+// the played side of a colored waveform: darker on light paper, lighter on dark paper
+function playedTint(hex, f) {
+  return isDark() ? mixWhite(hex, (1 - f) * 0.8) : darkenHex(hex, f);
+}
+// unplayed part of a stem waveform: a faded stem color, less faded on dark paper
+const stemWave = hex => vivid(hex) + (isDark() ? 'a0' : '60');
 
 // Lazy-load pattern: peaks + duration render the waveform instantly;
 // audio is wrapped in <audio preload="none"> so it only fetches when play is hit.
@@ -1120,9 +1145,9 @@ const mainWs = makePlayer({
     container: '#ws-main',
     peaks: [data.main.peaks],
     duration: data.main.duration,
-    waveColor: '#9a9eae',
-    progressColor: '#16171d',
-    cursorColor: '#6a4fd8',
+    waveColor: cssVar('--wave'),
+    progressColor: cssVar('--ink'),
+    cursorColor: cssVar('--accent'),
     cursorWidth: 2,
     height: 110,
     barWidth: 2,
@@ -1161,7 +1186,7 @@ function styleRegionEls() {
     el.style.cursor = 'default';
     const content = el.querySelector('[part="region-content"]');
     if (content) {
-      content.style.cssText += `;font-family:'JetBrains Mono',monospace;font-size:0.62rem;letter-spacing:0.08em;text-transform:uppercase;color:${c};padding:2px 6px;background:rgba(251,250,247,0.85);border-left:2px solid ${c};margin:0;pointer-events:none;`;
+      content.style.cssText += `;font-family:var(--font-ui);font-size:0.72rem;font-weight:600;color:${c};padding:1px 6px;background:color-mix(in srgb, var(--paper) 85%, transparent);border-left:2px solid ${c};margin:0;pointer-events:none;`;
     }
   });
 }
@@ -1185,7 +1210,7 @@ function buildBandGradient(canvas, bands, makeColor) {
   const dur = data.main.duration || 1;
   const g = ctx.createLinearGradient(0, 0, canvas.width, 0);
   bands.forEach(s => {
-    const c = makeColor(s.color);
+    const c = makeColor(vivid(s.color));
     const a = Math.max(0, Math.min(1, s.start / dur));
     const b = Math.max(0, Math.min(1, s.end / dur));
     g.addColorStop(a, c);
@@ -1250,7 +1275,7 @@ function applySectionGradient() {
   const mainCanvas = widestCanvas('#ws-main');
   if (mainCanvas && mainCanvas.width && mainCanvas.width !== mainGradientW) {
     const gMain = buildBandGradient(mainCanvas, sectionBands, hex => hexToRgba(hex, 0.85));
-    const gMainProg = buildBandGradient(mainCanvas, sectionBands, hex => darkenHex(hex, 0.45));
+    const gMainProg = buildBandGradient(mainCanvas, sectionBands, hex => playedTint(hex, 0.45));
     if (gMain) {
       mainGradientW = mainCanvas.width;
       const opts = { waveColor: gMain };
@@ -1268,15 +1293,16 @@ function applyMiniColors() {
   const view = miniSample ? 'sample' : miniView;
   const key = view + ':' + cv.width;
   if (key === miniKey) return;
-  let o = { waveColor: '#9a9eae', progressColor: '#16171d', cursorWidth: 1.5 };
+  let o = { waveColor: cssVar('--wave'), progressColor: cssVar('--ink'), cursorWidth: 1.5 };
   if (view === 'sample') {
-    o = { waveColor: 'rgba(22, 20, 15, 0.07)', progressColor: 'rgba(22, 20, 15, 0.07)', cursorWidth: 0 };
+    const ghost = isDark() ? 'rgba(236, 236, 241, 0.08)' : 'rgba(22, 20, 15, 0.07)';
+    o = { waveColor: ghost, progressColor: ghost, cursorWidth: 0 };
   } else {
     const bands = view === 'stems' && stemBands.length ? stemBands : sectionBands;
     const g = buildBandGradient(cv, bands, hex => hexToRgba(hex, 0.6));
     if (g) {
       o.waveColor = g;
-      o.progressColor = buildBandGradient(cv, bands, hex => darkenHex(hex, 0.55));
+      o.progressColor = buildBandGradient(cv, bands, hex => playedTint(hex, 0.55));
     }
   }
   miniKey = key;
@@ -1316,9 +1342,9 @@ data.stems.forEach(s => {
       container: '#ws-stem-' + s.name,
       peaks: [s.peaks],
       duration: s.duration,
-      waveColor: s.color + '60',
-      progressColor: s.color,
-      cursorColor: '#16171d',
+      waveColor: stemWave(s.color),
+      progressColor: vivid(s.color),
+      cursorColor: cssVar('--ink'),
       cursorWidth: 1,
       height: 48,
       barWidth: 1.5,
@@ -1337,9 +1363,9 @@ const miniWs = WaveSurfer.create({
   media: mainWs.getMediaElement(),
   peaks: [data.main.peaks],
   duration: data.main.duration,
-  waveColor: '#9a9eae',
-  progressColor: '#16171d',
-  cursorColor: '#6a4fd8',
+  waveColor: cssVar('--wave'),
+  progressColor: cssVar('--ink'),
+  cursorColor: cssVar('--accent'),
   cursorWidth: 1.5,
   height: 32,
   barWidth: 1.5,
@@ -1418,7 +1444,7 @@ function drawMiniSample() {
   const dur = data.main.duration || 1, color = spColor(s);  // spColor: samples section below
   const a = s.start / dur, b = (s.start + s.dur) / dur, at = a + (b - a) * miniFrac;
   const step = 2.5, bars = Math.max(1, Math.floor(w / step));
-  const heights = miniStemBars(s, bars), played = darkenHex(color, 0.6);
+  const heights = miniStemBars(s, bars), played = playedTint(color, 0.6);
   for (let k = 0; k < bars; k++) {
     const x0 = k / bars, x1 = (k + 1) / bars;
     const inside = x1 > a && x0 < b;
@@ -1576,7 +1602,7 @@ const spSection = document.getElementById('samples-section');
 const spBody = document.getElementById('sp-body');
 const spFsBtn = document.getElementById('sp-fs');
 const spAll = data.samples || [];
-const spColor = s => (data.stem_colors || {})[s.stem] || '#888888';
+const spColor = s => vivid((data.stem_colors || {})[s.stem] || '#888888');
 const spLoops = s => s.mode === 'loop' || s.mode === 'phrase';
 const spEsc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function spLabel(s) {
@@ -1615,13 +1641,13 @@ spBody.innerHTML = spOrder.length
             + '<span class="sp-dur">' + (spLoops(s) ? 'loop · ' : '') + s.dur.toFixed(s.dur < 1 ? 2 : 1) + 's</span></span>'
             + '<canvas class="sp-wave"></canvas></button>'
             + '<div class="sp-foot"><span>' + fmt(s.start) + '</span><span class="sp-acts">'
-            + '<button type="button" class="sp-more" data-i="' + i + '" title="cut more samples that sound like this one">+ similar</button>'
-            + '<a class="sp-dl" href="' + spEsc(s.url) + '" download title="download wav">wav</a></span></div>'
+            + '<button type="button" class="sp-more" data-i="' + i + '" title="cut more samples that sound like this one">Similar</button>'
+            + '<a class="sp-dl" href="' + spEsc(s.url) + '" download title="download wav">WAV</a></span></div>'
             + '</div>';
         }).join('')
       + '</div></div>').join('')
-  : '<p class="sp-empty">No samples yet. <button type="button" class="sp-auto">cut a set from every stem</button>'
-    + ' or use <b>+ samples</b> on a stem above.</p>';
+  : '<p class="sp-empty">No samples yet. <button type="button" class="sp-auto">Cut a set from every stem</button>'
+    + ' or use <b>More samples</b> on a stem above.</p>';
 
 // cut more samples on the server, then reload so the report shows them
 async function spCut(btn, payload) {
@@ -1631,7 +1657,7 @@ async function spCut(btn, payload) {
     setTimeout(() => { btn.textContent = label; btn.disabled = false; }, 2500);
   };
   btn.disabled = true;
-  btn.textContent = 'cutting…';
+  btn.textContent = 'Cutting…';
   try {
     const r = await fetch('/api/samples/more', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1639,12 +1665,12 @@ async function spCut(btn, payload) {
     });
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.statusText);
-    if (!out.added.length) return reset('nothing new');
+    if (!out.added.length) return reset('Nothing new');
     sessionStorage.setItem('cipher-new-samples', JSON.stringify({ slug: data.slug, files: out.added }));
     location.reload();
   } catch (e) {
     btn.title = String(e.message || e);
-    reset('failed');
+    reset('Failed');
   }
 }
 document.querySelectorAll('.stem-cut').forEach(btn =>
@@ -1675,7 +1701,7 @@ function spDraw(i, played = 0) {
   const bars = Math.max(8, Math.floor(w / 3));
   for (let b = 0; b < bars; b++) {
     const bh = Math.max(1, peaks[Math.floor(b * peaks.length / bars)] * (h - 2));
-    ctx.fillStyle = b / bars < played ? color : color + '70';
+    ctx.fillStyle = b / bars < played ? color : color + (isDark() ? 'a8' : '70');
     ctx.fillRect(b * 3, (h - bh) / 2, 2, bh);
   }
 }
@@ -1753,7 +1779,7 @@ if (spFirstFresh) {
 const spIsFs = () => document.fullscreenElement === spSection || spSection.classList.contains('is-fs');
 function spSyncFs() {
   const on = spIsFs();
-  spFsBtn.textContent = on ? 'exit fullscreen ✕' : 'fullscreen';
+  spFsBtn.textContent = on ? 'Exit full screen' : 'Full screen';
   spFsBtn.setAttribute('aria-pressed', String(on));
   document.body.classList.toggle('sp-fs-on', on);
   if (on) (spCards[Math.max(spCur, 0)] || spFsBtn).focus({ preventScroll: true });
@@ -1808,6 +1834,21 @@ spSection.addEventListener('keydown', e => {
 });
 // Esc (see ui_common) stops whatever is playing
 addEventListener('cipher:stop', () => { mainWs.pause(); stemPlayers.forEach(p => p.pause()); spStop(); });
+
+// repaint every canvas and waveform when the system light/dark setting flips
+darkMQ.addEventListener('change', () => {
+  mainGradientW = 0;
+  miniKey = '';
+  mainWs.setOptions({ cursorColor: cssVar('--accent') });
+  miniWs.setOptions({ cursorColor: cssVar('--accent') });
+  applySectionGradient();
+  data.stems.forEach((s, i) => stemPlayers[i].setOptions({
+    waveColor: stemWave(s.color), progressColor: vivid(s.color), cursorColor: cssVar('--ink'),
+  }));
+  spCards.forEach((b, i) => b.parentElement.style.setProperty('--c', spColor(spOrder[i])));
+  spOrder.forEach((_, i) => spDraw(i, i === spCur ? spProgress() : 0));
+  if (miniSample) { miniMark.style.setProperty('--c', spColor(miniSample)); drawMiniSample(); }
+});
 </script>
 <script>
 (function() {
@@ -1885,7 +1926,7 @@ addEventListener('cipher:stop', () => { mainWs.pause(); stemPlayers.forEach(p =>
       if (r) r.classList.add('lit');
     });
     if (chName) chName.textContent = chord_text.replace(/#/g, '♯');
-    if (chNotes) chNotes.textContent = '· notes: ' + notes.map(n => n.replace('#', '♯')).join(', ');
+    if (chNotes) chNotes.textContent = 'Notes: ' + notes.map(n => n.replace('#', '♯')).join(', ');
   }
 
   function activateChord(c) {

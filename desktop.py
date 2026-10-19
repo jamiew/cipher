@@ -53,9 +53,6 @@ def _mac_identity() -> None:
         info["CFBundleName"] = "Cipher"
     app = NSApplication.sharedApplication()
     app.setApplicationIconImage_(NSImage.alloc().initWithContentsOfFile_(str(ICON)))
-    # the pages are light, so the whole app (window, menus, file dialogs) stays light
-    from AppKit import NSAppearance  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
-    app.setAppearance_(NSAppearance.appearanceNamed_("NSAppearanceNameAqua"))
 
 
 def _mac_window_chrome(window: webview.Window) -> None:

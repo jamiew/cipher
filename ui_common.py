@@ -33,6 +33,13 @@ _NAV_STYLE = """<style>
 .cx-nav .cx-links a[aria-current]{color:#6a4fd8}
 .cx-nav .cx-links a[aria-current]::before{content:'▸'}
 @media (max-width:720px){.cx-nav .cx-dbg{display:none}}
+@media (prefers-color-scheme:dark){
+  .cx-nav{background-color:#24252c;color:#b0b3bf}
+  .cx-nav a,.cx-nav button{color:#b0b3bf}
+  .cx-nav a:hover,.cx-nav button:hover,.cx-nav .cx-links a[aria-current]{color:#a99bff}
+  .cx-nav .cx-crumb span{color:#ececf1}
+  .cx-nav .cx-dbg{color:#8a8e9b}
+}
 </style>"""
 
 # The page name decodes out of random glyphs, and a status readout ticks fps and the clock.
@@ -71,7 +78,9 @@ _NAV_SCRIPT = """<script>
 # the primary action (+, analyze a song) on the trailing side. <html> gets padding for
 # both; pages add --cx-bar to their own sticky offsets, and in a browser both are unset.
 _BAR_STYLE = """<style>
-html[data-shell=desktop]{--cx-bar:52px;--cx-side:212px;padding-top:var(--cx-bar);padding-left:var(--cx-side);color-scheme:light}
+html[data-shell=desktop]{--cx-bar:52px;--cx-side:212px;padding-top:var(--cx-bar);padding-left:var(--cx-side)}
+/* in the app, accents follow the accent color picked in System Settings, like native apps */
+@supports (color:AccentColor){html[data-shell=desktop]{--accent:AccentColor}}
 html[data-shell=desktop].cx-noside{--cx-side:0px}
 html[data-shell=desktop] #playerbar{left:calc(var(--cx-side) + 12px)}
 .cx-side,.cx-bar{--ink:#1d1d22;--dim:#8a8d99;--fill:rgba(0,0,0,.06);--line:rgba(0,0,0,.09);--sel:rgba(106,79,216,.16);--tint:#6a4fd8;
@@ -102,8 +111,13 @@ html[data-os=mac].cx-noside .cx-bar{padding-left:84px}
 .cx-bar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .cx-bar .cx-title{flex:1;min-width:0;margin-left:4px;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:16px 0}
 html.cx-inactive .cx-bar,html.cx-inactive .cx-side{--ink:#a3a6b0;--tint:#a3a6b0}
-/* the pages are light, so the window chrome stays light too (desktop.py pins the
-   window to the light appearance) rather than going dark around light content */
+/* the window chrome follows the system appearance, like the pages it frames */
+@media (prefers-color-scheme:dark){
+  .cx-side,.cx-bar{--ink:#ececf1;--dim:#8d909c;--fill:rgba(255,255,255,.07);--line:rgba(255,255,255,.1);--sel:rgba(169,155,255,.22);--tint:#a99bff}
+  .cx-side{background:rgba(36,37,44,.82)}
+  .cx-bar{background:rgba(28,29,34,.82)}
+  html.cx-inactive .cx-bar,html.cx-inactive .cx-side{--ink:#6c6f7b;--tint:#6c6f7b}
+}
 @media (max-width:760px){html[data-shell=desktop]{--cx-side:0px}html[data-shell=desktop] .cx-side{display:none}}
 </style>"""
 
@@ -158,21 +172,25 @@ _KEYS_STYLE = """<style>
 .cx-sheet[hidden]{display:none}
 .cx-sheet .cx-panel{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;
   box-shadow:0 18px 60px rgba(0,0,0,.28);padding:18px 22px 20px;width:min(560px,calc(100vw - 40px));
-  max-height:calc(100vh - 80px);overflow:auto;font:13px/1.35 'JetBrains Mono',ui-monospace,monospace}
+  max-height:calc(100vh - 80px);overflow:auto;font:13px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif}
 .cx-sheet h2{font-size:15px;font-weight:600;margin:0 0 12px;display:flex;justify-content:space-between}
 .cx-sheet h2 small{font-weight:400;color:var(--dim);font-size:12px}
-.cx-sheet h3{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:14px 0 6px;font-weight:600}
+.cx-sheet h3{font-size:11px;color:var(--dim);margin:14px 0 6px;font-weight:600}
 .cx-sheet dl{display:grid;grid-template-columns:6.5rem 1fr;gap:6px 16px;margin:0}
 .cx-sheet dt{display:flex;gap:4px;justify-content:flex-end}
 .cx-sheet dd{margin:0}
 .cx-sheet kbd{font:inherit;font-size:12px;min-width:1.5em;text-align:center;padding:1px 6px;border-radius:5px;
   background:var(--key);border:1px solid var(--line);border-bottom-width:2px}
 .cx-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:2001;padding:9px 16px;border-radius:9px;
-  background:rgba(22,20,15,.88);color:#fbfaf7;font:13px/1.3 'JetBrains Mono',ui-monospace,monospace;
+  background:rgba(22,20,15,.88);color:#fbfaf7;font:13px/1.3 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
   box-shadow:0 8px 30px rgba(0,0,0,.25);pointer-events:none;transition:opacity .25s}
 .cx-toast[hidden]{display:block;opacity:0}
-html[data-shell=desktop] .cx-panel,html[data-shell=desktop] .cx-toast{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif}
 html[data-shell=desktop] .cx-panel{-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);background:rgba(251,250,247,.9)}
+@media (prefers-color-scheme:dark){
+  .cx-sheet{--panel:#24252c;--ink:#ececf1;--dim:#8a8e9b;--key:#2c2e36;--line:#3a3d48;background:rgba(0,0,0,.45)}
+  .cx-toast{background:rgba(44,46,54,.92);color:#ececf1;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+  html[data-shell=desktop] .cx-panel{background:rgba(36,37,44,.9)}
+}
 </style>"""
 
 # Shortcuts the macOS app's menu bar already owns (data-os=mac in the app) are left to it,
