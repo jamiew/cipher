@@ -1420,7 +1420,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             for row in _aggregate_samples()["samples"]:
                 slug = row["song_slug"]
                 if slug not in titles:
-                    titles[slug] = digitakt.song_title(ROOT / "analysis", slug)
+                    titles[slug] = digitakt.song_title(ROOT / "analysis", slug, for_files=False)
                 loop = digitakt.loop_plan(row)
                 rows.append({k: row.get(k) for k in ("song_slug", "file", "audio_url", "stem", "mode", "dur_sec",
                                                      "bpm", "key", "section")}

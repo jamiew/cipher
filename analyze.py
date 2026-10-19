@@ -23,7 +23,7 @@ import pretty_midi
 
 from fs_utils import DATA_ROOT, atomic_build_directory, resolve_stored_input
 from telemetry import emit
-from ui_common import FAVICON_SVG
+from ui_common import FAVICON_SVG, display_title
 
 matplotlib.use("Agg")
 plt.rcParams.update({
@@ -912,7 +912,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     # lyrics are merged into the chord lead-sheet above, so the standalone Lyrics section is gone
     lyrics_section = ""
 
-    title_html = re.sub(r' \[([A-Za-z0-9_-]{11})\]', r' <span class="title-id">\1</span>', src.stem)
+    # the YouTube id in the file name means nothing to a reader, so the title leaves it out
+    title_html = escape(display_title(src.stem))
 
     # section explainers — surfaced via (i) popovers instead of inline prose
     info_shape = "A bird's-eye view of the recording. Click anywhere on the waveform to jump there. Colored bands are the auto-detected structural sections."
@@ -932,9 +933,9 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     # report_template.html holds the full page (CSS/JS editable as CSS/JS);
     # @@token@@ markers are replaced below — .replace hits every occurrence
     subs = {
-        "@@src_stem@@": str(src.stem),
+        "@@src_stem@@": escape(display_title(src.stem)),
         "@@favicon_svg@@": str(FAVICON_SVG),
-        "@@title_plain@@": str(src.stem.split(' [')[0]),
+        "@@title_plain@@": escape(display_title(src.stem)),
         "@@sharp_key@@": str(_sharp(key)),
         "@@bpm@@": format(bpm, '.0f'),
         "@@fmt_mss_duration@@": str(_fmt_mss(duration)),

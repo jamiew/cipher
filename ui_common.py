@@ -71,7 +71,7 @@ _NAV_SCRIPT = """<script>
 # the primary action (+, analyze a song) on the trailing side. <html> gets padding for
 # both; pages add --cx-bar to their own sticky offsets, and in a browser both are unset.
 _BAR_STYLE = """<style>
-html[data-shell=desktop]{--cx-bar:52px;--cx-side:212px;padding-top:var(--cx-bar);padding-left:var(--cx-side)}
+html[data-shell=desktop]{--cx-bar:52px;--cx-side:212px;padding-top:var(--cx-bar);padding-left:var(--cx-side);color-scheme:light}
 html[data-shell=desktop].cx-noside{--cx-side:0px}
 html[data-shell=desktop] #playerbar{left:calc(var(--cx-side) + 12px)}
 .cx-side,.cx-bar{--ink:#1d1d22;--dim:#8a8d99;--fill:rgba(0,0,0,.06);--line:rgba(0,0,0,.09);--sel:rgba(106,79,216,.16);--tint:#6a4fd8;
@@ -81,7 +81,8 @@ html[data-shell=desktop] #playerbar{left:calc(var(--cx-side) + 12px)}
   padding:calc(var(--cx-bar) + 4px) 10px 16px;background:rgba(236,238,245,.82);
   -webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);border-right:1px solid var(--line)}
 html.cx-noside .cx-side{display:none}
-.cx-side h3{margin:14px 8px 4px;font-size:11px;font-weight:600;color:var(--dim)}
+.cx-side h3{margin:14px 8px 4px;padding:0;font:600 11px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+  text-transform:none;letter-spacing:normal;color:var(--dim)}
 .cx-side h3:first-child{margin-top:2px}
 .cx-side a{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px;color:inherit;text-decoration:none;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -101,12 +102,8 @@ html[data-os=mac].cx-noside .cx-bar{padding-left:84px}
 .cx-bar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .cx-bar .cx-title{flex:1;min-width:0;margin-left:4px;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:16px 0}
 html.cx-inactive .cx-bar,html.cx-inactive .cx-side{--ink:#a3a6b0;--tint:#a3a6b0}
-@media (prefers-color-scheme:dark){
-  .cx-side,.cx-bar{--ink:#ececf1;--dim:#8d909c;--fill:rgba(255,255,255,.08);--line:rgba(0,0,0,.55);--sel:rgba(169,155,255,.25);--tint:#a99bff}
-  .cx-side{background:rgba(36,37,44,.82)}
-  .cx-bar{background:rgba(30,31,37,.82)}
-  html.cx-inactive .cx-bar,html.cx-inactive .cx-side{--ink:#7d808b;--tint:#7d808b}
-}
+/* the pages are light, so the window chrome stays light too (desktop.py pins the
+   window to the light appearance) rather than going dark around light content */
 @media (max-width:760px){html[data-shell=desktop]{--cx-side:0px}html[data-shell=desktop] .cx-side{display:none}}
 </style>"""
 
@@ -176,10 +173,6 @@ _KEYS_STYLE = """<style>
 .cx-toast[hidden]{display:block;opacity:0}
 html[data-shell=desktop] .cx-panel,html[data-shell=desktop] .cx-toast{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif}
 html[data-shell=desktop] .cx-panel{-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);background:rgba(251,250,247,.9)}
-@media (prefers-color-scheme:dark){
-  html[data-shell=desktop] .cx-sheet{--panel:#2a2825;--ink:#ebe7e0;--dim:#9a958c;--key:#3a3733;--line:#4a4640}
-  html[data-shell=desktop] .cx-panel{background:rgba(42,40,37,.92)}
-}
 </style>"""
 
 # Shortcuts the macOS app's menu bar already owns (data-os=mac in the app) are left to it,
@@ -314,8 +307,9 @@ def nav_bar(here: str, shell: str | None = None, recent: list[tuple[str, str]] |
                         for label, href in _NAV_LINKS)
         songs = "".join(row(title, url, "song", title == here, "cx-song") for title, url in recent or [])
         drag = "pywebview-drag-region" if shell == "mac" else ""
-        side = (f'<aside class="cx-side {drag}" aria-label="Sidebar"><h3>Cipher</h3>{areas}'
-                + (f'<h3>Recent</h3>{songs}' if songs else "") + '</aside>')
+        # a div, not <aside>: pages style their own <aside> (the Digitakt pack panel)
+        side = (f'<div class="cx-side {drag}" role="navigation" aria-label="Sidebar"><h3>Cipher</h3>{areas}'
+                + (f'<h3>Recent</h3>{songs}' if songs else "") + '</div>')
         mod = "⌘" if shell == "mac" else "Ctrl+"
         # pywebview drags the window from elements with this class (see desktop.py); only
         # the macOS window lacks a normal title bar to drag
