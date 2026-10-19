@@ -59,9 +59,12 @@ struct CipherCommands: Commands {
     private var ready: Bool { model.phase == .ready }
 
     var body: some Commands {
-        SidebarCommands()
-        ToolbarCommands()
-        InspectorCommands()
+        // grouped: older SDKs' CommandsBuilder takes at most 10 items
+        Group {
+            SidebarCommands()
+            ToolbarCommands()
+            InspectorCommands()
+        }
 
         CommandGroup(replacing: .appInfo) {
             Button("About Cipher Native") { Self.showAbout() }
