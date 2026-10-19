@@ -361,6 +361,42 @@ def test_samples_api_skips_malformed_rows(server):
     ]
 
 
+# ---- native app APIs ----
+
+def test_library_api_lists_songs_with_urls_and_sample_counts(server):
+    write_analysis(server.root, "song-a", "/gone/Song A.mp3")
+    write_analysis(server.root, "song-b", "/gone/Song B.mp3")
+    a = server.root / "analysis/song-a"
+    (a / "cover.jpg").write_bytes(b"jpg")
+    (a / "report.html").write_text("<html><body>report</body></html>")
+    (a / "samples").mkdir()
+    (a / "samples/index.json").write_text(json.dumps({
+        "strategy": "curated", "samples": [{"file": "x.wav"}, {"file": "y.wav"}]}))
+
+    status, _, body = request(server, "GET", "/api/library")
+    assert status == 200
+    data = json.loads(body)
+    assert data["root"] == str(server.root)
+    songs = {s["slug"]: s for s in data["songs"]}
+    assert set(songs) == {"song-a", "song-b"}
+    assert songs["song-a"] | {"added": 0} == {
+        "slug": "song-a", "title": "Song A", "key": "C major", "bpm": 120.0, "duration": 30.0,
+        "cover_url": "/analysis/song-a/cover.jpg", "report_url": "/analysis/song-a/report.html",
+        "samples": 2, "has_lyrics": False, "added": 0,
+    }
+    assert songs["song-b"]["cover_url"] is None and songs["song-b"]["report_url"] is None
+    assert songs["song-b"]["samples"] == 0
+
+
+def test_embedded_report_has_no_nav_bar(server):
+    write_analysis(server.root, "song-a", "/gone/Song A.mp3")
+    (server.root / "analysis/song-a/report.html").write_text("<html><body>report</body></html>")
+    _, _, full = request(server, "GET", "/analysis/song-a/report.html")
+    status, _, bare = request(server, "GET", "/analysis/song-a/report.html?embed=1")
+    assert b'class="cx-nav"' in full
+    assert status == 200 and bare == b"<html><body>report</body></html>"
+
+
 def test_digitakt_pack_route_builds_a_downloadable_zip_and_rejects_bad_input(server, monkeypatch):
     import numpy as np
     import soundfile as sf

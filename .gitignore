@@ -39,3 +39,7 @@ exports/
 
 # dev app bundle for ./app.sh
 .build/
+
+# native SwiftUI app build output
+native/.build/
+native/build/

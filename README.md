@@ -49,6 +49,20 @@ On macOS the toolbar sits in the title bar next to the traffic lights and follow
 - The Mac build is only ad-hoc signed, so macOS blocks it the first time. Allow it under System Settings → Privacy & Security.
 - CI builds and smoke-tests all three on every push. To release, bump `version` in `pyproject.toml` and push a matching tag, such as `v0.2.0`. CI attaches the builds to a draft release for you to publish.
 
+### Native Mac app (experimental)
+
+`native/` holds a SwiftUI version of the app for macOS 26. It runs `serve.py` from this checkout in the background and draws the library, samples and Digitakt packs with native controls. Song reports still show the web page.
+
+```sh
+native/build.sh                      # needs Xcode; writes native/build/Cipher Native.app
+open native/build/Cipher\ Native.app
+```
+
+- The build bakes in this repo's path, so rebuild if you move the checkout. Set `CIPHER_REPO` to override it.
+- It uses the same data folder as the server: this repo, or `CIPHER_HOME` if set (`open --env CIPHER_HOME=… native/build/Cipher\ Native.app`).
+- **⌘N** analyzes a song, **⌘O** an audio file, **⌘F** searches, **⌘R** refreshes, **⌃⌘S** toggles the sidebar and **⌘1/2/3** switch areas. You can also drop audio files on the window. In Samples, Space or a double-click plays the selected sample.
+- The server log is in `~/Library/Logs/Cipher Native/server.log`.
+
 ## Digitakt packs
 
 Pick samples, choose Digitakt or Digitakt II, and click **Build pack**. You get a folder per song in `exports/<pack>/` and a zip you can drag into Elektron Transfer.

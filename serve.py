@@ -964,6 +964,25 @@ def _aggregate_samples() -> dict:
     return {"n": len(rows), "songs": songs, "stems": stems, "modes": modes, "samples": rows}
 
 
+def library_json() -> dict:
+    """Every analysed song with the URLs and counts a native client needs, plus the data
+    root so it can find sample files on disk (it runs on the same machine)."""
+    counts: dict[str, int] = {}
+    for row in _aggregate_samples()["samples"]:
+        counts[row["song_slug"]] = counts.get(row["song_slug"], 0) + 1
+    songs = []
+    for s in list_songs():
+        slug = s["slug"]
+        report = ROOT / "analysis" / slug / "report.html"
+        songs.append({
+            "slug": slug, "title": s["title"], "key": s["key"], "bpm": s["bpm"], "duration": s["duration"],
+            "cover_url": "/" + quote(s["cover"]) if s["cover"] else None,
+            "report_url": "/" + quote(s["report"]) if report.is_file() else None,
+            "samples": counts.get(slug, 0), "has_lyrics": s["has_lyrics"], "added": s["mtime"],
+        })
+    return {"root": str(ROOT), "songs": songs}
+
+
 def render_samples_browser() -> str:
     """Self-contained HTML page: fetches /api/samples on load, renders a filterable table
     with audio previews. All JS is inline so there's no build step."""
@@ -1382,11 +1401,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps({"mtime": mt}).encode())
             return
-        # report.html: regenerate if stale, then inject the HMR poll script
-        if self.path.startswith("/analysis/") and self.path.endswith("/report.html"):
+        # report.html: regenerate if stale, then inject the HMR poll script. `?embed=1` skips
+        # the nav bar and HMR poll, for the native app, which shows reports inside its own window.
+        url = urlsplit(self.path)
+        if url.path.startswith("/analysis/") and url.path.endswith("/report.html"):
             self._maybe_regenerate_report()
-            if self._serve_report_with_hmr():
+            if self._serve_report_with_hmr(bare=parse_qs(url.query).get("embed") == ["1"]):
                 return
+        if self.path == "/api/library":
+            self._send_json(200, library_json())
+            return
         # samples browser: aggregate index across all songs + browse UI
         if self.path == "/api/samples":
             body = json.dumps(_aggregate_samples()).encode("utf-8")
@@ -1478,7 +1502,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 remaining -= len(chunk)
         return True
 
-    def _serve_report_with_hmr(self) -> bool:
+    def _serve_report_with_hmr(self, bare: bool = False) -> bool:
         report_path = self._safe_static_path()
         if report_path is None or report_path.name != "report.html" or not report_path.is_file():
             return False
@@ -1486,11 +1510,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             html = report_path.read_text()
         except Exception:
             return False
-        try:
-            title = display_title(Path(json.loads((report_path.parent / "analysis.json").read_text())["input"]).stem)
-        except (OSError, ValueError, KeyError):
-            title = report_path.parent.name
-        html = _with_chrome(html, title)
+        if not bare:
+            try:
+                title = display_title(Path(json.loads((report_path.parent / "analysis.json").read_text())["input"]).stem)
+            except (OSError, ValueError, KeyError):
+                title = report_path.parent.name
+            html = _with_chrome(html, title)
         data = html.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
