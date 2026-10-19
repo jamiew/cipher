@@ -12,7 +12,7 @@ Paste a YouTube link and Cipher splits the song into stems, finds its key, chord
 
 ```bash
 ./serve.sh                     # opens http://127.0.0.1:8765 in your browser
-uv run python desktop.py       # or the same UI in a native window
+./app.sh                       # or the same UI in its own window
 ```
 
 1. Paste a YouTube link, click **Choose file**, or drop an audio file on the box. An empty library also suggests a few songs to try.

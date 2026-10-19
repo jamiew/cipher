@@ -1,7 +1,10 @@
-.PHONY: serve test check
+.PHONY: serve app test check
 
 serve:
 	./serve.sh
+
+app:
+	./app.sh
 
 test:
 	uv run pytest
