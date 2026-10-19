@@ -180,6 +180,39 @@ def test_bad_uploads_are_refused(server, name, headers):
     assert not any((server.root / "media").iterdir())
 
 
+def test_import_audio_file_copies_into_media_once_and_queues(server, tmp_path):
+    song = tmp_path / "Picked Song.flac"
+    song.write_bytes(b"fLaC fake audio")
+    first = serve.import_audio_file(song)
+    assert (server.root / "media" / "Picked Song.flac").read_bytes() == b"fLaC fake audio"
+    # picking the same file again while it runs reuses the copy and the job
+    assert serve.import_audio_file(song) == first
+    assert sorted(p.name for p in (server.root / "media").iterdir()) == ["Picked Song.flac"]
+    assert len(server.launched) == 1
+    with pytest.raises(ValueError):
+        serve.import_audio_file(tmp_path / "notes.txt")
+
+
+# ---- desktop app hooks ----
+
+def test_desktop_chrome_only_inside_the_app(server, monkeypatch):
+    _, _, body = request(server, "GET", "/")
+    assert b'class="cx-nav"' in body and b"<html data-shell" not in body
+    monkeypatch.setattr(serve, "SHELL_ACTIONS", {"open-folder": dict})
+    _, _, body = request(server, "GET", "/")
+    assert b'<html data-shell="desktop" data-os="' in body and b'class="cx-bar' in body
+
+
+def test_shell_actions_run_only_in_the_app_and_same_origin(server, monkeypatch):
+    assert request(server, "POST", "/api/shell/open-file")[0] == 404
+    monkeypatch.setattr(serve, "SHELL_ACTIONS", {"open-file": lambda: {"go": "/jobs/abc"}})
+    status, _, body = request(server, "POST", "/api/shell/open-file")
+    assert (status, json.loads(body)) == (200, {"go": "/jobs/abc"})
+    assert request(server, "POST", "/api/shell/open-file", {"Origin": "https://evil.example"})[0] == 403
+    assert request(server, "POST", "/api/shell/nope")[0] == 404
+
+
+
 def test_cross_origin_post_is_403(server):
     status, _, _ = post_analyze(server, {"url": "https://youtu.be/abc"}, {"Origin": "https://evil.example"})
     assert status == 403
