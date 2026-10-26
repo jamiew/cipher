@@ -249,6 +249,22 @@ def test_bad_more_samples_input_is_400_with_a_reason(server, body):
     assert json.loads(data)["error"]
 
 
+def test_a_star_shows_up_in_the_sample_list_and_bad_marks_are_400(server):
+    samples = server.root / "analysis/song/samples"
+    samples.mkdir()
+    (samples / "index.json").write_text(json.dumps({"strategy": "musical", "samples": [
+        {"file": "drums/a.wav", "stem": "drums", "mode": "oneshot", "start_sec": 1.0, "dur_sec": 0.2},
+        {"file": "drums/b.wav", "stem": "drums", "mode": "oneshot", "added_by": "like", "like_of": "drums/a.wav"}]}))
+    hdrs = {"Content-Type": "application/json"}
+    star = json.dumps({"song": "song", "file": "drums/a.wav", "star": True})
+    assert request(server, "POST", "/api/marks", hdrs, star)[0] == 200
+    rows = json.loads(request(server, "GET", "/api/samples")[2])["samples"]
+    assert [(r["star"], r["origin"]) for r in rows] == [(True, "curated"), (False, "like")]
+    for bad in ({"song": "song", "file": "drums/a.wav", "trim": {"start": 1, "end": 0}},
+                {"song": "song", "file": "../x.wav", "star": True}):
+        assert request(server, "POST", "/api/marks", hdrs, json.dumps(bad))[0] == 400
+
+
 def test_local_file_outside_media_and_library_is_400(server):
     (server.root / "stray.mp3").write_bytes(b"x")
     status, _, _ = post_analyze(server, {"src": str(server.root / "stray.mp3")})

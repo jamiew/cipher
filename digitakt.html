@@ -31,6 +31,7 @@
   input[type=checkbox] { accent-color:var(--accent); margin:0 }
   .linkish { margin-left:auto; border:none; background:none; color:var(--accent); cursor:default; padding:0 }
   .linkish:hover { text-decoration:underline }
+  .linkish + .linkish { margin-left:0 }
   .song h2 { font-size:13px; font-weight:600; color:var(--ink); margin:20px 4px 6px; display:flex; align-items:baseline; gap:8px }
   .song h2 small { font-size:11px; font-weight:400; color:var(--ink-faint); font-variant-numeric:tabular-nums }
   .song .rows { border:1px solid var(--group-line); border-radius:10px; overflow:hidden; background:var(--group) }
@@ -44,12 +45,17 @@
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:7px; vertical-align:0 }
   .badge { font-size:10px; padding:0 5px; border-radius:4px; margin-left:6px; vertical-align:1px }
   .badge.loop { background:var(--paper-3); color:var(--ink-soft); border:1px solid var(--rule) }
+  .badge.tag { color:var(--ink-faint); border:1px solid var(--rule-soft) }
+  .star { color:var(--gold); margin-left:6px }
   .meta { color:var(--ink-faint); white-space:nowrap; font-variant-numeric:tabular-nums }
   aside { position:sticky; top:calc(12px + var(--cx-bar, 0px)); align-self:start; display:flex; flex-direction:column; gap:20px }
+  /* the panel scrolls on its own when it's taller than the window, so Build stays reachable */
+  aside { max-height:calc(100vh - 24px - var(--cx-bar, 0px)); overflow-y:auto; overscroll-behavior:contain }
   aside h3 { margin:0 0 6px 4px; font-size:13px; font-weight:600; color:var(--ink) }
   .group { background:var(--group); border:1px solid var(--group-line); border-radius:10px }
   .group > .kv { display:flex; align-items:center; gap:12px; min-height:36px; padding:6px 12px }
-  .group > .kv + .kv, .group > .kv + .note { border-top:1px solid var(--group-line) }
+  .group > .kv[hidden] { display:none }
+  .group > .kv + .kv, .group > .kv + .note, .group > .note + .kv { border-top:1px solid var(--group-line) }
   .kv > span:first-child { flex:none }
   .kv > :last-child:not(:first-child) { margin-left:auto }
   .kv .val { color:var(--ink-soft); font-variant-numeric:tabular-nums }
@@ -83,9 +89,13 @@
   #result:empty { display:none }
   #result a { color:var(--accent) }
   #result code { font:11px ui-monospace,monospace; background:var(--paper-3); padding:1px 4px; border-radius:3px; word-break:break-all }
+  #result ul { list-style:none; margin:6px 0 0; padding:0 }
+  #result li { display:flex; gap:8px; padding:2px 0 }
+  #result li > span:first-child { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink) }
+  #result li .meta { flex:none }
   .err { color:#ff453a }
   .empty { color:var(--ink-faint); padding:2rem 8px }
-  @media (max-width: 860px) { .layout { grid-template-columns:1fr; padding:0 12px 24px } aside { position:static } header { padding:14px 12px 10px } }
+  @media (max-width: 860px) { .layout { grid-template-columns:1fr; padding:0 12px 24px } aside { position:static; max-height:none; overflow:visible } header { padding:14px 12px 10px } }
 </style></head>
 <body>
 <header class="page-title">
@@ -97,7 +107,9 @@
     <label>Song <select id="f-song" data-shortcut="filter"><option value="">All Songs</option></select></label>
     <label>Stem <select id="f-stem"><option value="">All Stems</option></select></label>
     <label><input type="checkbox" id="f-loops"> Loops only</label>
+    <label><input type="checkbox" id="f-star"> Starred</label>
     <button class="linkish" id="add-shown" type="button">Select All</button>
+    <button class="linkish" id="add-starred" type="button">Add Starred</button>
   </div>
   <div id="list"><p class="empty">Loading samples…</p></div>
 </main>
@@ -120,10 +132,27 @@
     </div>
   </div>
   <div>
+    <h3>Chains</h3>
+    <div class="group">
+      <label class="kv"><span>Chain the hits</span><input type="checkbox" id="chain-hits"></label>
+      <div class="note">One file per 64 hits. Load it in the Slice machine.</div>
+      <label class="kv"><span>Slice loops</span>
+        <select id="slices">
+          <option value="0">Off</option>
+          <option value="4">4 per bar</option>
+          <option value="8">8 per bar (8ths)</option>
+          <option value="16">16 per bar (16ths)</option>
+        </select>
+      </label>
+      <div class="note">Adds a copy of each loop cut on the beat grid.</div>
+    </div>
+  </div>
+  <div>
     <h3>Selection</h3>
     <div class="group">
       <div class="kv"><span>Samples</span><span class="val" id="count">0</span></div>
       <div class="kv"><span>Loops</span><span class="val" id="loops">0</span></div>
+      <div class="kv" id="chains-row"><span>Chains</span><span class="val" id="chains">0</span></div>
       <div class="kv"><span>Size</span><span class="val" id="size">0.0 MB</span></div>
       <div class="note" id="totals"></div>
     </div>
@@ -145,11 +174,15 @@ let SAMPLES = [], BY_KEY = new Map(), DEVICE = null, BUILT = null;
 let picked = JSON.parse(localStorage.getItem('cipher.digitakt.picked') || '[]');
 let model = localStorage.getItem('cipher.digitakt.model') || 'digitakt2';
 $('pack-name').value = localStorage.getItem('cipher.digitakt.name') || 'Cipher ' + new Date().toISOString().slice(0, 10);
+$('chain-hits').checked = localStorage.getItem('cipher.digitakt.chainHits') === '1';
+$('slices').value = localStorage.getItem('cipher.digitakt.slices') || '0';
 
 function save() {
   localStorage.setItem('cipher.digitakt.picked', JSON.stringify(picked));
   localStorage.setItem('cipher.digitakt.model', model);
   localStorage.setItem('cipher.digitakt.name', $('pack-name').value);
+  localStorage.setItem('cipher.digitakt.chainHits', $('chain-hits').checked ? '1' : '0');
+  localStorage.setItem('cipher.digitakt.slices', $('slices').value);
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function secs(s) { return s == null ? '' : s < 10 ? s.toFixed(2) + 's' : s.toFixed(1) + 's'; }
@@ -159,6 +192,33 @@ function nice(label) {
     .replace(/\s*\b(\d+)bar\b/, (_, n) => ` · ${n} bar${n === '1' ? '' : 's'}`)
     .replace(/\s*\b(\d+)bpm\b/i, ' · $1 BPM');
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+// star, trim and "similar" marks shown next to a name
+function tags(s) {
+  return (s.star ? '<span class="star" title="Starred">★</span>' : '')
+    + (s.trim ? '<span class="badge tag" title="Trimmed in the sample browser">trimmed</span>' : '')
+    + (s.origin === 'like' ? `<span class="badge tag" title="Found as similar to ${esc(s.like_of || 'another sample')}">similar</span>` : '');
+}
+
+// the Slice machine's GRID values; the backend picks the same ones
+const GRIDS = [4, 8, 16, 32, 64];
+function chainPlan(items) {
+  const out = [];
+  const hits = $('chain-hits').checked ? items.filter(s => s.mode === 'oneshot') : [];
+  const count = hits.length > 1 ? Math.ceil(hits.length / 64) : 0;
+  for (let c = 0; c < count; c++) {
+    const chunk = hits.slice(c * 64, c * 64 + 64);
+    const grid = GRIDS.find(g => g >= chunk.length);
+    // every slice is as long as the longest hit (cut at 8 s)
+    const slot = Math.min(8, Math.max(...chunk.map(s => s.dur_sec || 0)));
+    out.push({ hits: chunk.length, grid, sec: grid * slot, name: 'Hit chain' + (count > 1 ? ' ' + (c + 1) : '') });
+  }
+  const perBar = +$('slices').value;
+  if (perBar) items.filter(s => s.loop).forEach(s => {
+    const bars = +(/loop (\d+)bar/.exec(s.label) || [0, 1])[1];
+    out.push({ grid: Math.min(64, bars * perBar), sec: s.dur_sec || 0, name: nice(s.label) });
+  });
+  return out;
 }
 
 async function checkDevice() {
@@ -184,13 +244,16 @@ async function load() {
 }
 
 function shown() {
-  const song = $('f-song').value, stem = $('f-stem').value, loops = $('f-loops').checked;
-  return SAMPLES.filter(s => (!song || s.song_slug === song) && (!stem || s.stem === stem) && (!loops || s.loop));
+  const song = $('f-song').value, stem = $('f-stem').value, loops = $('f-loops').checked, star = $('f-star').checked;
+  return SAMPLES.filter(s => (!song || s.song_slug === song) && (!stem || s.stem === stem) && (!loops || s.loop) && (!star || s.star));
 }
 
 function renderList() {
   const rows = shown();
-  if (!rows.length) { $('list').innerHTML = '<p class="empty">No samples match. Analyze a song from the homepage first.</p>'; return; }
+  if (!rows.length) {
+    $('list').innerHTML = `<p class="empty">${SAMPLES.length ? 'No samples match these filters.' : 'No samples match. Analyze a song from the homepage first.'}</p>`;
+    return;
+  }
   const groups = new Map();
   rows.forEach(s => { if (!groups.has(s.song_slug)) groups.set(s.song_slug, []); groups.get(s.song_slug).push(s); });
   $('list').innerHTML = [...groups].map(([slug, list]) => {
@@ -200,7 +263,7 @@ function renderList() {
       const k = key(s), on = picked.includes(k);
       return `<div class="row${on ? ' sel' : ''}" data-k="${esc(k)}">
         <input type="checkbox" ${on ? 'checked' : ''} aria-label="add to pack">
-        <span class="name"><span class="dot" style="background:${STEM_COLORS[s.stem] || '#999'}"></span>${esc(nice(s.label))}${s.loop && !/loop/i.test(s.label) ? '<span class="badge loop">Loop</span>' : ''}</span>
+        <span class="name"><span class="dot" style="background:${STEM_COLORS[s.stem] || '#999'}"></span>${esc(nice(s.label))}${s.loop && !/loop/i.test(s.label) ? '<span class="badge loop">Loop</span>' : ''}${tags(s)}</span>
         <span class="meta">${secs(s.dur_sec)}${s.section ? ' · ' + esc(s.section) : ''}</span>
         <button class="play" data-play="${esc(k)}" aria-label="play" type="button">▶</button>
       </div>`;
@@ -218,18 +281,26 @@ function renderModel() {
 function renderPicked() {
   const items = picked.map(k => BY_KEY.get(k));
   $('picked').innerHTML = items.map(s => `<li><span class="dot" style="background:${STEM_COLORS[s.stem] || '#999'}"></span>
-    <span title="${esc(s.song_title)}">${esc(nice(s.label))} <small class="meta">${esc(s.song_title)}</small></span>
+    <span title="${esc(s.song_title)}">${esc(nice(s.label))}${tags(s)} <small class="meta">${esc(s.song_title)}</small></span>
     <button data-rm="${esc(key(s))}" aria-label="remove">✕</button></li>`).join('');
-  const secsTotal = items.reduce((a, s) => a + (s.dur_sec || 0), 0);
+  const chains = chainPlan(items);
+  const secsTotal = [...items, ...chains].reduce((a, s) => a + (s.sec ?? s.dur_sec ?? 0), 0);
   const mb = secsTotal * 48000 * 2 * (model === 'digitakt' ? 1 : 2) / 1048576;
   const loops = items.filter(s => s.loop).length;
   $('count').textContent = items.length;
   const sub = document.querySelector('.cx-bar .cx-subtitle');
   if (sub) sub.textContent = `${items.length} selected`;
   $('loops').textContent = loops;
+  $('chains').textContent = chains.length;
+  $('chains-row').hidden = !$('chain-hits').checked && !+$('slices').value;
   $('size').textContent = `${mb.toFixed(1)} MB`;
-  $('totals').textContent = items.length ? '' : 'Click samples on the left to add them.';
-  $('totals').hidden = !!items.length;
+  // one line per chain kind; loops with the same name share a line
+  const lines = new Map();
+  chains.forEach(c => { const l = `${esc(c.name)}${c.hits ? ` (${c.hits} hits)` : ''}: set GRID to ${c.grid}`; lines.set(l, (lines.get(l) || 0) + 1); });
+  $('totals').innerHTML = !items.length ? 'Click samples on the left to add them.'
+    : [...lines].map(([l, n]) => n > 1 ? `${l} (×${n})` : l).join('<br>');
+  $('totals').hidden = !$('totals').innerHTML;
+  $('add-starred').disabled = !SAMPLES.some(s => s.star && !picked.includes(key(s)));
   $('build').disabled = !items.length;
   $('send').disabled = !(BUILT && DEVICE);
   $('send').title = !DEVICE ? 'Connect a Digitakt over USB' : !BUILT ? 'Build the pack first' : '';
@@ -260,16 +331,19 @@ $('player').addEventListener('ended', clearPlaying);
 // Esc (see ui_common) pauses the player
 addEventListener('cipher:stop', clearPlaying);
 $('picked').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) toggle(b.dataset.rm); });
-['f-song', 'f-stem', 'f-loops'].forEach(id => $(id).addEventListener('change', renderList));
-$('add-shown').addEventListener('click', () => {
-  shown().forEach(s => { if (!picked.includes(key(s))) picked.push(key(s)); });
-  BUILT = null; renderList(); renderPicked();
-});
+['f-song', 'f-stem', 'f-loops', 'f-star'].forEach(id => $(id).addEventListener('change', renderList));
+const addAll = list => {
+  list.forEach(s => { if (!picked.includes(key(s))) picked.push(key(s)); });
+  BUILT = null; $('result').textContent = '';
+  renderList(); renderPicked();
+};
+$('add-shown').addEventListener('click', () => addAll(shown()));
+$('add-starred').addEventListener('click', () => addAll(SAMPLES.filter(s => s.star)));
 $('model').addEventListener('click', e => {
   const b = e.target.closest('[data-model]');
   if (b) { model = b.dataset.model; BUILT = null; renderModel(); renderPicked(); }
 });
-$('pack-name').addEventListener('input', () => { BUILT = null; renderPicked(); });
+['pack-name', 'chain-hits', 'slices'].forEach(id => $(id).addEventListener('input', () => { BUILT = null; renderPicked(); }));
 
 async function post(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -283,9 +357,14 @@ $('build').addEventListener('click', async () => {
   $('result').textContent = '';
   try {
     const items = picked.map(k => { const s = BY_KEY.get(k); return { song: s.song_slug, file: s.file }; });
-    BUILT = await post('/api/digitakt/pack', { name: $('pack-name').value, model, items });
-    const loops = BUILT.samples.filter(s => s.loop).length;
-    $('result').innerHTML = `Built ${BUILT.samples.length} samples (${loops} loops) for ${esc(BUILT.model)}.<br>
+    BUILT = await post('/api/digitakt/pack', {
+      name: $('pack-name').value, model, items,
+      chain_hits: $('chain-hits').checked, slices_per_bar: +$('slices').value,
+    });
+    const samples = BUILT.samples.filter(s => s.kind !== 'chain'), chains = BUILT.samples.filter(s => s.kind === 'chain');
+    const loops = samples.filter(s => s.loop).length;
+    $('result').innerHTML = `Built ${samples.length} samples (${loops} loop${loops === 1 ? '' : 's'})${chains.length ? ` and ${chains.length} chain${chains.length > 1 ? 's' : ''}` : ''} for ${esc(BUILT.model)}.
+      ${chains.length ? '<ul>' + chains.map(c => `<li><span title="${esc(c.path)}">${esc(c.name)}</span><span class="meta">set GRID to ${c.slices}</span></li>`).join('') + '</ul>' : '<br>'}
       <a href="${esc(BUILT.zip_url)}" download>Download zip</a> · folder <code>${esc(BUILT.dir)}</code>`;
   } catch (err) {
     $('result').innerHTML = `<span class="err">${esc(err.message)}</span>`;

@@ -3,6 +3,7 @@ analyzed songs and a form to kick off a new analysis from a youtube URL."""
 
 import http.server
 import html
+import io
 import json
 import os
 import platform
@@ -19,6 +20,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+import marks
 from fs_utils import CODE_ROOT, DATA_ROOT, resolve_stored_input
 from job_store import ACTIVE_STATUSES, job_path, load_jobs, process_exists, save_job, stop_process_group
 from ui_common import FAVICON_SVG, display_title, nav_bar
@@ -30,6 +32,7 @@ JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 MORE_SAMPLES_LOCK = threading.Lock()
 MAX_REQUEST_BYTES = 64 * 1024
+REGION_PAD_SEC = 4.0  # stem audio around a sample that the trim bar can reach into
 MAX_UPLOAD_BYTES = 500_000_000
 AUDIO_EXTENSIONS = {".aac", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".mp4", ".ogg", ".opus", ".wav", ".webm"}
 # shown on an empty library so a first run has something to click
@@ -1197,6 +1200,7 @@ def _aggregate_samples() -> dict:
     """Walk analysis/*/samples/index.json and collect every sample row into one list.
     Each row gets `song_slug` + a serveable `audio_url` so the browser can preview directly."""
     rows: list[dict] = []
+    saved = marks.load(ROOT / "analysis")
     for idx_path in sorted((ROOT / "analysis").glob("*/samples/index.json")):
         song_slug = idx_path.parent.parent.name
         try:
@@ -1220,6 +1224,11 @@ def _aggregate_samples() -> dict:
             row = dict(e)
             row["song_slug"] = song_slug
             row["audio_url"] = f"/analysis/{song_slug}/samples/{e['file']}"
+            # your edits ride along; the original row is untouched
+            mark = saved.get(marks.key(song_slug, e["file"]), {})
+            row["star"] = bool(mark.get("star"))
+            row["trim"] = mark.get("trim")
+            row["origin"] = e.get("added_by") or "curated"
             rows.append(row)
     # collect facet values for filter UI
     songs = sorted({r["song_slug"] for r in rows})
@@ -1275,7 +1284,8 @@ def render_samples_browser() -> str:
     background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 12'%3E%3Cpath d='M1.5 4.5 4 2l2.5 2.5M1.5 7.5 4 10l2.5-2.5' fill='none' stroke='%238a8e9b' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat:no-repeat; background-position:right 6px center; background-size:8px 12px; }
   .pop-btn { padding:0 10px; }
-  .pop-btn.on { color:var(--accent); border-color:color-mix(in srgb, var(--accent) 50%, var(--rule)); }
+  .pop-btn.on, .pop-btn[aria-pressed=true] { color:var(--accent); border-color:color-mix(in srgb, var(--accent) 50%, var(--rule)); }
+  .pop-btn:disabled { opacity:0.5; }
   .more { position:relative; }
   .more-pop { position:absolute; top:calc(100% + 6px); left:0; z-index:20; display:grid; grid-template-columns:max-content auto; gap:8px 12px; align-items:center;
     min-width:240px; padding:12px 14px; background:var(--paper); border:1px solid var(--rule); border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,0.18); }
@@ -1339,6 +1349,35 @@ def render_samples_browser() -> str:
   #playerbar audio { width:min(520px,70vw); height:32px; }
   #now { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1; font-weight:500; }
   #now.idle { color:var(--ink-faint); font-weight:400; }
+  .star { width:18px; height:18px; padding:0; margin-left:4px; border:0; border-radius:50%; background:none; color:var(--ink-faint); font-size:13px; line-height:18px; vertical-align:middle; }
+  .star:hover { background:color-mix(in srgb, var(--ink) 8%, transparent); }
+  .star.on { color:var(--gold); }
+  tbody tr.sel .star { color:rgba(255,255,255,0.85); }
+  tbody tr.sel .star.on { color:#ffd27a; }
+  .tag { display:inline-block; margin-right:5px; padding:0 4px; border-radius:4px; font-size:10px; line-height:14px; color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  tbody tr.sel .tag { color:#fff; background:rgba(255,255,255,0.22); }
+
+  /* trim bar: the stem around the selected sample, with drag handles for its edges */
+  body.trim-on { padding-bottom:140px; }
+  #trimbar { position:fixed; left:0; right:0; bottom:52px; z-index:30; display:flex; gap:14px; align-items:center; height:76px; padding:8px 16px; box-sizing:border-box;
+    background:color-mix(in srgb, var(--paper-2) 78%, transparent); -webkit-backdrop-filter:saturate(180%) blur(24px); backdrop-filter:saturate(180%) blur(24px);
+    border-top:1px solid var(--rule); color:var(--ink); }
+  html[data-shell=desktop] body #trimbar { left:var(--cx-side, 0px); }
+  #trimbar[hidden] { display:none; }
+  #trimbar.loading .tw { opacity:0.45; }
+  .tw { position:relative; flex:1; min-width:0; height:100%; touch-action:none; }
+  .tw canvas { display:block; width:100%; height:100%; }
+  .th { position:absolute; top:0; bottom:0; width:14px; margin-left:-7px; cursor:ew-resize; outline:none; touch-action:none; }
+  .th::before { content:''; position:absolute; left:6px; top:0; bottom:0; width:2px; background:var(--accent); }
+  .th::after { content:''; position:absolute; left:2px; top:0; width:10px; height:12px; border-radius:3px; background:var(--accent); }
+  #th-b::after { top:auto; bottom:0; }
+  .th:focus-visible::after { box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent); }
+  .snap { position:absolute; top:16px; transform:translateX(-50%); padding:0 5px; border-radius:4px; font-size:10px; line-height:15px; white-space:nowrap;
+    color:var(--on-accent); background:var(--accent); pointer-events:none; opacity:0; transition:opacity .4s; }
+  .snap.show { opacity:1; transition:none; }
+  .tctl { display:flex; flex-direction:column; gap:6px; align-items:flex-end; font-size:11px; color:var(--ink-soft); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .tctl .btns { display:flex; gap:6px; }
+  #tprobe { display:none; }
 
   .info-pop { position:fixed; z-index:50; max-width:460px; max-height:60vh; overflow:auto; background:var(--paper); color:var(--ink); border:1px solid var(--rule); border-radius:10px; padding:10px 12px;
     box-shadow:0 10px 30px rgba(0,0,0,0.22); font:11px/1.4 ui-monospace, Menlo, monospace; white-space:pre-wrap; }
@@ -1347,6 +1386,9 @@ def render_samples_browser() -> str:
   .info-pop .kv b { font-weight:500; color:var(--ink-soft); }
   .info-pop .kv span { color:var(--ink); word-break:break-word; }
   .info-pop .raw { font-size:10px; color:var(--ink-soft); }
+  .info-pop button.link { grid-column:1 / -1; justify-self:start; padding:0; border:0; background:none; color:var(--accent); font:inherit; text-align:left; }
+  .info-pop button.link:hover { text-decoration:underline; }
+  .info-pop button.link:disabled { color:var(--ink-faint); text-decoration:none; }
   @media (max-width: 700px) {
     main { padding:10px 8px 0; }
     .filters { position:static; gap:8px; padding:8px 0; }
@@ -1359,7 +1401,7 @@ def render_samples_browser() -> str:
     td { height:44px; }
     th { top:var(--cx-bar, 0px); }
     th:nth-child(n+8),td:nth-child(n+8) { display:none; }
-    th:nth-child(1),td:nth-child(1) { width:44px; }
+    th:nth-child(1),td:nth-child(1) { width:66px; }
     th:nth-child(2),td:nth-child(2) { width:35%; }
     .preview { width:36px; height:36px; line-height:36px; font-size:11px; }
     .score-bar { display:none; }
@@ -1373,6 +1415,7 @@ def render_samples_browser() -> str:
   <label>Song <select id="f-song"><option value="">All Songs</option></select></label>
   <label>Stem <select id="f-stem"><option value="">All Stems</option></select></label>
   <label>Type <select id="f-mode"><option value="">All Types</option></select></label>
+  <label>Found <select id="f-origin"><option value="">Any Way</option><option value="curated">First cut</option><option value="more">More</option><option value="like">Similar</option></select></label>
   <label>Sort <select id="f-sort">
     <option value="score">Score</option>
     <option value="transient_quality">Attack</option>
@@ -1382,6 +1425,7 @@ def render_samples_browser() -> str:
     <option value="dur_sec">Length</option>
     <option value="bpm">BPM</option>
   </select></label>
+  <button type="button" class="pop-btn" id="f-star" aria-pressed="false" title="Show only starred samples">★ Starred</button>
   <div class="more">
     <button type="button" class="pop-btn" id="more-btn" aria-haspopup="true" aria-expanded="false" aria-controls="more-pop">More Filters</button>
     <div class="more-pop" id="more-pop" hidden>
@@ -1414,6 +1458,19 @@ def render_samples_browser() -> str:
 </table>
 <div id="info-pop" class="info-pop" style="display:none"></div>
 </main>
+<div id="trimbar" class="loading" hidden>
+  <div class="tw" id="tw" title="Drag an edge to trim. Hold Option for free moves. Left and right arrows nudge by a 16th note, with Shift by 1 ms.">
+    <canvas id="tcv"></canvas>
+    <div class="th" id="th-a" role="slider" tabindex="0" aria-label="Trim start"></div>
+    <div class="th" id="th-b" role="slider" tabindex="0" aria-label="Trim end"></div>
+    <span class="snap" id="tsnap"></span>
+  </div>
+  <div class="tctl">
+    <span id="tread"></span>
+    <span class="btns"><button type="button" class="pop-btn" id="tloop" aria-pressed="false" title="Loop the trimmed part">Loop</button><button type="button" class="pop-btn" id="treset" title="Go back to the original edges">Reset</button></span>
+  </div>
+  <span id="tprobe"></span>
+</div>
 <footer id="playerbar"><span id="now" class="idle">Choose a sample</span><audio id="player" controls preload="none"></audio></footer>
 <script>
 // the filters wrap onto more lines on narrow windows; keep the sticky table header just below them
@@ -1423,8 +1480,12 @@ const TITLES = __TITLES__;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
 const songTitle = slug => TITLES[slug] || slug;
 const TYPES = { oneshot: 'One-shot', loop: 'Loop', phrase: 'Phrase', vocal_phrase: 'Vocal phrase' };
+const ORIGINS = { curated: 'First cut', more: 'More', whole: 'More', like: 'Similar' };
 const human = v => { const s = String(v || '').replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
 const typeName = v => TYPES[v] || human(v);
+const shortName = f => String(f || '').split('/').pop().replace('.wav', '');
+// length after the saved trim
+const lenOf = r => r.trim ? r.trim.end - r.trim.start : r.dur_sec;
 const $ = id => document.getElementById(id);
 let DATA = null, SEL = null;
 async function load() {
@@ -1455,7 +1516,8 @@ function extraFilters() {
   $('more-btn').classList.toggle('on', n > 0);
 }
 function refresh() {
-  const song = $('f-song').value, stem = $('f-stem').value, mode = $('f-mode').value;
+  const song = $('f-song').value, stem = $('f-stem').value, mode = $('f-mode').value, origin = $('f-origin').value;
+  const starred = $('f-star').getAttribute('aria-pressed') === 'true';
   const minS = parseFloat($('f-score').value) || 0;
   const maxL = parseFloat($('f-maxlen').value);
   const db = $('f-downbeats').checked;
@@ -1466,45 +1528,71 @@ function refresh() {
     if (song && r.song_slug !== song) return false;
     if (stem && r.stem !== stem) return false;
     if (mode && r.mode !== mode) return false;
+    if (starred && !r.star) return false;
+    if (origin && (origin === 'more' ? !['more', 'whole'].includes(r.origin) : r.origin !== origin)) return false;
     if ((r.score||0) < minS) return false;
-    if (!isNaN(maxL) && (r.dur_sec||0) > maxL) return false;
+    if (!isNaN(maxL) && (lenOf(r)||0) > maxL) return false;
     if (db && !(r.downbeats_in_sample && r.downbeats_in_sample.length)) return false;
     if (q && ![songTitle(r.song_slug), r.stem, typeName(r.mode), r.key, r.section].join(' ').toLowerCase().includes(q)) return false;
     return true;
   });
-  rows.sort((a,b) => (b[sortK]||0) - (a[sortK]||0));
+  const val = r => sortK === 'dur_sec' ? lenOf(r) : r[sortK];
+  rows.sort((a,b) => (val(b)||0) - (val(a)||0));
   setCount(rows.length, DATA.samples.length);
   const tb = $('tb');
   if (!rows.length) {
     tb.innerHTML = `<tr><td class="empty" colspan="14">${DATA.samples.length ? 'No samples match these filters.' : 'No samples yet. Analyze a song from the library first.'}</td></tr>`;
     return;
   }
-  const player = $('player');
-  tb.innerHTML = rows.map(r => {
-    const widthScore = Math.max(2, Math.round((r.score||0) * 40));
-    const title = esc(songTitle(r.song_slug)), stemName = human(r.stem);
-    // download filename: <song>_<stem>_<mode>_<basename> keeps it identifiable on disk
-    const base = (r.file||'').split('/').pop();
-    const dlName = esc(`${r.song_slug}_${r.stem||'x'}_${r.mode||'x'}_${base}`);
-    const playing = player.dataset.src === r.audio_url && !player.paused;
-    return `<tr data-i="${r._i}"${SEL === r._i ? ' class="sel" aria-selected="true"' : ''}>
-      <td><button class="preview${playing ? ' playing' : ''}" data-src="${esc(r.audio_url)}" data-name="${title} · ${esc(stemName)}" aria-label="Play ${title} ${esc(stemName)}">▶</button></td>
-      <td class="song" title="${title}">${title}</td>
-      <td class="stem-${esc(r.stem||'')}"><i class="dot"></i>${esc(stemName)}</td>
-      <td class="dim">${esc(typeName(r.mode))}${r.bars?' · '+r.bars+(r.bars==1?' bar':' bars'):''}</td>
-      <td class="num"><span class="score-bar" style="width:${widthScore}px"></span>${num(r.score)}</td>
-      <td class="num">${num(r.dur_sec)} s</td>
-      <td class="num">${num(r.bpm,0)}</td>
-      <td>${esc(r.key||'')}</td>
-      <td class="dim">${esc(r.section||'')}</td>
-      <td class="num">${num(r.transient_quality)}</td>
-      <td class="num">${num(r.tail_quality)}</td>
-      <td class="num">${num(r.novelty)}</td>
-      <td class="num">${r.dup_cluster_size||''}</td>
-      <td><a class="icon-btn" href="${esc(r.audio_url)}" download="${dlName}" title="Download" aria-label="Download">⬇</a><button class="icon-btn" data-info="${r._i}" title="Details" aria-label="Details">ⓘ</button></td>
-    </tr>`;
-  }).join('');
+  tb.innerHTML = rows.map(rowHtml).join('');
 }
+function rowHtml(r) {
+  const widthScore = Math.max(2, Math.round((r.score||0) * 40));
+  const title = esc(songTitle(r.song_slug)), stemName = esc(human(r.stem));
+  // download filename: <song>_<stem>_<mode>_<basename> keeps it identifiable on disk
+  const base = (r.file||'').split('/').pop();
+  const dlName = esc(`${r.song_slug}_${r.stem||'x'}_${r.mode||'x'}_${base}`);
+  const trimmed = r.trim ? `<span class="tag" title="Trimmed. The original is ${num(r.dur_sec)} s.">trimmed</span>` : '';
+  return `<tr data-i="${r._i}"${SEL === r._i ? ' class="sel" aria-selected="true"' : ''}>
+    <td><button class="preview${isPlaying(r._i) ? ' playing' : ''}" data-play="${r._i}" aria-label="Play ${title} ${stemName}">▶</button><button class="star${r.star ? ' on' : ''}" data-star="${r._i}" aria-pressed="${!!r.star}" title="Star (S)" aria-label="Star ${title} ${stemName}">${r.star ? '★' : '☆'}</button></td>
+    <td class="song" title="${title}">${title}</td>
+    <td class="stem-${esc(r.stem||'')}"><i class="dot"></i>${stemName}</td>
+    <td class="dim">${esc(typeName(r.mode))}${r.bars?' · '+r.bars+(r.bars==1?' bar':' bars'):''}</td>
+    <td class="num"><span class="score-bar" style="width:${widthScore}px"></span>${num(r.score)}</td>
+    <td class="num">${trimmed}${num(lenOf(r))} s</td>
+    <td class="num">${num(r.bpm,0)}</td>
+    <td>${esc(r.key||'')}</td>
+    <td class="dim">${esc(r.section||'')}</td>
+    <td class="num">${num(r.transient_quality)}</td>
+    <td class="num">${num(r.tail_quality)}</td>
+    <td class="num">${num(r.novelty)}</td>
+    <td class="num">${r.dup_cluster_size||''}</td>
+    <td><a class="icon-btn" href="${esc(r.audio_url)}" download="${dlName}" title="Download" aria-label="Download">⬇</a><button class="icon-btn" data-info="${r._i}" title="Details" aria-label="Details">ⓘ</button></td>
+  </tr>`;
+}
+const rowEl = i => $('tb').querySelector(`tr[data-i="${i}"]`);
+function updateRow(i) { const tr = rowEl(i); if (tr) tr.outerHTML = rowHtml(DATA.samples[i]); }
+
+// stars and trims live in the library's marks file
+async function postMark(r, change) {
+  const res = await fetch('/api/marks', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ song: r.song_slug, file: r.file, ...change }) });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.error || res.statusText);
+  return out;
+}
+function paintStar(i) {
+  const b = $('tb').querySelector(`button[data-star="${i}"]`), on = !!DATA.samples[i].star;
+  if (!b) return;
+  b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? '★' : '☆';
+}
+async function toggleStar(i) {
+  const r = DATA.samples[i], want = !r.star;
+  r.star = want; paintStar(i);
+  try { r.star = (await postMark(r, { star: want })).star; } catch (e) { r.star = !want; }
+  paintStar(i);
+}
+
 // info popover: full metadata dump for a single row, anchored to the (i) button
 const pop = $('info-pop');
 function fmtVal(v) {
@@ -1516,6 +1604,15 @@ function fmtVal(v) {
 }
 function showInfo(idx, anchor) {
   const r = DATA.samples[idx];
+  // how Cipher found it, and your edits
+  let found = `<b>found by</b><span>${esc(ORIGINS[r.origin] || human(r.origin))}</span>`;
+  if (r.star) found += '<b>starred</b><span>yes</span>';
+  if (r.trim) found += `<b>trim</b><span>${num(r.trim.start, 3)} to ${num(r.trim.end, 3)} s</span>`;
+  if (r.like_of) {
+    const parent = DATA.samples.find(s => s.song_slug === r.song_slug && s.file === r.like_of);
+    const shown = parent && rowEl(parent._i);
+    found += `<button type="button" class="link" data-parent="${parent ? parent._i : ''}"${shown ? '' : ' disabled title="Not in the list right now"'}>Similar to ${esc(shortName(r.like_of))}</button>`;
+  }
   // group keys by category for legibility
   const groups = {
     'Source': ['song_slug','stem','mode','bars','grid','file','source_file','source_song','section'],
@@ -1525,7 +1622,7 @@ function showInfo(idx, anchor) {
     'Similar takes': ['dup_cluster_size','representative_of','loopable_variant'],
     'Downbeats': ['downbeats_in_sample'],
   };
-  let html = '';
+  let html = `<h4>Found</h4><div class="kv">${found}</div>`;
   for (const [g, keys] of Object.entries(groups)) {
     const rows = keys.filter(k => r[k] !== undefined && r[k] !== null && r[k] !== '').map(k => `<b>${k}</b><span>${esc(fmtVal(r[k]))}</span>`).join('');
     if (rows) html += `<h4>${g}</h4><div class="kv">${rows}</div>`;
@@ -1536,32 +1633,289 @@ function showInfo(idx, anchor) {
   pop.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 480)) + 'px';
   pop.style.top = Math.min(rect.bottom + 4, window.innerHeight - 100) + 'px';
 }
+
+// playback: Web Audio over the stem window when it loads (so the trim can change live), else the <audio> element
 const player = $('player');
+let AC = null, WA = null, PENDING = null, RAF = 0;
+const getAC = () => AC || (AC = new AudioContext());
+const isPlaying = i => PENDING === i || (WA && WA.i === i) || (player.dataset.i === String(i) && !player.paused);
 const clearPlaying = () => document.querySelectorAll('.preview.playing').forEach(b => b.classList.remove('playing'));
-function play(btn) {
+function stopAll() {
+  player.pause();
+  PENDING = null;
+  if (WA) { WA.src.onended = null; try { WA.src.stop(); } catch (e) {} WA = null; }
+  cancelAnimationFrame(RAF);
   clearPlaying();
-  if (player.dataset.src === btn.dataset.src && !player.paused) { player.pause(); return; }
-  player.src = btn.dataset.src;
-  player.dataset.src = btn.dataset.src;
-  $('now').textContent = btn.dataset.name;
+  drawTrim();
+}
+async function play(i) {
+  if (isPlaying(i)) { stopAll(); return; }
+  stopAll();
+  getAC().resume().catch(() => {});  // inside the click, so the browser allows sound
+  const r = DATA.samples[i];
+  $('now').textContent = `${songTitle(r.song_slug)} · ${human(r.stem)}`;
   $('now').classList.remove('idle');
-  btn.classList.add('playing');
+  PENDING = i;
+  const btn = $('tb').querySelector(`button[data-play="${i}"]`);
+  if (btn) btn.classList.add('playing');
+  const d = await loadRegion(r);
+  if (PENDING !== i) return;  // stopped or another sample started meanwhile
+  PENDING = null;
+  if (d) { startWA(i, d); return; }
+  player.src = r.audio_url;
+  player.dataset.i = i;
   player.play().catch(() => {});
 }
+function startWA(i, d) {
+  const r = DATA.samples[i];
+  const t = TR && TR.i === i ? TR : { ...edgesOf(r), loop: r.mode === 'loop' };
+  const off = -d.reg.start, src = AC.createBufferSource();
+  src.buffer = d.buf;
+  src.connect(AC.destination);
+  src.loop = t.loop; src.loopStart = t.a + off; src.loopEnd = t.b + off;
+  if (t.loop) src.start(0, t.a + off); else src.start(0, t.a + off, t.b - t.a);
+  WA = { i, src, pos: t.a + off, at: AC.currentTime };
+  src.onended = () => { if (WA && WA.src === src) { WA = null; clearPlaying(); drawTrim(); } };
+  cancelAnimationFrame(RAF);
+  RAF = requestAnimationFrame(tick);
+}
+// follow the play position for the playhead, wrapping like the source node does
+function tick() {
+  if (!WA) return;
+  const now = AC.currentTime, s = WA.src;
+  WA.pos += now - WA.at; WA.at = now;
+  if (s.loop && s.loopEnd > s.loopStart && WA.pos >= s.loopEnd) WA.pos = s.loopStart + (WA.pos - s.loopEnd) % (s.loopEnd - s.loopStart);
+  if (TR && TR.i === WA.i) drawTrim();
+  RAF = requestAnimationFrame(tick);
+}
+
+// the stem around a sample, decoded once, plus its hits for snapping
+const REGIONS = new Map();
+function loadRegion(r) {
+  if (!REGIONS.has(r._i)) {
+    REGIONS.set(r._i, (async () => {
+      const res = await fetch(`/api/samples/region?song=${encodeURIComponent(r.song_slug)}&file=${encodeURIComponent(r.file)}`);
+      if (!res.ok) return null;
+      const reg = await res.json();
+      const wav = await fetch(reg.wav_url);
+      if (!wav.ok) return null;
+      const buf = await getAC().decodeAudioData(await wav.arrayBuffer());
+      const mono = new Float32Array(buf.length);
+      for (let c = 0; c < buf.numberOfChannels; c++) {
+        const ch = buf.getChannelData(c);
+        for (let k = 0; k < ch.length; k++) mono[k] += ch[k] / buf.numberOfChannels;
+      }
+      return { reg, buf, mono, onsets: findOnsets(mono, buf.sampleRate, reg.start) };
+    })().catch(() => null));
+    // keep a few windows; each is a few MB once decoded
+    if (REGIONS.size > 8) REGIONS.delete(REGIONS.keys().next().value);
+  }
+  return REGIONS.get(r._i);
+}
+// hits: peaks in how fast the loudness rises
+function findOnsets(m, sr, t0) {
+  const hop = 256, win = 512, n = Math.max(0, Math.floor((m.length - win) / hop));
+  const rms = new Float32Array(n), flux = new Float32Array(n);
+  for (let k = 0; k < n; k++) {
+    let s = 0;
+    for (let j = k * hop; j < k * hop + win; j++) s += m[j] * m[j];
+    rms[k] = Math.sqrt(s / win);
+  }
+  let top = 0;
+  for (let k = 1; k < n; k++) { flux[k] = Math.max(0, rms[k] - rms[k - 1]); top = Math.max(top, flux[k]); }
+  const out = [], gap = Math.round(0.05 * sr / hop);
+  let last = -gap;
+  for (let k = 1; k < n - 1; k++) {
+    const f = flux[k];
+    if (f < 0.08 * top || f < flux[k - 1] || f < flux[k + 1] || k - last < gap) continue;
+    let s = 0, c = 0;
+    for (let j = Math.max(0, k - 10); j < Math.min(n, k + 11); j++) { s += flux[j]; c++; }
+    if (f < 1.5 * s / c) continue;
+    last = k;
+    out.push(t0 + (k * hop + win - hop) / sr);  // where the new, louder audio starts
+  }
+  return out;
+}
+
+// trim bar for the selected row: times are seconds from the original sample start
+let TR = null, DRAG = null, EDGE = 'b', saveT = 0, flashT = 0;
+const tw = $('tw'), bar = $('trimbar');
+const edgesOf = r => r.trim ? { a: r.trim.start, b: r.trim.end } : { a: 0, b: r.dur_sec };
+const isOrig = (r, a, b) => Math.abs(a) < 0.0005 && Math.abs(b - r.dur_sec) < 0.0005;
+function showTrim(i) {
+  if (TR && TR.i === i) return;
+  TR = null;
+  bar.classList.add('loading');
+  if (i == null) { bar.hidden = true; document.body.classList.remove('trim-on'); return; }
+  const r = DATA.samples[i];
+  loadRegion(r).then(d => {
+    if (SEL !== i || (TR && TR.i === i)) return;
+    if (!d) { bar.hidden = true; document.body.classList.remove('trim-on'); return; }
+    TR = { i, ...d, ...edgesOf(r), loop: r.mode === 'loop', peaks: null };
+    $('tloop').setAttribute('aria-pressed', String(TR.loop));
+    bar.hidden = false; bar.classList.remove('loading'); document.body.classList.add('trim-on');
+    drawTrim();
+  });
+}
+const span = () => TR.reg.end - TR.reg.start;
+const xAt = t => (t - TR.reg.start) / span() * tw.clientWidth;
+const tAt = x => TR.reg.start + Math.min(Math.max(x / tw.clientWidth, 0), 1) * span();
+function cssColor(v) { const p = $('tprobe'); p.style.color = `var(${v})`; return getComputedStyle(p).color; }
+function drawTrim() {
+  if (!TR || bar.hidden) return;
+  const cv = $('tcv'), w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  if (!TR.peaks || TR.peaks.length !== w * 2) {
+    // min/max per pixel, scaled so quiet stems still show
+    const m = TR.mono, per = m.length / w, p = new Float32Array(w * 2);
+    let top = 1e-4;
+    for (let x = 0; x < w; x++) {
+      let lo = 0, hi = 0;
+      for (let j = Math.floor(x * per), e = Math.min(m.length, Math.floor((x + 1) * per)); j < e; j++) { if (m[j] < lo) lo = m[j]; if (m[j] > hi) hi = m[j]; }
+      p[2 * x] = lo; p[2 * x + 1] = hi; top = Math.max(top, -lo, hi);
+    }
+    for (let k = 0; k < p.length; k++) p[k] /= top;
+    TR.peaks = p;
+  }
+  const g = cv.getContext('2d'), p = TR.peaks, mid = h / 2, amp = h / 2 - 1;
+  const accent = cssColor('--accent'), faint = cssColor('--ink-faint'), ink = cssColor('--ink');
+  const xa = xAt(TR.a), xb = xAt(TR.b);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.globalAlpha = 0.12; g.fillStyle = accent; g.fillRect(xa, 0, xb - xa, h);
+  const wave = (from, to) => { for (let x = Math.max(0, Math.floor(from)); x < Math.min(w, Math.ceil(to)); x++) g.fillRect(x, mid - p[2 * x + 1] * amp, 1, Math.max(1, (p[2 * x + 1] - p[2 * x]) * amp)); };
+  g.globalAlpha = 0.4; g.fillStyle = faint; wave(0, w);
+  g.globalAlpha = 1; g.fillStyle = accent; wave(xa, xb);
+  // beats as small ticks along the bottom
+  g.globalAlpha = 0.7; g.fillStyle = faint;
+  (TR.reg.beats || []).forEach(t => g.fillRect(Math.round(xAt(t)), h - 5, 1, 5));
+  // the original sample's edges
+  g.globalAlpha = 0.5; g.strokeStyle = ink; g.lineWidth = 1; g.setLineDash([3, 3]);
+  g.beginPath();
+  [0, DATA.samples[TR.i].dur_sec].forEach(t => { const x = Math.round(xAt(t)) + 0.5; g.moveTo(x, 0); g.lineTo(x, h); });
+  g.stroke(); g.setLineDash([]);
+  if (WA && WA.i === TR.i) {
+    g.globalAlpha = 1; g.fillStyle = ink;
+    g.fillRect(Math.round(xAt(WA.pos + TR.reg.start)) - 0.75, 0, 1.5, h);
+  }
+  g.globalAlpha = 1;
+  const r = DATA.samples[TR.i];
+  $('th-a').style.left = xa + 'px'; $('th-b').style.left = xb + 'px';
+  $('th-a').setAttribute('aria-valuetext', `${TR.a.toFixed(3)} seconds`);
+  $('th-b').setAttribute('aria-valuetext', `${TR.b.toFixed(3)} seconds`);
+  $('tread').textContent = `${TR.a.toFixed(3)} to ${TR.b.toFixed(3)} s · ${(TR.b - TR.a).toFixed(3)} s`;
+  $('treset').disabled = isOrig(r, TR.a, TR.b);
+}
+// nearest zero crossing of the mono mix within 5 ms, so edges don't click
+function zeroCross(t) {
+  const m = TR.mono, sr = TR.buf.sampleRate, at = Math.round((t - TR.reg.start) * sr), reach = Math.round(0.005 * sr);
+  for (let k = 0; k <= reach; k++) {
+    for (const j of [at - k, at + k]) {
+      if (j >= 0 && j + 1 < m.length && (m[j] <= 0) !== (m[j + 1] <= 0)) return TR.reg.start + (Math.abs(m[j]) <= Math.abs(m[j + 1]) ? j : j + 1) / sr;
+    }
+  }
+  return t;
+}
+// snap to the nearest beat, hit or original edge within 8 px, then to a zero crossing
+function snapAt(t, free) {
+  if (free) return { t: zeroCross(t), label: 'free' };
+  let best = 8 * span() / tw.clientWidth, to = null, label = '';
+  const near = (list, name) => list.forEach(c => { const d = Math.abs(c - t); if (d < best) { best = d; to = c; label = name; } });
+  near(TR.reg.beats || [], 'beat');
+  near(TR.onsets, 'hit');
+  near([0, DATA.samples[TR.i].dur_sec], 'edge');
+  if (label === 'edge') return { t: to, label };
+  return { t: zeroCross(to === null ? t : to), label };
+}
+function flash(text) {
+  const s = $('tsnap');
+  clearTimeout(flashT);
+  if (!text) { s.classList.remove('show'); return; }
+  s.textContent = text; s.style.left = xAt(TR[EDGE]) + 'px'; s.classList.add('show');
+  flashT = setTimeout(() => s.classList.remove('show'), 700);
+}
+function setEdge(h, t) {
+  if (h === 'a') TR.a = Math.min(Math.max(t, TR.reg.start, TR.b - 64), TR.b - 0.01);
+  else TR.b = Math.max(Math.min(t, TR.reg.end, TR.a + 64), TR.a + 0.01);
+  // move the loop on the playing node: no restart, no gap
+  if (WA && WA.i === TR.i) { const off = -TR.reg.start; WA.src.loopStart = TR.a + off; WA.src.loopEnd = TR.b + off; }
+  drawTrim();
+  clearTimeout(saveT);
+  const r = DATA.samples[TR.i], a = TR.a, b = TR.b;
+  const round = v => Math.round(v * 1e5) / 1e5;
+  saveT = setTimeout(() => saveTrim(r, isOrig(r, a, b) ? null : { start: round(a), end: round(b) }), 400);
+}
+async function saveTrim(r, trim) {
+  try {
+    r.trim = (await postMark(r, { trim })).trim;
+    updateRow(r._i);
+  } catch (e) {
+    $('tread').textContent = `Not saved: ${e.message}`;
+  }
+}
+// a 16th note from the beats around t; 50 ms when there are none
+function sixteenth(t) {
+  const b = TR.reg.beats || [];
+  if (b.length < 2) return 0.05;
+  let k = b.findIndex(x => x > t);
+  if (k < 0) k = b.length - 1; else if (k === 0) k = 1;
+  return (b[k] - b[k - 1]) / 4;
+}
+tw.addEventListener('pointerdown', e => {
+  if (!TR || e.button !== 0) return;
+  const x = e.clientX - tw.getBoundingClientRect().left, da = Math.abs(x - xAt(TR.a)), db = Math.abs(x - xAt(TR.b));
+  const h = e.target.id === 'th-a' ? 'a' : e.target.id === 'th-b' ? 'b' : Math.min(da, db) <= 10 ? (da <= db ? 'a' : 'b') : null;
+  if (!h) return;
+  DRAG = EDGE = h;
+  tw.setPointerCapture(e.pointerId);
+  $('th-' + h).focus({ preventScroll: true });
+  e.preventDefault();
+});
+tw.addEventListener('pointermove', e => {
+  if (!DRAG || !TR) return;
+  const s = snapAt(tAt(e.clientX - tw.getBoundingClientRect().left), e.altKey);
+  setEdge(DRAG, s.t);
+  flash(s.label);
+});
+['pointerup', 'pointercancel'].forEach(n => tw.addEventListener(n, () => { DRAG = null; }));
+$('th-a').addEventListener('focus', () => { EDGE = 'a'; });
+$('th-b').addEventListener('focus', () => { EDGE = 'b'; });
+$('tloop').addEventListener('click', () => {
+  if (!TR) return;
+  TR.loop = !TR.loop;
+  $('tloop').setAttribute('aria-pressed', String(TR.loop));
+  if (WA && WA.i === TR.i) { stopAll(); play(TR.i); }
+});
+$('treset').addEventListener('click', () => {
+  if (!TR) return;
+  const r = DATA.samples[TR.i];
+  setEdge('b', r.dur_sec); setEdge('a', 0); setEdge('b', r.dur_sec);
+  clearTimeout(saveT);
+  saveTrim(r, null);
+});
+addEventListener('resize', drawTrim);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawTrim);
+
 function select(tr) {
   document.querySelectorAll('#tb tr.sel').forEach(t => { t.classList.remove('sel'); t.removeAttribute('aria-selected'); });
   SEL = tr ? Number(tr.dataset.i) : null;
   if (tr) { tr.classList.add('sel'); tr.setAttribute('aria-selected', 'true'); tr.scrollIntoView({ block: 'nearest' }); }
+  showTrim(SEL);
 }
 const morePop = $('more-pop'), moreBtn = $('more-btn');
 function showMore(open) { morePop.hidden = !open; moreBtn.setAttribute('aria-expanded', String(open)); }
 document.addEventListener('click', e => {
   if (e.target.closest('#more-btn')) { showMore(morePop.hidden); return; }
   if (!e.target.closest('.more')) showMore(false);
-  const preview = e.target.closest('button.preview');
-  if (preview) { select(preview.closest('tr')); play(preview); return; }
+  const preview = e.target.closest('button[data-play]');
+  if (preview) { select(preview.closest('tr')); play(Number(preview.dataset.play)); return; }
+  const star = e.target.closest('button[data-star]');
+  if (star) { select(star.closest('tr')); toggleStar(Number(star.dataset.star)); return; }
   const btn = e.target.closest('button[data-info]');
   if (btn) { select(btn.closest('tr')); showInfo(parseInt(btn.dataset.info), btn); e.stopPropagation(); return; }
+  const parent = e.target.closest('button[data-parent]');
+  if (parent) { const tr = rowEl(parent.dataset.parent); if (tr) { select(tr); pop.style.display = 'none'; } return; }
   if (!pop.contains(e.target)) pop.style.display = 'none';
   const tr = e.target.closest('#tb tr[data-i]');
   if (tr && !e.target.closest('a')) select(tr);
@@ -1569,9 +1923,10 @@ document.addEventListener('click', e => {
 // double click plays a row, like opening a file in Finder
 $('tb').addEventListener('dblclick', e => {
   const tr = e.target.closest('tr[data-i]');
-  if (tr && !e.target.closest('a,button')) play(tr.querySelector('.preview'));
+  if (tr && !e.target.closest('a,button')) play(Number(tr.dataset.i));
 });
-// arrow keys move the selection, Space plays it; capture so Esc closes the pop-up before ui_common stops audio
+// arrow keys move the selection, Space plays it, S stars it, left/right nudge a trim edge;
+// capture so Esc closes the pop-up before ui_common stops audio
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !morePop.hidden) { showMore(false); moreBtn.focus(); e.preventDefault(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input,select,textarea')) return;
@@ -1580,16 +1935,28 @@ document.addEventListener('keydown', e => {
     const next = cur ? (e.key === 'ArrowDown' ? cur.nextElementSibling : cur.previousElementSibling) : $('tb').querySelector('tr[data-i]');
     if (next && next.dataset.i !== undefined) select(next);
     e.preventDefault();
+  } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && TR) {
+    const t = TR[EDGE], dir = e.key === 'ArrowLeft' ? -1 : 1;
+    setEdge(EDGE, t + dir * (e.shiftKey ? 0.001 : sixteenth(t)));
+    flash(e.shiftKey ? '1 ms' : '1/16');
+    e.preventDefault();
+  } else if ((e.key === 's' || e.key === 'S') && cur) {
+    toggleStar(Number(cur.dataset.i));
+    e.preventDefault();
   } else if (e.key === ' ' && cur && !e.target.closest('button,a')) {
-    play(cur.querySelector('.preview'));
+    play(Number(cur.dataset.i));
     e.preventDefault();
   }
 }, true);
 player.addEventListener('ended', clearPlaying);
 // Esc (see ui_common) pauses the player
-addEventListener('cipher:stop', clearPlaying);
+addEventListener('cipher:stop', stopAll);
 $('f-reset').addEventListener('click', () => {
   $('f-score').value = '0'; $('f-maxlen').value = ''; $('f-downbeats').checked = false; refresh();
+});
+$('f-star').addEventListener('click', e => {
+  e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.getAttribute('aria-pressed') !== 'true'));
+  refresh();
 });
 // the search field may be moved into the toolbar, so bind it by id, not by its place in the page
 [...document.querySelectorAll('.filters select, .more-pop input'), $('f-q')].forEach(el => el.addEventListener('input', refresh));
@@ -1656,13 +2023,77 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _digitakt_post(self, length: int) -> None:
-        import digitakt  # lazy: pulls in librosa
+    def _read_json(self, length: int) -> dict | None:
         try:
             data = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
-            data = None
-        if not isinstance(data, dict):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def _post_mark(self, length: int) -> None:
+        """Star/unstar or trim one sample: {song, file, star?: bool, trim?: {start, end} | null}."""
+        data = self._read_json(length)
+        if data is None:
+            self._send_json(400, {"error": "Request body must be a JSON object"})
+            return
+        changes = {k: data[k] for k in ("star", "trim") if k in data}
+        try:
+            mark = marks.update(ROOT / "analysis", str(data.get("song") or ""), str(data.get("file") or ""), changes)
+        except ValueError as e:
+            self._send_json(400, {"error": str(e)})
+            return
+        self._send_json(200, {"star": bool(mark.get("star")), "trim": mark.get("trim")})
+
+    def _sample_region(self) -> tuple[dict, Path, float, float] | None:
+        """The sample in ?song=&file= plus a window of its stem around it, in song seconds:
+        REGION_PAD_SEC either side of the sample or its trim, whichever is wider."""
+        q = parse_qs(urlsplit(self.path).query)
+        try:
+            sample = marks.load_sample(ROOT / "analysis", q.get("song", [""])[0], q.get("file", [""])[0])
+        except ValueError as e:
+            self._send_json(404, {"error": str(e)})
+            return None
+        stem = marks.stem_path(sample, ROOT / "analysis")
+        if stem is None:
+            self._send_json(404, {"error": "The stem for this sample is gone"})
+            return None
+        import soundfile as sf
+        info = sf.info(str(stem))
+        t0 = float(sample.get("start_sec") or 0)
+        trim = marks.load(ROOT / "analysis").get(marks.key(sample["song"], sample["file"]), {}).get("trim")
+        lo, hi = (trim["start"], trim["end"]) if trim else (0.0, float(sample.get("dur_sec") or 0))
+        lo, hi = min(lo, 0.0), max(hi, float(sample.get("dur_sec") or 0))
+        return sample, stem, max(0.0, t0 + lo - REGION_PAD_SEC), min(info.duration, t0 + hi + REGION_PAD_SEC)
+
+    def _get_region(self, wav: bool) -> None:
+        region = self._sample_region()
+        if region is None:
+            return
+        sample, stem, a, b = region
+        import soundfile as sf
+        if not wav:
+            t0 = float(sample.get("start_sec") or 0)
+            beats = [round(t - t0, 4) for t in marks.song_beats(ROOT / "analysis", sample["song"]) if a <= t <= b]
+            q = urlsplit(self.path).query
+            self._send_json(200, {"wav_url": f"/api/samples/region.wav?{q}", "start": round(a - t0, 4),
+                                  "end": round(b - t0, 4), "dur": float(sample.get("dur_sec") or 0), "beats": beats})
+            return
+        sr = sf.info(str(stem)).samplerate
+        y, _ = sf.read(str(stem), start=int(a * sr), stop=int(b * sr), dtype="int16", always_2d=True)
+        buf = io.BytesIO()
+        sf.write(buf, y, sr, format="WAV", subtype="PCM_16")
+        body = buf.getvalue()
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _digitakt_post(self, length: int) -> None:
+        import digitakt  # lazy: pulls in librosa
+        data = self._read_json(length)
+        if data is None:
             self._send_json(400, {"error": "Request body must be a JSON object"})
             return
         try:
@@ -1670,8 +2101,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 items = data.get("items")
                 if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
                     raise ValueError("items must be a list of {song, file}")
+                slices = data.get("slices_per_bar", 0)
+                if not isinstance(slices, int) or isinstance(slices, bool):
+                    raise ValueError("slices_per_bar must be a number")
                 pack = digitakt.build_pack(str(data.get("name") or ""), items, str(data.get("model") or ""),
-                                           ROOT / "analysis", ROOT / "exports")
+                                           ROOT / "analysis", ROOT / "exports",
+                                           chain_hits=data.get("chain_hits") is True, slices_per_bar=slices)
                 pack["zip_url"] = "/exports/" + quote(pack["zip"])
                 self._send_json(200, pack)
                 return
@@ -1821,16 +2256,26 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/api/digitakt/samples":
             import digitakt  # lazy: pulls in librosa
-            rows, titles = [], {}
+            rows, titles, beats = [], {}, {}
             for row in _aggregate_samples()["samples"]:
                 slug = row["song_slug"]
                 if slug not in titles:
                     titles[slug] = digitakt.song_title(ROOT / "analysis", slug, for_files=False)
-                loop = digitakt.loop_plan(row)
-                rows.append({k: row.get(k) for k in ("song_slug", "file", "audio_url", "stem", "mode", "dur_sec",
-                                                     "bpm", "key", "section")}
-                            | {"song_title": titles[slug], "label": digitakt.label(row, loop), "loop": bool(loop)})
+                    beats[slug] = marks.song_beats(ROOT / "analysis", slug)
+                # label and length as the pack will cut it, trim included
+                cut = marks.trimmed(row, row["trim"], beats[slug]) if row["trim"] else row
+                loop = digitakt.loop_plan(cut)
+                rows.append({k: row.get(k) for k in ("song_slug", "file", "audio_url", "stem", "mode", "bpm", "key",
+                                                     "section", "star", "trim", "origin", "like_of")}
+                            | {"dur_sec": cut.get("dur_sec"), "song_title": titles[slug],
+                               "label": digitakt.label(cut, loop), "loop": bool(loop)})
             self._send_json(200, {"samples": rows})
+            return
+        if self.path.startswith("/api/samples/region?"):
+            self._get_region(wav=False)
+            return
+        if self.path.startswith("/api/samples/region.wav?"):
+            self._get_region(wav=True)
             return
         if self.path == "/api/digitakt/status":
             import digitakt
@@ -1977,6 +2422,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path in ("/api/digitakt/pack", "/api/digitakt/send"):
             self._digitakt_post(length)
+            return
+        if self.path == "/api/marks":
+            self._post_mark(length)
             return
         body = self.rfile.read(length).decode("utf-8", errors="replace")
         if self.path == "/api/samples/more":

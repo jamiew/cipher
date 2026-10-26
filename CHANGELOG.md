@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-25
+
+- Star samples on the samples page, the report and the Digitakt page, then **Add starred** to a pack.
+- Trim any sample with start and end handles under the player. The loop keeps playing while you drag, and handles snap to beats, hits and zero crossings. Trims can reach past the original cut, and packs use them.
+- Filter samples by how Cipher found them: the first cut, **+ samples**, or **+ similar**.
+- Digitakt packs can add chains for the Slice machine: **Chain the hits** puts one-shots into one file of 4 to 64 equal slices, and **Slice loops** adds a copy of each loop cut on the beat grid.
+
 ## 2026-10-19
 
 - Tidy the browser nav: the same 12px size on every page, **‹ back** only when the last page was a Cipher page, a breadcrumb only on song and job pages, and no fps/clock readout.

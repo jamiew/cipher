@@ -754,6 +754,10 @@
   .sp-dl, .sp-more { color: var(--accent); text-decoration: none; font-weight: 500; }
   .sp-more { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
   .sp-dl:hover, .sp-more:hover { text-decoration: underline; }
+  .sp-star { padding: 0; border: 0; background: none; font: inherit; font-size: 0.9rem; line-height: 1; color: var(--ink-faint); cursor: pointer; }
+  .sp-star.on { color: var(--gold); }
+  .sp-star:hover { color: var(--ink); }
+  .sp-star.on:hover { color: var(--gold); filter: brightness(0.9); }
   .sp-card.is-new { border-color: var(--accent); border-left-color: var(--c); box-shadow: 0 0 0 1px var(--accent); }
   .sp-empty { font-family: var(--font-ui); color: var(--ink-soft); }
   .sp-auto { padding: 0.25rem 0.75rem; margin: 0 0.3rem; }
@@ -1590,6 +1594,7 @@ spBody.innerHTML = spOrder.length
             + '<span class="sp-dur">' + (spLoops(s) ? 'loop · ' : '') + s.dur.toFixed(s.dur < 1 ? 2 : 1) + 's</span></span>'
             + '<canvas class="sp-wave"></canvas></button>'
             + '<div class="sp-foot"><span>' + fmt(s.start) + '</span><span class="sp-acts">'
+            + '<button type="button" class="sp-star" data-i="' + i + '" aria-pressed="false" title="Star" aria-label="Star ' + spEsc(label) + '" hidden>☆</button>'
             + '<button type="button" class="sp-more" data-i="' + i + '" title="cut more samples that sound like this one">Similar</button>'
             + '<a class="sp-dl" href="' + spEsc(s.url) + '" download title="download wav">WAV</a></span></div>'
             + '</div>';
@@ -1597,6 +1602,31 @@ spBody.innerHTML = spOrder.length
       + '</div></div>').join('')
   : '<p class="sp-empty">No samples yet. <button type="button" class="sp-auto">Cut a set from every stem</button>'
     + ' or choose <b>Cut More Samples</b> from a stem\'s menu above.</p>';
+
+// stars come from the library's marks; they stay hidden when the report is opened without the server
+function spPaintStar(btn, on) {
+  btn.classList.toggle('on', on);
+  btn.setAttribute('aria-pressed', String(on));
+  btn.textContent = on ? '★' : '☆';
+}
+async function spToggleStar(btn) {
+  const s = spOrder[Number(btn.dataset.i)], want = btn.getAttribute('aria-pressed') !== 'true';
+  spPaintStar(btn, want);
+  try {
+    const r = await fetch('/api/marks', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ song: data.slug, file: s.file, star: want }),
+    });
+    if (!r.ok) throw new Error(r.statusText);
+    spPaintStar(btn, (await r.json()).star);
+  } catch (e) {
+    spPaintStar(btn, !want);
+  }
+}
+fetch('/api/samples').then(r => r.ok ? r.json() : Promise.reject()).then(res => {
+  const starred = new Set(res.samples.filter(r => r.song_slug === data.slug && r.star).map(r => r.file));
+  spBody.querySelectorAll('.sp-star').forEach(b => { spPaintStar(b, starred.has(spOrder[Number(b.dataset.i)].file)); b.hidden = false; });
+}).catch(() => {});
 
 // cut more samples on the server, then reload so the report shows them.
 // `out` shows the progress text; it is the button itself unless the button sits in a menu.
@@ -1731,6 +1761,8 @@ function spPlay(i) {
 spAudio.addEventListener('ended', spStop);
 mainWs.on('play', spStop);
 spBody.addEventListener('click', e => {
+  const star = e.target.closest('.sp-star');
+  if (star) return spToggleStar(star);
   const more = e.target.closest('.sp-more');
   if (more) return spCut(more, { action: 'like', file: spOrder[Number(more.dataset.i)].file });
   const btn = e.target.closest('.sp-play');

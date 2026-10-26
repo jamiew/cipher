@@ -14,6 +14,7 @@ import pytest
 import soundfile as sf
 
 import digitakt
+import marks
 
 SRC_SR = 44_100
 
@@ -63,14 +64,16 @@ def library(tmp_path):
     song = analysis / "song-x1"
     (song / "samples").mkdir(parents=True)
     (song / "analysis.json").write_text(json.dumps({"input": "/gone/Song (Official Audio) [x1].webm"}))
+    (song / "beats.txt").write_text("\n".join(f"{i * bar / 4:.4f}" for i in range(15)))
     start = int(bar * SRC_SR)
     rows = [
         {"file": "drums/loops/2bar/a.wav", "mode": "loop", "stem": "drums", "bars": 2, "bpm": 90.0,
-         "dur_sec": 2 * bar, "sr": SRC_SR, "start_sample": start, "end_sample": start + int(2 * bar * SRC_SR),
-         "source_file": "/moved/away/Song [x1]/drums.wav",
+         "start_sec": bar, "dur_sec": 2 * bar, "sr": SRC_SR, "start_sample": start,
+         "end_sample": start + int(2 * bar * SRC_SR), "source_file": "/moved/away/Song [x1]/drums.wav",
          "downbeats_in_sample": [{"offset_sec": 0.0}, {"offset_sec": bar}]},
-        {"file": "drums/oneshots/001.wav", "mode": "oneshot", "stem": "drums", "dur_sec": 0.2, "sr": SRC_SR,
-         "start_sample": start, "end_sample": start + int(0.2 * SRC_SR), "source_file": str(stems / "drums.wav")},
+        {"file": "drums/oneshots/001.wav", "mode": "oneshot", "stem": "drums", "start_sec": bar, "dur_sec": 0.2,
+         "sr": SRC_SR, "start_sample": start, "end_sample": start + int(0.2 * SRC_SR),
+         "source_file": str(stems / "drums.wav")},
     ]
     (song / "samples" / "index.json").write_text(json.dumps({"samples": rows}))
     return analysis
@@ -111,6 +114,51 @@ def test_pack_rejects_samples_outside_the_library(library, tmp_path, item):
     with pytest.raises(ValueError):
         digitakt.build_pack("p", [item], "digitakt", library, tmp_path / "exports")
     assert not (tmp_path / "exports" / "p").exists()
+
+
+LOOP = ("song-x1", "drums/loops/2bar/a.wav")
+HIT = ("song-x1", "drums/oneshots/001.wav")
+
+
+def test_marks_sit_on_top_of_the_library_and_clear_away(library):
+    index = (library / "song-x1" / "samples" / "index.json").read_text()
+    assert marks.update(library, *HIT, {"star": True}) == {"star": True}
+    marks.update(library, *HIT, {"trim": {"start": -0.1, "end": 0.15}})
+    assert marks.load(library) == {"song-x1/drums/oneshots/001.wav": {"star": True, "trim": {"start": -0.1, "end": 0.15}}}
+    marks.update(library, *HIT, {"star": False, "trim": None})
+    assert marks.load(library) == {}
+    with pytest.raises(ValueError):
+        marks.update(library, *HIT, {"trim": {"start": -3.0, "end": 0.2}})  # before the song starts
+    with pytest.raises(ValueError):
+        marks.update(library, "song-x1", "drums/nope.wav", {"star": True})
+    assert (library / "song-x1" / "samples" / "index.json").read_text() == index
+
+
+def test_a_trim_recuts_the_pack_file_and_stays_a_loop_only_from_a_beat(library, tmp_path):
+    item = {"song": LOOP[0], "file": LOOP[1]}
+    marks.update(library, *LOOP, {"trim": {"start": 2.7, "end": 5.4}})  # just its second bar
+    row = digitakt.build_pack("p", [item], "digitakt", library, tmp_path / "exports")["samples"][0]
+    assert (row["name"], row["trim"]) == ("drum loop 1bar 90bpm", {"start": 2.7, "end": 5.4})
+    assert sf.info(str(tmp_path / "exports" / "p" / row["path"])).frames == round(240 / 90 * 48_000)
+    marks.update(library, *LOOP, {"trim": {"start": 0.3, "end": 3.0}})  # starts between two beats
+    assert digitakt.build_pack("p", [item], "digitakt", library, tmp_path / "exports")["samples"][0]["name"] == "drum phrase"
+
+
+def test_every_chain_slice_line_lands_on_a_zero(library, tmp_path):
+    loop, hit = {"song": LOOP[0], "file": LOOP[1]}, {"song": HIT[0], "file": HIT[1]}
+    pack = digitakt.build_pack("p", [loop, hit, hit], "digitakt2", library, tmp_path / "exports",
+                               chain_hits=True, slices_per_bar=8)
+    chains = {s["path"]: s for s in pack["samples"] if s["kind"] == "chain"}
+    assert set(chains) == {"Song/drum loop 2bar 90bpm 16 slices.wav", "chains/hit chain 4 slices.wav"}
+    for path, row in chains.items():
+        y, _ = sf.read(str(Path(pack["dir"]) / path), always_2d=True)
+        lines = [round(k * len(y) / row["slices"]) for k in range(1, row["slices"])]
+        assert all(not y[at].any() for at in lines), path
+    hits = chains["chains/hit chain 4 slices.wav"]
+    assert [p["slice"] for p in hits["parts"]] == [1, 2]
+    y, _ = sf.read(str(Path(pack["dir"]) / hits["path"]), always_2d=True)
+    slot = len(y) // 4
+    assert np.abs(y[slot:slot + 200]).max() > 0.1 and not y[2 * slot:].any()  # hit 2 opens slice 2; 3-4 are empty
 
 
 def _fake_elektroid(tmp_path, monkeypatch, devices: str) -> Path:

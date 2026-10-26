@@ -43,6 +43,16 @@ Re-running `chop.sh` or `refresh_samples.py` replaces these with a fresh curated
 - **Loop check (`loop_plan`):** a loop or phrase qualifies when it holds 1, 2, 4, 8 or 16 bars and has one downbeat per bar. Its bars must be within 8% of each other, and its length within 6% of the song's whole-number BPM.
 - **Stretch:** Rubber Band gets a key-frame map that puts every downbeat on the grid. Without it, librosa does one even stretch. Then the file is resampled to 48 kHz and cut to the exact frame count.
 - **Send:** `elektroid-cli ld` finds the device. Then `elektron:sample:mkdir` and `elektron:sample:ul` copy each song folder to `+Drive/cipher/<pack>/`.
+- **Chains:** both Digitakts have a Slice machine whose GRID cuts a file into 4, 8, 16, 32 or 64 equal slices at the nearest zero crossing. A hit chain puts each one-shot at the start of its own slice and pads it with silence, so every cut lands in silence. A sliced loop gets a 0.5 ms fade to zero on each side of every slice line, so cuts land exactly on the beat grid.
+- **Where files came from:** `pack.json` records each file's song, original sample, trim and `origin`, and each chain's parts in slice order.
+
+## Stars, trims and origins
+
+`marks.py` keeps your edits in `analysis/_marks.json`, keyed by `<song>/<file>`. Original samples and `index.json` never change.
+
+- **Star:** `{"star": true}`.
+- **Trim:** `{"trim": {"start", "end"}}`, in seconds from the original sample's start. It can reach past the sample into the stem around it. Packs re-cut the stem at the trim. A trimmed loop stays a loop only when it starts on a beat, and its bar lines are every 4th beat from there.
+- **Origin:** `more_samples.py` tags what it adds with `added_by` (`more`, `whole` or `like`) and `like_of` for **+ similar**. Rows without a tag are the first automatic cut, shown as `curated`.
 
 ## Next
 
