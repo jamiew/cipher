@@ -18,25 +18,31 @@ FAVICON_SVG = (
 
 _NAV_LINKS = (("Library", "/"), ("Samples", "/samples"), ("Digitakt Packs", "/digitakt"))
 
-# ---- browser: a terminal-flavoured strip that scrolls away with the page ----
+# ---- browser: a terminal-flavoured strip pinned to the top of every page ----
 
+# --cx-bar is the height of the chrome pinned at the top in both modes (see _BAR_STYLE),
+# so pages add it to their own sticky offsets and anchor margins.
 _NAV_STYLE = """<style>
-:root{--rainbow:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff)}
+:root{--rainbow:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff);--cx-bar:34px}
 /* px, not rem: the pages set different root font sizes, and the strip should look the same on all of them */
-.cx-nav{display:flex;align-items:center;gap:14px;height:32px;padding:0 18px 2px;box-sizing:border-box;background:#f5f6fa var(--rainbow) no-repeat bottom/100% 2px;
-  font:12px/1 'JetBrains Mono',ui-monospace,monospace;color:#545866;position:relative;z-index:50}
-.cx-nav a,.cx-nav button{color:#545866;text-decoration:none;background:none;border:0;padding:0;font:inherit;cursor:pointer}
+.cx-nav{position:sticky;top:0;z-index:100;display:flex;align-items:center;gap:14px;height:var(--cx-bar);padding:0 12px 2px 18px;box-sizing:border-box;
+  background:#f5f6fa var(--rainbow) no-repeat bottom/100% 2px;font:12px/1 'JetBrains Mono',ui-monospace,monospace;color:#545866}
+.cx-nav a,.cx-nav button{color:#545866;text-decoration:none;background:none;border:0;padding:0;font:inherit;cursor:pointer;white-space:nowrap}
 .cx-nav a:hover,.cx-nav button:hover{color:#6a4fd8}
+.cx-nav .cx-back{flex:none}
 .cx-nav .cx-crumb{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;white-space:nowrap}
 .cx-nav .cx-crumb span{color:#16171d;overflow:hidden;text-overflow:ellipsis}
-.cx-nav .cx-links{display:flex;gap:14px;margin-left:auto;flex:none}
-/* underline, not a prefix glyph, so the links don't shift from page to page */
-.cx-nav .cx-links a[aria-current]{color:#6a4fd8;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.5px}
+/* the app's areas: a small segmented control, the same shape as a song page's section tabs */
+.cx-nav .cx-links{display:flex;gap:2px;padding:2px;margin-left:auto;flex:none;background:rgba(0,0,0,.06);border-radius:7px}
+.cx-nav .cx-links a{padding:4px 10px;border-radius:5px;line-height:14px}
+.cx-nav .cx-links a[aria-current]{color:#16171d;background:#fff;box-shadow:0 .5px 1.5px rgba(0,0,0,.14)}
 @media (prefers-color-scheme:dark){
   .cx-nav{background-color:#24252c;color:#b0b3bf}
   .cx-nav a,.cx-nav button{color:#b0b3bf}
-  .cx-nav a:hover,.cx-nav button:hover,.cx-nav .cx-links a[aria-current]{color:#a99bff}
+  .cx-nav a:hover,.cx-nav button:hover{color:#a99bff}
   .cx-nav .cx-crumb span{color:#ececf1}
+  .cx-nav .cx-links{background:rgba(255,255,255,.07)}
+  .cx-nav .cx-links a[aria-current]{color:#ececf1;background:#5a5d6a;box-shadow:0 .5px 1.5px rgba(0,0,0,.45)}
 }
 </style>"""
 
@@ -68,7 +74,7 @@ _NAV_SCRIPT = """<script>
 # over it), and a toolbar with back/forward and the page title (plus an optional
 # subtitle) on the leading side, and the page's search field and the primary action
 # (+, analyze a song) on the trailing side. <html> gets padding for both; pages add
-# --cx-bar to their own sticky offsets, and in a browser both are unset.
+# --cx-bar to their own sticky offsets (in a browser it is the nav strip's height).
 _BAR_STYLE = """<style>
 html[data-shell=desktop]{--cx-bar:52px;--cx-side:212px;padding-top:var(--cx-bar);padding-left:var(--cx-side)}
 /* in the app, accents follow the accent color picked in System Settings, like native apps */
@@ -347,6 +353,9 @@ _KEYS_SCRIPT = """<script>
     ['On this page', [
       [['/'], 'Search this page', '[data-shortcut=filter]'],
       [['Space'], 'Play or pause the song (report)', true],
+      [['D'], 'Dig a new sample nobody has cut yet (samples)', '#dig'],
+      [['S'], 'Star the selected sample (samples)', '#dig'],
+      [['X'], 'Drop the selected sample and play the next (samples)', '#dig'],
       [['Esc'], 'Stop audio', true],
       [['?'], 'Show these shortcuts', true],
     ]],

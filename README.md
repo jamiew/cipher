@@ -19,7 +19,8 @@ Paste a YouTube link and Cipher splits the song into stems, finds its key, chord
 2. The job page shows progress, then opens the report. A song takes about a minute.
 3. Like a part? Click **+ samples** on a stem or **+ similar** on a sample to cut more. **whole stem** cuts all of it.
 4. On **samples**, star the ones you like. Drag the handles under the player to trim a sample while it loops. Handles snap to beats, hits and zero crossings. Hold Option to move one freely, and use the arrow keys to nudge it.
-5. The bar at the top of every page gets you back, to **samples** across every song, and to **digitakt** packs.
+5. **Dig** (D) cuts a random part of the song nobody has sampled yet and plays it. Drop a dead end with X: the next sample plays, and Dig won't go back there.
+6. The bar at the top of every page gets you back, to **samples** across every song, and to **digitakt** packs.
 
 **Or use the CLI:**
 
@@ -28,6 +29,7 @@ Paste a YouTube link and Cipher splits the song into stems, finds its key, chord
 ./analyze.sh path/to/song.mp3                        # or a local file
 ./chop.sh <song>                                     # re-cut one song's samples
 uv run python more_samples.py <song> more --stem bass  # cut a few more from one stem
+uv run python more_samples.py <song> dig             # cut one random unexplored window
 uv run python refresh_samples.py --all               # re-cut every song
 make check                                           # lint and tests
 ```

@@ -68,3 +68,33 @@ def test_chords_sit_over_the_word_sung_when_they_start(tmp_path):
     assert html is not None
     over_there = re.search(r'<span class="ls-w"[^>]*><span class="ls-over">(.*?)</span>there</span>', html)
     assert over_there and 'data-chord="G"' in over_there.group(1)
+
+
+def _chords(names_and_secs, t=0.0):
+    out = []
+    for name, dur in names_and_secs:
+        out.append({"chord": name, "start": t, "duration": dur})
+        t += dur
+    return out
+
+
+def test_sections_playing_the_same_loop_group_even_rotated_and_with_flicker():
+    # section A loops Am F C G with a brief wrong chord; section B plays the same loop from F
+    a = _chords([("Am", 2), ("F", 2), ("C", 2), ("Dm", 0.3), ("G", 2)] * 3)
+    b = _chords([("F", 2), ("C", 2), ("G", 2), ("Am", 2)] * 3, t=30.0)
+    c = _chords([("E", 4), ("B", 4), ("E", 4)], t=60.0)
+    sections = [{"label": "A", "start": 0, "end": 25}, {"label": "B", "start": 30, "end": 54},
+                {"label": "C", "start": 60, "end": 72}]
+    groups = analyze._section_progressions(sections, a + b + c, 72.0)
+    assert [(g["sections"], g["chords"], g["loops"]) for g in groups] == [
+        ([0, 1], ["Am", "F", "C", "G"], True),
+        ([2], ["E", "B"], False),
+    ]
+
+
+def test_a_loud_vocal_stem_with_no_words_is_instrumental():
+    levels = {"drums": -20.0, "vocals": -22.0, "bass": -21.0, "guitar": -60.0}
+    assert "Instrumental" in analyze._song_tags(levels, "C major", 100, 6, [], lyric_words=3)
+    assert "Vocals" in analyze._song_tags(levels, "C major", 100, 6, [], lyric_words=200)
+    quiet_drums = levels | {"drums": -70.0}
+    assert "No drums" in analyze._song_tags(quiet_drums, "C major", 100, 6, [], lyric_words=None)

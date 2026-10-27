@@ -2,6 +2,13 @@
 
 ## 2026-10-25
 
+- The song page's Samples section gets the samples page's tools. Click a card (or move with the arrow keys) and its trim bar docks under the grid, so trims play live and the top waveform marks the trimmed part. **✕** or X drops a card with Undo, S stars it, and **Dig** or D cuts a new sample from the song and plays it. Cards show **dug** and **trimmed**, and their waveforms show the trim. **Open in Samples** jumps to the samples page, and a `#sample=` link selects a card.
+- The samples page draws a small waveform per row in its stem's color, uses the song page's fonts and controls, and links each row back to its card on the song page. `/samples?song=<slug>&file=<file>` opens one sample with its trim bar.
+- The site nav stays pinned to the top of every page, with library, samples and digitakt packs as small pills like the report's tabs. A report's song bar sticks right under it, and its mini player is about 10% taller.
+- The top of each report has a quick read on the song. Tags like **Vocals** or **Instrumental**, **No drums**, **Drum-heavy**, the instruments you can hear, tempo and key come from the stems and analysis. Below them, each section's main chords appear, with sections that play the same chords grouped and ↻ marking a chord loop. Click one to jump to that spot in Chords & Lyrics.
+- The song waveform at the top of a report now follows whatever is playing. Play a stem and a playhead in the stem's color runs across the big waveform and the top bar, while the section buttons and lyrics follow along. While a stem plays, clicking the song waveform, a section or a lyric line moves that stem there instead of switching to the full mix. Samples get the same box and playhead on the big waveform.
+- **Dig** (or press D) cuts a random part of a song that no sample covers yet. It starts on a beat and is 1, 2 or 4 bars long, or sometimes an odd 3, 5, 6 or 7 beats, then plays right away.
+- **Drop** a dead end with ✕ (or X). It hides, the next sample plays, and Dig never cuts there again. Undo it from the toast, or restore it from **Dropped**.
 - Star samples on the samples page, the report and the Digitakt page, then **Add starred** to a pack.
 - Trim any sample with start and end handles under the player. The loop keeps playing while you drag, and handles snap to beats, hits and zero crossings. Trims can reach past the original cut, and packs use them.
 - Filter samples by how Cipher found them: the first cut, **+ samples**, or **+ similar**.

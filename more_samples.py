@@ -6,9 +6,12 @@ Each action appends to <song>/samples/index.json and never touches samples alrea
   whole  the whole stem cut into back-to-back 2-bar pieces. Vocals: every sung phrase.
   like   other takes that sound like one sample: more hits of the same drum, other bars
          closest to the same riff, other sung lines closest to the same line.
+  dig    one random beat-aligned window nobody has sampled yet, from a stem that isn't
+         silent there. Without a stem, any stem that isn't bleed.
 
     uv run python more_samples.py <song> more --stem bass
     uv run python more_samples.py <song> like --file drums/oneshots/001_t8.615_278ms.wav
+    uv run python more_samples.py <song> dig
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import re
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
@@ -33,17 +37,21 @@ from chop_strategies import (
     _drum_hit_candidates,
     _drum_hit_features,
     _musical_candidates,
+    _rms_db,
     _vocal_candidates,
     _write_candidate,
     _write_drum_hit,
+    bleed_stems,
 )
 from refresh_samples import ANALYSIS_ROOT, find_stem_dir, refresh
 
-ACTIONS = ("default", "more", "whole", "like")
+ACTIONS = ("default", "more", "whole", "like", "dig")
 MORE_COUNT = 4         # samples per "more" click; drums give 1 groove + 3 hits
 LIKE_COUNT = 4         # samples per "like" click
 WHOLE_STEM_BARS = 2    # piece length when cutting a whole stem
 SAME_CUT_SEC = 0.05    # cuts whose start and end are both this close are the same cut
+DIG_BEATS = (4, 4, 8, 8, 16, 3, 5, 6, 7)  # mostly 1, 2 or 4 bars; now and then an odd length
+DIG_TRIES = 300       # random windows to try before a stem counts as fully dug
 
 Span = tuple[float, float]
 
@@ -220,12 +228,36 @@ class _Cutter:
             return _take([phrases[i] for i in order], self.spans, self.write_span, LIKE_COUNT)
         raise ValueError(f"Can't find more like a {mode} sample")
 
+    def dig(self, rng: random.Random) -> list[dict]:
+        """One random window that overlaps nothing already cut from this stem (dropped samples
+        count, so dead ends stay dug) and isn't silent. Whole bars start on a downbeat, so they
+        can loop; odd lengths start on any beat, for weirder loops."""
+        beats, downbeats = self.ctx.beats, set(self.ctx.downbeats)
+        for _ in range(DIG_TRIES):
+            n = rng.choice(DIG_BEATS)
+            if len(beats) <= n:
+                continue
+            i = rng.randrange(len(beats) - n)
+            start, end = beats[i], beats[i + n]
+            bars = n // 4 if n % 4 == 0 else None
+            if (bars and start not in downbeats) or any(_overlaps((start, end), t) for t in self.spans):
+                continue
+            rms = _rms_db(self.y, self.sr, start, end)
+            if rms < MIN_RMS_DBFS:
+                continue
+            c = {"stem": self.stem, "start": start, "end": end, "rms_db": rms, "trim": False,
+                 "path": self.out_root / "dug" / f"t{start:.3f}_{n}beats.wav",
+                 "extra": {"mode": "loop" if bars and self.stem == "drums" else "phrase", "bars": bars, "beats": n}}
+            if (entry := self.write_span(c)) is not None:
+                return [entry]
+        return []
+
 
 def add_samples(slug: str, action: str, stem: str | None = None, file: str | None = None) -> list[dict]:
     """Run one action on one song and append what it cuts to the song's sample index.
     `default` replaces the samples with the usual curated set from every stem (for songs
-    whose first chop never ran); `more` and `whole` need a stem; `like` needs a sample file.
-    Returns the new index rows (empty when the stem has nothing left to give)."""
+    whose first chop never ran); `more` and `whole` need a stem; `like` needs a sample file;
+    `dig` takes an optional stem. Returns the new index rows (empty when there's nothing left)."""
     if action not in ACTIONS:
         raise ValueError(f"Unknown action {action!r}")
     if action == "default":
@@ -245,13 +277,27 @@ def add_samples(slug: str, action: str, stem: str | None = None, file: str | Non
         stem = target.get("stem")
     analysis = json.loads((song_dir / "analysis.json").read_text())
     stem_dir = find_stem_dir(song_dir, analysis)
-    if stem not in STEMS or not (stem_dir / f"{stem}.wav").is_file():
+    dig_anywhere = action == "dig" and not stem
+    if not dig_anywhere and (stem not in STEMS or not (stem_dir / f"{stem}.wav").is_file()):
         raise ValueError("Unknown stem")
     beats = [float(v) for v in (song_dir / "beats.txt").read_text().split()]
 
     stems, sr, ctx = load_song_stems(stem_dir, song_dir, beats, analysis)
-    cutter = _Cutter(stem, stems[stem], sr, ctx, samples_dir / stem, existing)
-    entries = cutter.like(target) if target is not None else getattr(cutter, action)()
+    if action == "dig":
+        rng = random.Random()
+        if dig_anywhere:
+            bleed = bleed_stems(stems)
+            order = [s for s in stems if s not in bleed]
+            rng.shuffle(order)
+        else:
+            order = [str(stem)]
+        entries = []
+        for s in order:  # the first stem with something left to dig
+            if entries := _Cutter(s, stems[s], sr, ctx, samples_dir / s, existing).dig(rng):
+                break
+    else:
+        cutter = _Cutter(str(stem), stems[str(stem)], sr, ctx, samples_dir / str(stem), existing)
+        entries = cutter.like(target) if target is not None else getattr(cutter, action)()
 
     for e in entries:
         e["file"] = str(Path(e["file"]).relative_to(samples_dir))

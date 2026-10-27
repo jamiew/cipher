@@ -463,6 +463,103 @@ def _chord_progression_summary(merged: list[dict], beat_dur: float) -> list[dict
     return summary
 
 
+def _chord_loop(names: list[str], max_len: int = 4) -> list[str] | None:
+    """The shortest run of up to 4 chords that repeats through `names` at least twice with
+    75% of chords matching, or None when nothing repeats."""
+    for p in range(1, min(max_len, len(names) // 2) + 1):
+        hits = sum(names[i] == names[i % p] for i in range(len(names)))
+        if hits >= 0.75 * len(names):
+            return names[:p]
+    return None
+
+
+def _section_chords(prog: list[dict], a: float, b: float) -> tuple[list[str], bool]:
+    """The main chords played in [a, b): the ones held for at least 10% of it, at most 4.
+    Returns them as a loop in playing order when they repeat (True), else in the order
+    they first appear (False). Dropping brief chords first keeps detection flicker out."""
+    held: dict[str, float] = {}
+    seq: list[str] = []
+    for c in prog:
+        if a - 0.25 <= c["start"] < b - 0.25:
+            held[c["chord"]] = held.get(c["chord"], 0.0) + c["duration"]
+            seq.append(c["chord"])
+    total = sum(held.values())
+    main = [ch for ch, d in sorted(held.items(), key=lambda kv: -kv[1]) if d >= 0.1 * total][:4]
+    names: list[str] = []
+    for ch in seq:
+        if ch in main and (not names or names[-1] != ch):
+            names.append(ch)
+    loop = _chord_loop(names)
+    return (loop, True) if loop else (sorted(main, key=seq.index), False)
+
+
+def _section_progressions(sections: list[dict], prog: list[dict], duration: float) -> list[dict]:
+    """Each section's main chords, with sections that play the same ones grouped:
+    [{"sections": [index], "start", "chords", "loops", "share"}], in song order. Loops that
+    are rotations of each other (Am F C G vs F C G Am) count as the same."""
+    groups: dict[tuple, dict] = {}
+    for i, s in enumerate(sections):
+        if s["end"] - s["start"] < 4:
+            continue
+        chords, loops = _section_chords(prog, s["start"], s["end"])
+        if not chords:
+            continue
+        key = (min(tuple(chords[k:] + chords[:k]) for k in range(len(chords))) if loops
+               else ("set", *sorted(chords)))
+        g = groups.setdefault(key, {"sections": [], "start": s["start"], "chords": chords, "loops": loops, "share": 0.0})
+        g["sections"].append(i)
+        g["share"] += (s["end"] - s["start"]) / max(duration, 1.0)
+    return list(groups.values())
+
+
+def _stem_levels(stem_files: list[Path]) -> dict[str, float]:
+    """Each stem's 90th-percentile loudness in dBFS over 50 ms frames, so a sparse but
+    real part still counts."""
+    import soundfile as sf
+    levels = {}
+    for s in stem_files:
+        y, sr = sf.read(str(s), dtype="float32", always_2d=True)
+        mono = y.mean(axis=1)
+        n = max(1, int(sr * 0.05))
+        frames = mono[: len(mono) // n * n].reshape(-1, n)
+        rms = np.sqrt((frames ** 2).mean(axis=1)) if len(frames) else np.zeros(1)
+        levels[s.stem] = round(float(20 * np.log10(np.percentile(rms, 90) + 1e-12)), 1)
+    return levels
+
+
+# a stem this far below the loudest one is bleed from the others (same rule as
+# chop_strategies.STEM_BLEED_DB, which decides what gets sampled)
+BLEED_DB = 20.0
+
+
+def _song_tags(levels: dict[str, float], key: str, bpm: float, n_chords: int, groups: list[dict],
+               lyric_words: int | None) -> list[str]:
+    """A few plain words about the song, from what the stems, key, tempo and chords show.
+    `lyric_words` is how many words the transcript has (None when lyrics didn't run): a
+    loud vocal stem with almost no words is usually horns or synths, not singing."""
+    loudest = max(levels.values(), default=0.0)
+    heard = [s for s, db in sorted(levels.items(), key=lambda kv: -kv[1]) if db >= loudest - BLEED_DB]
+    tags = []
+    if levels:
+        sung = "vocals" in heard and (lyric_words is None or lyric_words >= 30)
+        tags.append("Vocals" if sung else "Instrumental")
+        if "drums" not in heard:
+            tags.append("No drums")
+        elif levels["drums"] >= loudest - 3:
+            tags.append("Drum-heavy")
+        tags += [s.capitalize() for s in heard if s in ("bass", "guitar", "piano")]
+    tags.append("Slow" if bpm < 90 else "Mid-tempo" if bpm < 115 else "Upbeat" if bpm < 140 else "Fast")
+    tags.append("Minor key" if "minor" in key else "Major key")
+    if n_chords <= 4:
+        tags.append("Few chords")
+    elif n_chords >= 12:
+        tags.append("Lots of chords")
+    loop_shares = [g["share"] for g in groups if g["loops"]]
+    if loop_shares and max(loop_shares) >= 0.6:
+        tags.append("One main loop")
+    return tags
+
+
 def _build_leadsheet(lyrics: list[dict] | None, prog: list[dict]) -> list[dict]:
     """Merge lyric lines and chord-progression entries into a single time-ordered list of rows.
 
@@ -773,6 +870,10 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         sections = cached["sections"] or []
         main_peaks = cached["main_peaks"]
         stems_peaks = cached["stems"]  # {name: {peaks, duration}}
+        if "levels" not in cached:  # caches from before the song tags
+            cached["levels"] = _stem_levels(stem_files)
+            _save_ws_cache(out, cached)
+        levels = cached["levels"]
         print(f"  [timing] ws_cache hit ({_ws_cache_path(out).name})")
     else:
         t0 = time.perf_counter()
@@ -789,8 +890,9 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                 "peaks": _compute_peaks(ys, n=1400),
                 "duration": float(len(ys) / 8000),
             }
-        print(f"  [timing] peaks (main + {len(stem_files)} stems): {time.perf_counter()-t0:.2f}s")
-        _save_ws_cache(out, {"sections": sections, "main_peaks": main_peaks, "stems": stems_peaks})
+        levels = _stem_levels(stem_files)
+        print(f"  [timing] peaks and levels (main + {len(stem_files)} stems): {time.perf_counter()-t0:.2f}s")
+        _save_ws_cache(out, {"sections": sections, "main_peaks": main_peaks, "stems": stems_peaks, "levels": levels})
 
     stems_data = []
     for s in stem_files:
@@ -819,6 +921,10 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                 "start": round(float(s.get("start_sec", 0)), 3),
                 "dur": round(float(s.get("dur_sec", 0)), 3),
                 "bars": s.get("bars"),
+                "beats": s.get("beats"),
+                # how Cipher found it: curated, more, whole, like or dig
+                "origin": s.get("added_by") or "curated",
+                "like_of": s.get("like_of"),
             })
     except FileNotFoundError:
         pass
@@ -932,6 +1038,24 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         for i, s in enumerate(sections)
     ) or "(none)"
 
+    # at-a-glance strip under the stats: plain tags, then each section's main chords, with
+    # sections that share them together. A click scrolls to that spot in Chords & Lyrics.
+    groups = _section_progressions(sections, prog, duration)
+    lyric_words = sum(len((seg.get("text") or "").split()) for seg in lyrics) if lyrics is not None else None
+    tags_html = "".join(f'<span class="tag">{escape(t)}</span>'
+                        for t in _song_tags(levels, key, bpm, n_distinct_chords, groups, lyric_words))
+    def _group_item(g: dict) -> str:
+        dots = "".join(f'<span class="ps-sect" style="--sc:{section_palette[i % len(section_palette)]}">'
+                       f'{escape(str(sections[i]["label"]))}</span>' for i in g["sections"])
+        chords = " ".join(_sharp(c) for c in g["chords"]) + (" ↻" if g["loops"] else "")
+        hint = "these chords loop" if g["loops"] else "its main chords"
+        return (f'<button type="button" class="ps-item" data-start="{g["start"]:.3f}" '
+                f'title="{_fmt_mss(g["start"])}, {hint}. Show it in Chords &amp; Lyrics">'
+                f'<span class="ps-sects">{dots}</span><span class="ps-chords">{escape(chords)}</span></button>')
+    prog_summary_html = "".join(_group_item(g) for g in groups[:6])
+    if prog_summary_html:
+        prog_summary_html += '<a class="ps-all" href="#sec-chords">All chords ↓</a>'
+
     # lyrics are merged into the chord lead-sheet above, so the standalone Lyrics section is gone
     lyrics_section = ""
 
@@ -973,6 +1097,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         "@@n_samples_count@@": format(n_samples_count, ','),
         "@@info_info_shape@@": str(_info(info_shape)),
         "@@sections_html@@": str(sections_html),
+        "@@tags_html@@": tags_html,
+        "@@prog_summary_html@@": prog_summary_html,
         "@@info_info_stems@@": str(_info(info_stems)),
         "@@stem_blocks@@": str(stem_blocks),
         "@@info_info_samples@@": str(_info(info_samples)),

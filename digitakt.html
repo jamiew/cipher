@@ -167,7 +167,8 @@
 </div>
 <audio id="player" preload="none"></audio>
 <script>
-const STEM_COLORS = { drums:'#c0392b', bass:'#2c6fb7', vocals:'#7d3c98', guitar:'#d35400', piano:'#2e8b57', other:'#7f7f7f' };
+// same stem colors as the song page (analyze.stem_colors)
+const STEM_COLORS = { drums:'#6c757d', bass:'#8b5cf6', vocals:'#e35d6a', guitar:'#f59e0b', piano:'#10b981', other:'#5b8def' };
 const $ = id => document.getElementById(id);
 const key = s => s.song_slug + '|' + s.file;
 let SAMPLES = [], BY_KEY = new Map(), DEVICE = null, BUILT = null;
@@ -233,7 +234,8 @@ async function checkDevice() {
 }
 
 async function load() {
-  SAMPLES = (await fetch('/api/digitakt/samples').then(r => r.json())).samples;
+  // dropped samples are dead ends: leave them out of the list, Add Starred and the pack
+  SAMPLES = (await fetch('/api/digitakt/samples').then(r => r.json())).samples.filter(s => !s.dropped);
   SAMPLES.forEach(s => BY_KEY.set(key(s), s));
   picked = picked.filter(k => BY_KEY.has(k));
   const fill = (id, vals, text) => vals.forEach(v => $(id).add(new Option(text ? text(v) : v, v)));

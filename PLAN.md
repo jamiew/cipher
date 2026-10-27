@@ -46,13 +46,15 @@ Re-running `chop.sh` or `refresh_samples.py` replaces these with a fresh curated
 - **Chains:** both Digitakts have a Slice machine whose GRID cuts a file into 4, 8, 16, 32 or 64 equal slices at the nearest zero crossing. A hit chain puts each one-shot at the start of its own slice and pads it with silence, so every cut lands in silence. A sliced loop gets a 0.5 ms fade to zero on each side of every slice line, so cuts land exactly on the beat grid.
 - **Where files came from:** `pack.json` records each file's song, original sample, trim and `origin`, and each chain's parts in slice order.
 
-## Stars, trims and origins
+## Stars, drops, trims and origins
 
 `marks.py` keeps your edits in `analysis/_marks.json`, keyed by `<song>/<file>`. Original samples and `index.json` never change.
 
 - **Star:** `{"star": true}`.
+- **Drop:** `{"drop": true}` hides a dead end. The sample stays in `index.json`, so Dig still sees its span as explored.
 - **Trim:** `{"trim": {"start", "end"}}`, in seconds from the original sample's start. It can reach past the sample into the stem around it. Packs re-cut the stem at the trim. A trimmed loop stays a loop only when it starts on a beat, and its bar lines are every 4th beat from there.
-- **Origin:** `more_samples.py` tags what it adds with `added_by` (`more`, `whole` or `like`) and `like_of` for **+ similar**. Rows without a tag are the first automatic cut, shown as `curated`.
+- **Origin:** `more_samples.py` tags what it adds with `added_by` (`more`, `whole`, `like` or `dig`) and `like_of` for **+ similar**. Rows without a tag are the first automatic cut, shown as `curated`.
+- **Dig:** tries random windows on the beat grid: mostly 1, 2 or 4 bars starting on a downbeat, sometimes 3, 5, 6 or 7 beats starting on any beat. It keeps the first window that overlaps no sample from that stem and is louder than -32 dBFS. Without a stem, it tries every stem that isn't bleed, in random order.
 
 ## Next
 

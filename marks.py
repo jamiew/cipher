@@ -1,9 +1,10 @@
-"""Stars and trims: your edits on top of the original samples.
+"""Stars, drops and trims: your edits on top of the original samples.
 
 Cipher never changes an original sample. A mark is keyed by "<song>/<file>" and holds
-`star: true` and/or `trim: {"start": s, "end": e}`. Trim times are seconds from the
-original sample's start. `start` can be negative and `end` can run past the sample,
-because the stem has the audio around it.
+`star: true`, `drop: true` (a dead end: hidden, and dig never cuts there again) and/or
+`trim: {"start": s, "end": e}`. Trim times are seconds from the original sample's start.
+`start` can be negative and `end` can run past the sample, because the stem has the
+audio around it.
 """
 
 from __future__ import annotations
@@ -57,19 +58,21 @@ def load(analysis_root: Path) -> dict[str, dict]:
 
 
 def update(analysis_root: Path, song: str, file: str, changes: dict) -> dict:
-    """Apply `star` (bool) and/or `trim` ({start, end} or None to reset) to one sample.
+    """Apply `star`/`drop` (bool) and/or `trim` ({start, end} or None to reset) to one sample.
     Returns the sample's mark after the change ({} when nothing is left)."""
     sample = load_sample(analysis_root, song, file)
     with _LOCK:
         marks = load(analysis_root)
         mark = dict(marks.get(key(song, file), {}))
-        if "star" in changes:
-            if not isinstance(changes["star"], bool):
-                raise ValueError("star must be true or false")
-            if changes["star"]:
-                mark["star"] = True
+        for flag in ("star", "drop"):
+            if flag not in changes:
+                continue
+            if not isinstance(changes[flag], bool):
+                raise ValueError(f"{flag} must be true or false")
+            if changes[flag]:
+                mark[flag] = True
             else:
-                mark.pop("star", None)
+                mark.pop(flag, None)
         if "trim" in changes:
             trim = changes["trim"]
             if trim is None:

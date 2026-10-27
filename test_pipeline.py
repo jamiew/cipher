@@ -291,6 +291,26 @@ def test_whole_stem_cuts_back_to_back_pieces_once(curated_song):
     assert add_samples("my-song", "whole", stem="guitar") == []
 
 
+def test_dig_cuts_fresh_beat_aligned_windows_until_the_stem_runs_out(curated_song):
+    from more_samples import add_samples
+
+    dug = []
+    for _ in range(40):
+        rows = add_samples("my-song", "dig", stem="guitar")
+        if not rows:
+            break
+        dug += rows
+    else:
+        pytest.fail("dig never ran out of guitar")
+    assert dug and {r["added_by"] for r in dug} == {"dig"}
+    assert all(any(abs(r["start_sec"] - b) < 0.01 for b in BEATS) for r in dug)
+    spans = sorted((r["start_sec"], r["start_sec"] + r["dur_sec"]) for r in _index(curated_song)
+                   if r["stem"] == "guitar")
+    assert all(a[1] <= b[0] + 0.01 for a, b in zip(spans, spans[1:]))  # nothing dug twice
+    # anywhere: any stem but the bleed one
+    assert all(r["stem"] != "other" for _ in range(5) for r in add_samples("my-song", "dig"))
+
+
 def test_add_samples_rejects_unknown_input(curated_song):
     from more_samples import add_samples
 

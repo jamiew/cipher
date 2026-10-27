@@ -472,6 +472,17 @@ def _vocal_phrases(y: np.ndarray, sr: int, out_root, ctx: ChopCtx, snap_to_beat:
 # --- top-level dispatch -------------------------------------------------------------------------
 
 
+def bleed_stems(stems: dict[str, np.ndarray]) -> set[str]:
+    """Non-drum stems far quieter than the loudest one, even where they play: mostly bleed
+    from the others (e.g. the "vocals" of an instrumental), so never sampled. Uses the
+    90th-percentile frame level, so a sparse but real part still counts."""
+    stem_db = {s: 20.0 * np.log10(np.percentile(librosa.feature.rms(
+                   y=y if y.ndim == 1 else y.mean(axis=1), frame_length=2048, hop_length=1024)[0], 90) + 1e-12)
+               for s, y in stems.items()}
+    loudest_db = max(stem_db.values(), default=0.0)
+    return {s for s, db in stem_db.items() if s != "drums" and db < loudest_db - STEM_BLEED_DB}
+
+
 def curate_song(stems: dict[str, np.ndarray], sr: int, downbeats: list[float], out_root: Path,
                 ctx: ChopCtx) -> list[dict]:
     """The `musical` strategy: one set per song. Drums give their distinct hits plus up to
@@ -479,20 +490,14 @@ def curate_song(stems: dict[str, np.ndarray], sr: int, downbeats: list[float], o
     non-overlapping phrases, best first by rank within the stem plus loudness."""
     entries: list[dict] = []
     cands: list[dict] = []
-    # a stem far quieter than the loudest one, even where it plays, is mostly bleed from
-    # the others (e.g. the "vocals" of an instrumental); don't sample it at all.
-    # 90th-percentile frame level, so a sparse but real part still counts.
-    stem_db = {s: 20.0 * np.log10(np.percentile(librosa.feature.rms(
-                   y=y if y.ndim == 1 else y.mean(axis=1), frame_length=2048, hop_length=1024)[0], 90) + 1e-12)
-               for s, y in stems.items()}
-    loudest_db = max(stem_db.values(), default=0.0)
+    bleed = bleed_stems(stems)
     for stem, y in stems.items():
         stem_out = out_root / stem
         if stem == "drums":
             entries += _drum_oneshots(stem, y, sr, stem_out, ctx, distinct=True)
             entries += _drum_loop(y, sr, downbeats, stem_out, ctx)
             continue
-        if stem_db[stem] < loudest_db - STEM_BLEED_DB:
+        if stem in bleed:
             continue
         if stem == "vocals":
             stem_cands = _vocal_candidates(y, sr, stem_out, ctx)
