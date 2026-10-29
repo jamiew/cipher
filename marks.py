@@ -117,6 +117,26 @@ def set_note(analysis_root: Path, song: str, file: str, note: dict | None) -> No
         os.replace(tmp, path)
 
 
+def shift(analysis_root: Path, song: str, file: str, delta: float) -> None:
+    """The sample's start moved `delta` seconds later: move its trim and cues back by the
+    same amount, so they keep pointing at the same audio in the song."""
+    if not delta:
+        return
+    with _LOCK:
+        saved = load(analysis_root)
+        mark = saved.get(key(song, file))
+        if not mark or not ({"trim", "chain"} & set(mark)):
+            return
+        if mark.get("trim"):
+            mark["trim"] = {k: round(v - delta, 4) for k, v in mark["trim"].items()}
+        if mark.get("chain", {}).get("cues"):
+            mark["chain"] = {"cues": [round(c - delta, 4) for c in mark["chain"]["cues"]]}
+        path = analysis_root / FILE
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(saved, indent=2, sort_keys=True))
+        os.replace(tmp, path)
+
+
 def _valid_trim(trim: object, sample: dict) -> dict:
     if not isinstance(trim, dict):
         raise ValueError("trim must be {start, end}")

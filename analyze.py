@@ -1364,6 +1364,11 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
     tempo_info = detect_tempo_and_beats(y, sr)
     print(f"  key: {key_info['key']} (conf {key_info['confidence']:.2f})")
     print(f"  bpm: {tempo_info['bpm']:.1f}, beats: {len(tempo_info['beats'])}")
+    # the tracker lands a little after the hits: line its grid up with them (see beatgrid.py)
+    (out / "beats_raw.txt").write_text("\n".join(f"{t:.4f}" for t in tempo_info["beats"]))
+    from beatgrid import correct
+    tempo_info["beats"], grid = correct(tempo_info["beats"], stem_dir)
+    print(f"  grid: moved {grid['lag_ms']:+.1f} ms onto the {grid['from']} hits, {grid['snapped']:.0%} snapped")
     (out / "beats.txt").write_text("\n".join(f"{t:.4f}" for t in tempo_info["beats"]))
 
     # cover art: youtube thumbnail or deterministic generative fallback

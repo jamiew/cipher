@@ -31,6 +31,7 @@ Paste a YouTube link and Cipher splits the song into stems, finds its key, chord
 uv run python more_samples.py <song> more --stem bass  # cut a few more from one stem
 uv run python more_samples.py <song> dig             # cut one random unexplored window
 uv run python notes.py --all                         # name the note of every drum hit and stab
+uv run python beatgrid.py --all                      # line old songs' beat grids up with their hits
 uv run python refresh_samples.py --all               # re-cut every song
 make check                                           # lint and tests
 ```
