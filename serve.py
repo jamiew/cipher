@@ -1230,6 +1230,8 @@ def _aggregate_samples() -> dict:
             row["dropped"] = bool(mark.get("drop"))
             row["trim"] = mark.get("trim")
             row["chain"] = mark.get("chain")
+            # a trim has its own note (or none); otherwise the note the chop found, if any
+            row["note"] = mark.get("note") if mark.get("trim") else e.get("note")
             row["origin"] = e.get("added_by") or "curated"
             rows.append(row)
     # collect facet values for filter UI
@@ -1494,7 +1496,9 @@ const shortName = f => String(f || '').split('/').pop().replace('.wav', '');
 const lenOf = r => r.trim ? r.trim.end - r.trim.start : r.dur_sec;
 // "2 bars", or beats for dug phrases with odd lengths
 const lenLabel = r => r.bars ? r.bars + (r.bars == 1 ? ' bar' : ' bars') : r.beats ? r.beats + (r.beats == 1 ? ' beat' : ' beats') : '';
-const typeCell = r => typeName(r.mode) + (lenLabel(r) ? ' · ' + lenLabel(r) : '');
+// a hit or stab with a steady pitch shows its note; everything else just its type
+const typeCell = r => r.note ? (r.mode === 'oneshot' ? typeName(r.mode) : 'Stab') + ' · ' + r.note.note
+  : typeName(r.mode) + (lenLabel(r) ? ' · ' + lenLabel(r) : '');
 const rowKey = r => r.song_slug + '|' + r.file;
 const $ = id => document.getElementById(id);
 let DATA = null, SEL = null;
@@ -2065,8 +2069,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except ValueError as e:
             self._send_json(400, {"error": str(e)})
             return
+        if "trim" in changes:  # a new trim may make a stab: name its note, or clear the old one
+            import notes  # lazy: pulls in librosa
+            mark["note"] = notes.label_trim(ROOT / "analysis", str(data["song"]), str(data["file"]))
+        # the note the sample shows now: its trim's, or the one the chop found
+        note = mark.get("note") if mark.get("trim") else marks.load_sample(
+            ROOT / "analysis", str(data["song"]), str(data["file"])).get("note")
         self._send_json(200, {"star": bool(mark.get("star")), "dropped": bool(mark.get("drop")),
-                              "trim": mark.get("trim"), "chain": mark.get("chain")})
+                              "trim": mark.get("trim"), "chain": mark.get("chain"), "note": note})
 
     def _get_chain_wav(self) -> None:
         """?song=&file=&model=: the sample as a Digitakt Slice machine file, from its saved
@@ -2082,8 +2092,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             mark = marks.load(ROOT / "analysis").get(marks.key(sample["song"], sample["file"]), {})
             if not mark.get("chain"):
                 raise ValueError("This sample has no chain yet")
-            if mark.get("trim"):
-                sample = marks.trimmed(sample, mark["trim"], marks.song_beats(ROOT / "analysis", sample["song"]))
+            sample = marks.applied(sample, mark, marks.song_beats(ROOT / "analysis", sample["song"]))
             y, n = digitakt.sample_chain(sample, mark["chain"], digitakt.MODELS[model][1], ROOT / "analysis")
         except ValueError as e:
             self._send_json(400, {"error": str(e)})
@@ -2328,7 +2337,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 loop = digitakt.loop_plan(cut)
                 rows.append({k: row.get(k) for k in ("song_slug", "file", "audio_url", "stem", "mode", "bpm", "key",
                                                      "section", "star", "dropped", "trim", "chain", "origin",
-                                                     "like_of")}
+                                                     "like_of", "note")}
                             | {"dur_sec": cut.get("dur_sec"), "song_title": titles[slug],
                                "label": digitakt.label(cut, loop), "loop": bool(loop)})
             self._send_json(200, {"samples": rows})

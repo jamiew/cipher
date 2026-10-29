@@ -932,6 +932,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                 # how Cipher found it: curated, more, whole, like or dig
                 "origin": s.get("added_by") or "curated",
                 "like_of": s.get("like_of"),
+                "note": s.get("note"),  # drum hits and stabs with a steady pitch
             })
     except FileNotFoundError:
         pass

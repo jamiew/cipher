@@ -77,6 +77,7 @@ def update(analysis_root: Path, song: str, file: str, changes: dict) -> dict:
                 mark.pop(flag, None)
         if "trim" in changes:
             trim = changes["trim"]
+            mark.pop("note", None)  # the old trim's note; notes.label_trim works out the new one
             if trim is None:
                 mark.pop("trim", None)
             else:
@@ -96,6 +97,24 @@ def update(analysis_root: Path, song: str, file: str, changes: dict) -> dict:
         tmp.write_text(json.dumps(marks, indent=2, sort_keys=True))
         os.replace(tmp, path)
     return mark
+
+
+def set_note(analysis_root: Path, song: str, file: str, note: dict | None) -> None:
+    """Keep the note of a sample's trimmed span in its mark (None clears it). Only written
+    by notes.label_trim, never by the browser."""
+    with _LOCK:
+        saved = load(analysis_root)
+        mark = saved.get(key(song, file))
+        if mark is None or (note is None and "note" not in mark):
+            return
+        if note is None:
+            mark.pop("note")
+        else:
+            mark["note"] = note
+        path = analysis_root / FILE
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(saved, indent=2, sort_keys=True))
+        os.replace(tmp, path)
 
 
 def _valid_trim(trim: object, sample: dict) -> dict:
@@ -154,6 +173,17 @@ def trimmed(sample: dict, trim: dict, beats: list[float]) -> dict:
         row["bars"] = len(bar_lines)
         row["downbeats_in_sample"] = [{"offset_sec": round(max(0.0, b - t0), 4)} for b in bar_lines]
     return row
+
+
+def applied(sample: dict, mark: dict, beats: list[float]) -> dict:
+    """The sample row with your mark applied: cut at its trim (whose note replaces the
+    original's, so a trimmed phrase only gets a note if its trim was classified) and
+    carrying its chain."""
+    if mark.get("trim"):
+        sample = trimmed(sample, mark["trim"], beats) | {"note": mark.get("note")}
+    if mark.get("chain"):
+        sample = sample | {"chain": mark["chain"]}
+    return sample
 
 
 def song_beats(analysis_root: Path, song: str) -> list[float]:

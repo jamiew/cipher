@@ -46,6 +46,10 @@ Re-running `chop.sh` or `refresh_samples.py` replaces these with a fresh curated
 - **Chains:** both Digitakts have a Slice machine whose GRID cuts a file into 4, 8, 16, 32 or 64 equal slices at the nearest zero crossing. A hit chain puts each one-shot at the start of its own slice and pads it with silence, so every cut lands in silence. A sliced loop gets a 0.5 ms fade to zero on each side of every slice line, so cuts land exactly on the beat grid.
 - **Where files came from:** `pack.json` records each file's song, original sample, trim and `origin`, and each chain's parts in slice order.
 
+## Notes
+
+`notes.py` names the note of drum hits and stabs (any sample, or trim, of 1 second or less) with pYIN. It keeps a note only when half the frames are pitched, the pitch spreads less than 0.3 semitones, and it isn't pinned to the search edge. Drums only search 32-600 Hz, since higher "pitches" in a drum stem are cymbal ring or bleed. On 46 library hits it named 3 (a kick and two toms). Loops and phrases never get a note: a 2-bar slice matched the song key only 13 times in 40.
+
 ## Stars, drops, trims and origins
 
 `marks.py` keeps your edits in `analysis/_marks.json`, keyed by `<song>/<file>`. Original samples and `index.json` never change.

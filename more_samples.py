@@ -43,6 +43,7 @@ from chop_strategies import (
     _write_drum_hit,
     bleed_stems,
 )
+from notes import label_entries
 from refresh_samples import ANALYSIS_ROOT, find_stem_dir, refresh
 
 ACTIONS = ("default", "more", "whole", "like", "dig")
@@ -305,6 +306,7 @@ def add_samples(slug: str, action: str, stem: str | None = None, file: str | Non
         if target is not None:
             e["like_of"] = target["file"]
     _compute_unified_score(entries)
+    label_entries(samples_dir, entries)
     _finalize_wavs(samples_dir, entries)
     rows = [{k: v for k, v in e.items() if not k.startswith("_")} for e in entries]
     index["samples"] = existing + rows

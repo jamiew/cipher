@@ -3,6 +3,7 @@
 ## 2026-10-27
 
 - Hover a sample card or row for a play / pause button, and press space to play the one under the mouse. **Send to Digitakt** in the trim bar (or T) sends one sample, and sends skip files the Digitakt already has (**Send all again** forces them). **Beats** on a song page draws beats and numbered bars over the waveform, and the trim bar shows bars, numbers and 16ths.
+- Drum hits and stabs show their note when the pitch is steady, like "drum hit G2", and Digitakt packs use it in file names. Trim anything to 1 second or less and it gets classified as a stab. Loops and phrases don't get a note; go by the song key instead. Most drum hits get no note, which is the honest answer for snares and hats.
 
 ## 2026-10-25
 

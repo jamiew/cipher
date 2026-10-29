@@ -1779,6 +1779,8 @@ const spColor = s => vivid((data.stem_colors || {})[s.stem] || '#888888');
 const spLoops = s => s.mode === 'loop' || s.mode === 'phrase';
 const spEsc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function spLabel(s) {
+  // a hit or stab with a steady pitch ends with its note
+  if (s.note) return (s.mode === 'oneshot' ? (s.stem === 'drums' ? 'drum hit ' : s.stem + ' hit ') : s.stem + ' stab ') + s.note.note;
   if (s.mode === 'loop') return 'drum loop';
   if (s.mode === 'oneshot') return s.stem === 'drums' ? 'drum hit' : s.stem + ' hit';
   if (s.mode === 'vocal_phrase') return 'vocal phrase';
@@ -1804,7 +1806,7 @@ const spFreshInfo = (() => {
 const spFresh = new Set(spFreshInfo ? spFreshInfo.files : []);
 // each card as a library row (the shape the trim bar and /api/marks use); marks fill in from /api/samples
 const spRows = spOrder.map(s => ({ song_slug: data.slug, file: s.file, dur_sec: s.dur, mode: s.mode, origin: s.origin,
-  trim: null, chain: null, star: false, dropped: false }));
+  trim: null, chain: null, star: false, dropped: false, note: s.note || null }));
 
 spBody.innerHTML = spOrder.length
   ? spGroups.map(([stem, list]) =>
@@ -2019,6 +2021,7 @@ function spDraw(i) {
 function spPaint(i) {
   if (i < 0) return;
   const card = spCardEl(i), s = spOrder[i], r = spRows[i], { a, b } = spEdges(i), len = b - a;
+  card.querySelector('.sp-kind').textContent = spLabel({ ...s, note: r.note });  // a trim can change its note
   card.querySelector('.sp-dur').textContent = (spLoops(s) ? 'loop · ' : '') + len.toFixed(len < 1 ? 2 : 1) + 's';
   card.querySelector('.sp-at').textContent = fmt(Math.max(0, s.start + a));
   const tag = card.querySelector('.sp-trimmed');
@@ -2214,7 +2217,7 @@ fetch('/api/samples').then(r => r.ok ? r.json() : Promise.reject()).then(res => 
   spServer = true;
   spRows.forEach((row, i) => {
     const m = mine.get(row.file);
-    if (m) Object.assign(row, { star: !!m.star, dropped: !!m.dropped, trim: m.trim || null, chain: m.chain || null, origin: m.origin || row.origin, dur_sec: m.dur_sec || row.dur_sec });
+    if (m) Object.assign(row, { star: !!m.star, dropped: !!m.dropped, trim: m.trim || null, chain: m.chain || null, origin: m.origin || row.origin, dur_sec: m.dur_sec || row.dur_sec, note: m.note || null });
     spCardEl(i).querySelectorAll('.sp-star, .sp-drop').forEach(b => { b.hidden = false; });
     spCardEl(i).hidden = row.dropped;
     spPaintStar(i);

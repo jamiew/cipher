@@ -30,6 +30,7 @@ import numpy as np
 import soundfile as sf
 
 import marks
+import notes
 from fs_utils import DATA_ROOT, atomic_build_directory
 
 SR = 48_000
@@ -66,13 +67,17 @@ def loop_plan(sample: dict) -> dict | None:
 
 
 def label(sample: dict, loop: dict | None) -> str:
-    """Short device-friendly name. Only real loops are called "loop"."""
+    """Short device-friendly name. Only real loops are called "loop"; hits and stabs end
+    with their note when it's steady ("bass stab A2")."""
     stem = sample.get("stem") or "sample"
     word = STEM_WORD.get(stem, stem)
+    note = f" {sample['note']['note']}" if sample.get("note") else ""
     if loop:
         return f"{word} loop {loop['bars']}bar {loop['bpm']}bpm"
-    if sample.get("mode") == "oneshot":
-        return f"{word} hit"
+    if sample.get("mode") == "oneshot" or (stem == "drums" and notes.wants_note(sample)):
+        return f"{word} hit{note}"
+    if notes.wants_note(sample):
+        return f"{word} stab{note}"
     if sample.get("bars"):
         return f"{word} phrase {sample['bars']}bar"
     return f"{word} phrase"
@@ -238,11 +243,9 @@ def build_pack(name: str, items: list[dict], model: str, analysis_root: Path | N
     for i in items:
         sample = marks.load_sample(analysis_root, str(i.get("song", "")), str(i.get("file", "")))
         mark = saved.get(marks.key(sample["song"], sample["file"]), {})
-        if mark.get("trim"):
-            song_beats = beats.setdefault(sample["song"], marks.song_beats(analysis_root, sample["song"]))
-            sample = marks.trimmed(sample, mark["trim"], song_beats)
-        if mark.get("chain"):
-            sample = sample | {"chain": mark["chain"]}
+        if mark.get("trim") and sample["song"] not in beats:
+            beats[sample["song"]] = marks.song_beats(analysis_root, sample["song"])
+        sample = marks.applied(sample, mark, beats.get(sample["song"], []))
         samples.append(sample)
     if not samples:
         raise ValueError("Pick at least one sample")
@@ -401,8 +404,7 @@ def send_sample(song: str, file: str, device: dict, analysis_root: Path | None =
     export_root = (export_root or DATA_ROOT / "exports").resolve()
     sample = marks.load_sample(analysis_root, song, file)
     mark = marks.load(analysis_root).get(marks.key(song, file), {})
-    if mark.get("trim"):
-        sample = marks.trimmed(sample, mark["trim"], marks.song_beats(analysis_root, song))
+    sample = marks.applied(sample, mark, marks.song_beats(analysis_root, song) if mark.get("trim") else [])
     channels = MODELS[device["model"]][1]
     base = f"{label(sample, loop_plan(sample))} {float(sample.get('start_sec') or 0):.1f}s"
     folder = f"{DEVICE_DIR}/{SINGLES_DIR}/{song_title(analysis_root, song)}"

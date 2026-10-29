@@ -990,6 +990,12 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], modes: se
             print(f"  dedup: deleted {n_dedup} duplicates in {timings['totals']['dedup']:.2f}s")
 
         t0 = time.perf_counter()
+        from notes import label_entries
+        label_entries(out_dir, manifest)  # drum hits and stabs: their note, when it's steady
+        timings["totals"]["notes"] = round(time.perf_counter() - t0, 3)
+        print(f"  notes: {timings['totals']['notes']:.2f}s")
+
+        t0 = time.perf_counter()
         _finalize_wavs(out_dir, manifest)
         timings["totals"]["embed_meta"] = round(time.perf_counter() - t0, 3)
         print(f"  embed_meta: {timings['totals']['embed_meta']:.2f}s")

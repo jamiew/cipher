@@ -477,7 +477,7 @@ a.ctb-btn[aria-disabled=true] { opacity:0.5; pointer-events:none; }
           body: JSON.stringify({ song: r.song_slug, file: r.file, ...change }) });
         const out = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(out.error || res.statusText);
-        r.trim = out.trim; r.chain = out.chain;
+        r.trim = out.trim; r.chain = out.chain; r.note = out.note ?? null;
         if (opts.onSaved) opts.onSaved(r);
       } catch (e) {
         read.textContent = `Not saved: ${e.message}`;
