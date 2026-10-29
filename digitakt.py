@@ -13,13 +13,16 @@ slice line, so the device cuts exactly on the beat grid.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import tempfile
 import zipfile
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 import librosa
@@ -37,7 +40,7 @@ MAX_BAR_SPREAD = 0.08                 # bars inside a loop may differ by this mu
 MODELS = {"digitakt": ("Digitakt", 1), "digitakt2": ("Digitakt II", 2)}
 STEM_WORD = {"drums": "drum", "vocals": "vocal"}
 DEVICE_DIR = "/cipher"                # where packs land on the +Drive
-GRIDS = (4, 8, 16, 32, 64)            # the Slice machine's GRID values
+GRIDS = marks.GRIDS                   # the Slice machine's GRID values
 SLICES_PER_BAR = (0, 4, 8, 16)        # 0: don't slice loops
 MAX_SLOT_SEC = 8.0                    # a longer sample is cut to fit its slice
 CUT_FADE = 24                         # frames (0.5 ms) faded to zero on each side of a slice line
@@ -193,19 +196,35 @@ def sliced_loop(y: np.ndarray, slices: int) -> np.ndarray:
     return y
 
 
+def sample_chain(sample: dict, chain: dict, channels: int, analysis_root: Path) -> tuple[np.ndarray, int]:
+    """One sample as a Slice machine file, from its saved chain mark. {slices: N} cuts it into
+    N equal slices on the beat grid (loops are stretched to the BPM first). {cues: [t]} cuts it
+    at each cue and gives each piece its own padded slice, so uneven cuts still line up with
+    GRID. The sample is rendered and normalized once, so the pieces keep their levels."""
+    if "slices" in chain:
+        y, _ = render(sample, channels, analysis_root)
+        return sliced_loop(y, chain["slices"]), chain["slices"]
+    y, _ = render(sample | {"mode": "chain"}, channels, analysis_root)  # no stretch: cues stay put
+    base = float((sample.get("trim") or {}).get("start", 0.0))  # cues count from the original start
+    cuts = sorted({k for c in chain["cues"] if 0 < (k := round((c - base) * SR)) < len(y)})
+    edges = [0, *cuts, len(y)]
+    return hit_chain([_fade(y[a:b].copy(), 1, 3) for a, b in zip(edges, edges[1:])])
+
+
 def _provenance(sample: dict) -> dict:
     """Where a pack file came from: the original sample, how Cipher found it, and your trim."""
     info = {"song": sample["song"], "source": sample["file"], "origin": sample.get("added_by") or "curated",
-            "like_of": sample.get("like_of"), "trim": sample.get("trim")}
+            "like_of": sample.get("like_of"), "trim": sample.get("trim"), "chain": sample.get("chain")}
     return {k: v for k, v in info.items() if v is not None}
 
 
 def build_pack(name: str, items: list[dict], model: str, analysis_root: Path | None = None,
                export_root: Path | None = None, chain_hits: bool = False, slices_per_bar: int = 0) -> dict:
     """Write exports/<name>/<song>/<label>.wav and exports/<name>.zip; return the pack manifest.
-    `items` are {"song": slug, "file": manifest path} pairs from the library; saved trims apply.
-    `chain_hits` also writes the one-shots as chains/hit chain <N> slices.wav. `slices_per_bar`
-    also writes each loop as a slice-ready copy, "<label> <N> slices.wav"."""
+    `items` are {"song": slug, "file": manifest path} pairs from the library; saved trims apply,
+    and a sample with a saved chain also gets "<label> chain <N> slices.wav". `chain_hits` also
+    writes the one-shots as chains/hit chain <N> slices.wav. `slices_per_bar` also writes each
+    loop without its own chain as a slice-ready copy, "<label> <N> slices.wav"."""
     analysis_root = analysis_root or DATA_ROOT / "analysis"
     export_root = export_root or DATA_ROOT / "exports"
     if model not in MODELS:
@@ -218,10 +237,12 @@ def build_pack(name: str, items: list[dict], model: str, analysis_root: Path | N
     samples = []
     for i in items:
         sample = marks.load_sample(analysis_root, str(i.get("song", "")), str(i.get("file", "")))
-        trim = saved.get(marks.key(sample["song"], sample["file"]), {}).get("trim")
-        if trim:
+        mark = saved.get(marks.key(sample["song"], sample["file"]), {})
+        if mark.get("trim"):
             song_beats = beats.setdefault(sample["song"], marks.song_beats(analysis_root, sample["song"]))
-            sample = marks.trimmed(sample, trim, song_beats)
+            sample = marks.trimmed(sample, mark["trim"], song_beats)
+        if mark.get("chain"):
+            sample = sample | {"chain": mark["chain"]}
         samples.append(sample)
     if not samples:
         raise ValueError("Pick at least one sample")
@@ -248,14 +269,21 @@ def build_pack(name: str, items: list[dict], model: str, analysis_root: Path | N
             rows.append({"path": f"{folder}/{stem}.wav", "name": stem, "kind": "sample", **_provenance(sample),
                          "loop": bool(loop), "bars": loop["bars"] if loop else None,
                          "bpm": loop["bpm"] if loop else None, "seconds": round(len(y) / SR, 3)})
-            if loop and slices_per_bar:
+            if sample.get("chain"):
+                cy, n = sample_chain(sample, sample["chain"], channels, analysis_root)
+                rel = f"{folder}/{stem} chain {n} slices.wav"
+                save(rel, cy)
+                rows.append({"path": rel, "name": f"{stem} chain {n} slices", "kind": "chain", "slices": n,
+                             "slice_sec": round(len(cy) / SR / n, 4), "seconds": round(len(cy) / SR, 3),
+                             "parts": [_provenance(sample)]})
+            elif loop and slices_per_bar:
                 n = min(GRIDS[-1], loop["bars"] * slices_per_bar)
                 rel = f"{folder}/{stem} {n} slices.wav"
                 save(rel, sliced_loop(y, n))
                 rows.append({"path": rel, "name": f"{stem} {n} slices", "kind": "chain", "slices": n,
                              "slice_sec": round(len(y) / SR / n, 4), "seconds": round(len(y) / SR, 3),
                              "parts": [_provenance(sample)]})
-            elif chain_hits and sample.get("mode") == "oneshot":
+            if chain_hits and sample.get("mode") == "oneshot" and not sample.get("chain"):
                 hits.append((y, _provenance(sample)))
         chunks = [hits[i:i + GRIDS[-1]] for i in range(0, len(hits), GRIDS[-1])] if len(hits) > 1 else []
         for c, chunk in enumerate(chunks, 1):
@@ -298,12 +326,11 @@ def find_device() -> dict:
     return {"cli": True, "device": None}
 
 
-def send_pack(pack: str, device_id: str, export_root: Path | None = None) -> dict:
-    """Upload exports/<pack> to +Drive:/cipher/<pack>/<song>/ on the Digitakt."""
-    export_root = (export_root or DATA_ROOT / "exports").resolve()
-    pack_dir = (export_root / pack).resolve()
-    if pack_dir.parent != export_root or not (pack_dir / "pack.json").is_file():
-        raise ValueError(f"Unknown pack: {pack}")
+SENT_LOG = ".sent.json"                # exports/.sent.json: what each Digitakt already has
+SINGLES_DIR = "singles"               # single samples land in +Drive:/cipher/singles/<song>/
+
+
+def _uploader(device_id: str) -> Callable[..., None]:
     if not re.fullmatch(r"\d+", device_id):
         raise ValueError("Bad device id")
     cli = shutil.which("elektroid-cli")
@@ -314,12 +341,78 @@ def send_pack(pack: str, device_id: str, export_root: Path | None = None) -> dic
         r = subprocess.run([cli, *args], capture_output=True, text=True, timeout=600)
         if r.returncode:
             raise RuntimeError(f"elektroid-cli {args[0]} failed: {(r.stderr or r.stdout).strip()[-500:]}")
+    return run
 
-    uploaded = 0
-    for folder in sorted(p for p in pack_dir.iterdir() if p.is_dir()):
-        dest = f"{device_id}:{DEVICE_DIR}/{pack_dir.name}/{folder.name}"
-        run("elektron:sample:mkdir", dest)
-        for wav in sorted(folder.glob("*.wav")):
-            run("elektron:sample:ul", str(wav), dest)
+
+def _upload(files: list[tuple[Path, str]], device: dict, export_root: Path, force: bool) -> dict:
+    """Upload (local wav, +Drive folder) pairs, skipping any file this Digitakt already got
+    with the same content. Cipher can't list the +Drive reliably, so it keeps its own record
+    per device model in exports/.sent.json; `force` sends everything again (e.g. after you
+    deleted files on the device)."""
+    run = _uploader(device["id"])
+    log_path = export_root / SENT_LOG
+    try:
+        log = json.loads(log_path.read_text())
+    except (OSError, json.JSONDecodeError):
+        log = {}
+    sent = log.setdefault(device["model"], {})
+    made: set[str] = set()
+    uploaded = skipped = 0
+    try:
+        for wav, folder in files:
+            remote = f"{folder}/{wav.name}"
+            digest = hashlib.sha1(wav.read_bytes()).hexdigest()
+            if not force and sent.get(remote) == digest:
+                skipped += 1
+                continue
+            if folder not in made:
+                run("elektron:sample:mkdir", f"{device['id']}:{folder}")
+                made.add(folder)
+            run("elektron:sample:ul", str(wav), f"{device['id']}:{folder}")
+            sent[remote] = digest
             uploaded += 1
-    return {"uploaded": uploaded, "dest": f"{DEVICE_DIR}/{pack_dir.name}"}
+    finally:  # keep what did go through, even when a later upload fails
+        export_root.mkdir(parents=True, exist_ok=True)
+        tmp = log_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(log, indent=2, sort_keys=True))
+        os.replace(tmp, log_path)
+    return {"uploaded": uploaded, "skipped": skipped}
+
+
+def send_pack(pack: str, device: dict, export_root: Path | None = None, force: bool = False) -> dict:
+    """Upload exports/<pack> to +Drive:/cipher/<pack>/<song>/ on the Digitakt, skipping files
+    it already has."""
+    export_root = (export_root or DATA_ROOT / "exports").resolve()
+    pack_dir = (export_root / pack).resolve()
+    if pack_dir.parent != export_root or not (pack_dir / "pack.json").is_file():
+        raise ValueError(f"Unknown pack: {pack}")
+    files = [(wav, f"{DEVICE_DIR}/{pack_dir.name}/{folder.name}")
+             for folder in sorted(p for p in pack_dir.iterdir() if p.is_dir())
+             for wav in sorted(folder.glob("*.wav"))]
+    return _upload(files, device, export_root, force) | {"dest": f"{DEVICE_DIR}/{pack_dir.name}"}
+
+
+def send_sample(song: str, file: str, device: dict, analysis_root: Path | None = None,
+                export_root: Path | None = None) -> dict:
+    """Render one sample (with its saved trim, plus its chain when it has one) for this
+    Digitakt model and upload it to +Drive:/cipher/singles/<song>/. Names carry the time in
+    the song ("drum hit 217.6s.wav"), so two hits from one song don't overwrite each other."""
+    analysis_root = analysis_root or DATA_ROOT / "analysis"
+    export_root = (export_root or DATA_ROOT / "exports").resolve()
+    sample = marks.load_sample(analysis_root, song, file)
+    mark = marks.load(analysis_root).get(marks.key(song, file), {})
+    if mark.get("trim"):
+        sample = marks.trimmed(sample, mark["trim"], marks.song_beats(analysis_root, song))
+    channels = MODELS[device["model"]][1]
+    base = f"{label(sample, loop_plan(sample))} {float(sample.get('start_sec') or 0):.1f}s"
+    folder = f"{DEVICE_DIR}/{SINGLES_DIR}/{song_title(analysis_root, song)}"
+    with tempfile.TemporaryDirectory() as tmp:
+        y, _ = render(sample, channels, analysis_root)
+        files = [(Path(tmp) / f"{base}.wav", y)]
+        if mark.get("chain"):
+            cy, n = sample_chain(sample, mark["chain"], channels, analysis_root)
+            files.append((Path(tmp) / f"{base} chain {n} slices.wav", cy))
+        for path, audio in files:
+            sf.write(str(path), audio, SR, subtype="PCM_16")
+        result = _upload([(p, folder) for p, _ in files], device, export_root, force=False)
+    return result | {"dest": folder, "files": [p.name for p, _ in files]}

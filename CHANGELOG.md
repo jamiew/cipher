@@ -1,7 +1,12 @@
 # Changelog
 
+## 2026-10-27
+
+- Hover a sample card or row for a play / pause button, and press space to play the one under the mouse. **Send to Digitakt** in the trim bar (or T) sends one sample, and sends skip files the Digitakt already has (**Send all again** forces them). **Beats** on a song page draws beats and numbered bars over the waveform, and the trim bar shows bars, numbers and 16ths.
+
 ## 2026-10-25
 
+- Turn any sample into a Digitakt sample chain from its trim bar: pick 4 to 64 equal slices, or **Cues** to cut where you want. C adds a cue at the playhead, double-click adds one, drag to move, Delete or Option-click to remove, and **Beats** or **Hits** place them for you. Click a piece or press 1 to 9 to hear it, **↓ Chain** downloads the WAV, and packs include it. Shift + left or right nudges the selected edge or cue by a 16th note on both pages, with Option by 1 ms.
 - The song page's Samples section gets the samples page's tools. Click a card (or move with the arrow keys) and its trim bar docks under the grid, so trims play live and the top waveform marks the trimmed part. **✕** or X drops a card with Undo, S stars it, and **Dig** or D cuts a new sample from the song and plays it. Cards show **dug** and **trimmed**, and their waveforms show the trim. **Open in Samples** jumps to the samples page, and a `#sample=` link selects a card.
 - The samples page draws a small waveform per row in its stem's color, uses the song page's fonts and controls, and links each row back to its card on the song page. `/samples?song=<slug>&file=<file>` opens one sample with its trim bar.
 - The site nav stays pinned to the top of every page, with library, samples and digitakt packs as small pills like the report's tabs. A report's song bar sticks right under it, and its mini player is about 10% taller.

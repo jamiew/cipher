@@ -910,8 +910,15 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     # load sample manifest(s) from the chop tool (if it has run)
     samples_dir = out / "samples"
     sample_data = []
+    phase_votes: list[int] = []  # which beat starts a bar, from the bar lines the chop used
+    beat_arr = np.asarray(beats, dtype=float)
     try:
         idx = json.loads((samples_dir / "index.json").read_text())
+        for s in idx.get("samples", []):
+            for d in s.get("downbeats_in_sample") or []:
+                if beat_arr.size:
+                    t = float(s.get("start_sec", 0)) + float(d["offset_sec"])
+                    phase_votes.append(int(np.argmin(np.abs(beat_arr - t))) % 4)
         for s in idx.get("samples", []):
             sample_data.append({
                 "file": s["file"],
@@ -932,6 +939,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         print(f"  [warn] failed to load samples manifest: {e}")
 
     n_samples_count = len(sample_data)
+    downbeat_phase = max(range(4), key=phase_votes.count) if phase_votes else 0
 
     ws_data = {
         "main": {
@@ -946,6 +954,10 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         "section_palette": section_palette,
         "samples": sample_data,
         "slug": slugify(src.name),
+        # the beat grid, for the Beats toggle on the song waveform: every beat, with bars
+        # starting on beats[downbeat_phase::4] (the same 4/4 grid the samples were cut on)
+        "beats": [round(b, 3) for b in beats],
+        "downbeat_phase": downbeat_phase,
     }
     # "</" can't appear inside a <script> block, or a title or lyric could end it early
     ws_data_json = json.dumps(ws_data, separators=(",", ":")).replace("</", "<\\/")

@@ -356,6 +356,11 @@ _KEYS_SCRIPT = """<script>
       [['D'], 'Dig a new sample nobody has cut yet (samples)', '#dig'],
       [['S'], 'Star the selected sample (samples)', '#dig'],
       [['X'], 'Drop the selected sample and play the next (samples)', '#dig'],
+      [['C'], 'Add a chain cue at the playhead (trim bar)', '.ctb'],
+      [['1–9'], 'Hear that chain piece (trim bar)', '.ctb'],
+      [['Shift', '←', '→'], 'Nudge the selected edge or cue by a 16th note (trim bar)', '.ctb'],
+      [['Shift', 'Alt', '←', '→'], 'Nudge it by 1 ms (trim bar)', '.ctb'],
+      [['T'], 'Send the sample to the Digitakt (trim bar)', '.ctb'],
       [['Esc'], 'Stop audio', true],
       [['?'], 'Show these shortcuts', true],
     ]],
@@ -383,7 +388,7 @@ _KEYS_SCRIPT = """<script>
     const typing = e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]');
     let run = null;
     if (!sheet.hidden && key === 'Escape') run = () => { sheet.hidden = true; };
-    else if (e.altKey && !mod && (key === 'ArrowLeft' || key === 'ArrowRight') && !typing)
+    else if (e.altKey && !e.shiftKey && !mod && (key === 'ArrowLeft' || key === 'ArrowRight') && !typing)
       run = () => key === 'ArrowLeft' ? history.back() : history.forward();
     else if (mod && !e.altKey && key === 'f' && !e.shiftKey && document.querySelector('[data-shortcut=filter]'))
       run = () => focusField('filter');

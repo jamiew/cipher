@@ -384,6 +384,22 @@
   .sp-fs:focus-visible, .sp-auto:focus-visible, .sect-btn:focus-visible, .icon-btn:focus-visible {
     outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px;
   }
+  .beats-btn[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--rule)); }
+  /* the beat grid over the song waveform and the mini player: one canvas each */
+  .beat-grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+  .beat-grid[hidden] { display: none; }
+  /* hover a card for a play / pause button over its waveform */
+  .sp-hp {
+    position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px;
+    border-radius: 50%; background: var(--ink); display: flex; align-items: center; justify-content: center;
+    opacity: 0; transition: opacity 0.12s; pointer-events: none; box-shadow: var(--control-shadow);
+  }
+  .sp-card:hover .sp-hp { opacity: 1; pointer-events: auto; }
+  .sp-hp:hover { background: var(--accent); }
+  .sp-hp svg { fill: var(--paper); margin-left: 1px; }
+  .sp-hp .pause-icon, .sp-card.playing .sp-hp .play-icon { display: none; }
+  .sp-card.playing .sp-hp .pause-icon { display: inline; }
+  .sp-card.playing .sp-hp svg { margin-left: 0; }
 
   /* (i) info popovers on section headers, styled like native popovers */
   /* the summary is 22px wide around a 14px glyph, so 2px here puts the glyph 6px after the heading */
@@ -935,7 +951,7 @@
     <div class="topbar-row">
       <button class="topbar-play" id="topbar-play" aria-label="play"><svg viewBox="0 0 16 16" width="14" height="14"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
       <div class="topbar-title">@@title_plain@@<span class="topbar-sub">@@sharp_key@@ · @@bpm@@ BPM · @@fmt_mss_duration@@</span></div>
-      <div class="topbar-ws" id="topbar-ws"><div id="ws-mini"></div><canvas id="mini-stem" aria-hidden="true"></canvas><div class="mini-mark" id="mini-mark" hidden><span class="mini-head" id="mini-head"></span></div></div>
+      <div class="topbar-ws" id="topbar-ws"><div id="ws-mini"></div><canvas id="mini-stem" aria-hidden="true"></canvas><canvas class="beat-grid" id="mini-grid" aria-hidden="true" hidden></canvas><div class="mini-mark" id="mini-mark" hidden><span class="mini-head" id="mini-head"></span></div></div>
       <div class="topbar-time" id="topbar-time"><span id="time-mini">0:00</span></div>
       <div class="mini-view" role="group" aria-label="color the mini waveform by"><button type="button" data-view="sections" aria-pressed="true">Sections</button><button type="button" data-view="stems" aria-pressed="false">Stems</button></div>
     </div>
@@ -973,11 +989,11 @@
     @@info_info_shape@@
     <a class="sec-anchor" href="#sec-song" aria-label="link to this section">#</a>
   </header>
-  <div class="sect-btns-row" role="group" aria-label="song sections">@@sections_html@@</div>
+  <div class="sect-btns-row" role="group" aria-label="song sections">@@sections_html@@<button type="button" class="sp-fs beats-btn" id="beats-btn" aria-pressed="false" title="Show beats and bars on the waveform">Beats</button></div>
   <div class="ws-main-wrap">
     <button class="ws-play ws-play-main" data-target="main" aria-label="play"><svg viewBox="0 0 16 16" width="16" height="16"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>
     <div class="ws-main-inner">
-      <div id="ws-main"><div class="main-mark" id="main-mark" hidden><span class="main-head" id="main-head"></span></div></div>
+      <div id="ws-main"><canvas class="beat-grid" id="main-grid" aria-hidden="true" hidden></canvas><div class="main-mark" id="main-mark" hidden><span class="main-head" id="main-head"></span></div></div>
       <div class="ws-meta"><span id="time-main">0:00</span><span class="ws-divider">/</span><span id="dur-main">@@fmt_mss_duration@@</span></div>
     </div>
   </div>
@@ -1007,7 +1023,7 @@
     </span>
   </header>
   <div id="sp-body"></div>
-  <p class="sp-keys" id="sp-keys" hidden><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> move and play &nbsp;·&nbsp; <kbd>space</kbd> play / stop &nbsp;·&nbsp; <kbd>S</kbd> star &nbsp;·&nbsp; <kbd>X</kbd> drop &nbsp;·&nbsp; <kbd>D</kbd> dig<span class="sp-fs-only"> &nbsp;·&nbsp; <kbd>esc</kbd> exit</span></p>
+  <p class="sp-keys" id="sp-keys" hidden><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> move and play &nbsp;·&nbsp; <kbd>space</kbd> play / stop &nbsp;·&nbsp; <kbd>S</kbd> star &nbsp;·&nbsp; <kbd>X</kbd> drop &nbsp;·&nbsp; <kbd>D</kbd> dig &nbsp;·&nbsp; <kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd> nudge edge or cue (<kbd>⌥</kbd> 1 ms) &nbsp;·&nbsp; <kbd>C</kbd> cue &nbsp;·&nbsp; <kbd>1</kbd>–<kbd>9</kbd> hear a chain piece &nbsp;·&nbsp; <kbd>T</kbd> send to Digitakt<span class="sp-fs-only"> &nbsp;·&nbsp; <kbd>esc</kbd> exit</span></p>
   <div class="sp-trim" id="sp-trim" hidden></div>
   <div class="sp-note" id="sp-note" role="status" hidden></div>
 </section>
@@ -1568,6 +1584,53 @@ function tickMiniSample(frac) {
   drawMiniSample();
 }
 if ('ResizeObserver' in window) new ResizeObserver(drawMiniSample).observe(miniWrap);
+
+// BEAT GRID: thin beat lines and stronger bar lines over the song waveform, bars only on the mini one
+const beatsBtn = document.getElementById('beats-btn');
+const gridCanvases = [document.getElementById('main-grid'), document.getElementById('mini-grid')];
+const songBeats = data.beats || [], barPhase = data.downbeat_phase || 0;
+let beatsOn = false;
+try { beatsOn = localStorage.getItem('cipher.report.beats') === 'on'; } catch (e) {}
+function drawBeatGrid() {
+  beatsBtn.setAttribute('aria-pressed', String(beatsOn));
+  beatsBtn.hidden = !songBeats.length;
+  gridCanvases.forEach((cv, n) => {
+    cv.hidden = !beatsOn || !songBeats.length;
+    if (cv.hidden) return;
+    const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (!w || !h) return;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    const g = cv.getContext('2d'), dur = data.main.duration || 1, mini = n === 1;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = cssVar('--ink');
+    const barPx = 4 * w * (songBeats.length > 1 ? (songBeats[songBeats.length - 1] - songBeats[0]) / (songBeats.length - 1) : 2) / dur;
+    // bar numbers every 4 bars, or 8 or 16 when they'd crowd
+    const every = [4, 8, 16, 32].find(k => k * barPx >= 26) || 64;
+    g.font = '10px ' + cssVar('--font-ui'); g.textBaseline = 'bottom';
+    songBeats.forEach((t, k) => {
+      const bar = k >= barPhase && (k - barPhase) % 4 === 0, x = Math.round(t / dur * w);
+      if (mini) {
+        // every bar when there's room, else every 4th
+        if (!bar || (barPx < 12 && ((k - barPhase) / 4) % 4)) return;
+        g.globalAlpha = 0.3; g.fillRect(x, 0, 1, h);
+        return;
+      }
+      if (!bar) { if (barPx >= 12) { g.globalAlpha = 0.1; g.fillRect(x, 0, 1, h); } return; }
+      g.globalAlpha = 0.28; g.fillRect(x, 0, 1, h);
+      const num = (k - barPhase) / 4 + 1;
+      if ((num - 1) % every === 0 && x + 20 < w) { g.globalAlpha = 0.6; g.fillText(String(num), x + 3, h - 2); }
+    });
+    g.globalAlpha = 1;
+  });
+}
+beatsBtn.addEventListener('click', () => {
+  beatsOn = !beatsOn;
+  try { localStorage.setItem('cipher.report.beats', beatsOn ? 'on' : 'off'); } catch (e) {}
+  drawBeatGrid();
+});
+if ('ResizeObserver' in window) { const ro = new ResizeObserver(drawBeatGrid); ro.observe(document.getElementById('ws-main')); ro.observe(miniWrap); }
+drawBeatGrid();
 miniViewBtns.forEach(btn => btn.addEventListener('click', () => {
   miniView = btn.dataset.view;
   miniViewBtns.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
@@ -1741,7 +1804,7 @@ const spFreshInfo = (() => {
 const spFresh = new Set(spFreshInfo ? spFreshInfo.files : []);
 // each card as a library row (the shape the trim bar and /api/marks use); marks fill in from /api/samples
 const spRows = spOrder.map(s => ({ song_slug: data.slug, file: s.file, dur_sec: s.dur, mode: s.mode, origin: s.origin,
-  trim: null, star: false, dropped: false }));
+  trim: null, chain: null, star: false, dropped: false }));
 
 spBody.innerHTML = spOrder.length
   ? spGroups.map(([stem, list]) =>
@@ -1755,7 +1818,8 @@ spBody.innerHTML = spOrder.length
             + '<span class="sp-dur"></span></span>'
             + '<span class="sp-wbox"><canvas class="sp-wave"></canvas><span class="sp-tags">'
             + '<span class="sp-tag sp-dug" title="Dug from a part of the stem no other sample uses" hidden>dug</span>'
-            + '<span class="sp-tag sp-trimmed" hidden>trimmed</span></span></span></button>'
+            + '<span class="sp-tag sp-trimmed" hidden>trimmed</span></span>'
+            + '<span class="sp-hp" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z"/></svg></span></span></button>'
             + '<div class="sp-foot"><span class="sp-at">' + fmt(s.start) + '</span><span class="sp-acts">'
             + '<button type="button" class="sp-star" data-i="' + i + '" aria-pressed="false" title="Star (S)" aria-label="Star ' + spEsc(label) + '" hidden>☆</button>'
             + '<button type="button" class="sp-drop" data-i="' + i + '" title="Drop (X)" aria-label="Drop ' + spEsc(label) + '" hidden>✕</button>'
@@ -1893,7 +1957,17 @@ const spBar = window.CipherTrimBar ? CipherTrimBar.create(document.getElementByI
   onEnd: r => { if (spRows[spCur] === r) spStop(); },
   onEdges: r => spPaint(spRows.indexOf(r)),
   onSaved: r => spPaint(spRows.indexOf(r)),
+  downbeat: r => spDownbeat(spOrder[spRows.indexOf(r)]),
 }) : null;
+// the song downbeat nearest a sample's start, in seconds from that start; null without a beat grid
+function spDownbeat(s) {
+  if (!s || !songBeats.length) return null;
+  let k = 0;
+  songBeats.forEach((t, j) => { if (Math.abs(t - s.start) < Math.abs(songBeats[k] - s.start)) k = j; });
+  k -= ((k - barPhase) % 4 + 4) % 4;
+  if (k < 0) k += 4;
+  return k < songBeats.length ? songBeats[k] - s.start : null;
+}
 // edges in seconds from the sample's original start: live while the bar shows the card, else the saved trim
 function spEdges(i) {
   const r = spRows[i];
@@ -2102,6 +2176,17 @@ spBody.addEventListener('click', e => {
   const btn = e.target.closest('.sp-play');
   if (btn) spPlay(Number(btn.dataset.i));
 });
+// hovering a card: its play / pause button shows, and space plays or stops that card
+let spHover = -1;
+spBody.addEventListener('mouseover', e => { const c = e.target.closest('.sp-card'); spHover = c ? spCards.indexOf(c.querySelector('.sp-play')) : -1; });
+spBody.addEventListener('mouseleave', () => { spHover = -1; });
+addEventListener('keydown', e => {
+  if ((e.code !== 'Space' && e.key !== ' ') || !spShown(spHover) || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (!e.repeat) spPlay(spHover);
+}, true);
 
 // #sample=<file> (from the samples page) selects that card without playing it
 function spFromHash() {
@@ -2123,13 +2208,13 @@ const spFirstFresh = spBody.querySelector('.sp-card.is-new');
 if (spFirstFresh || location.hash.startsWith('#sample=')) history.scrollRestoration = 'manual';
 if (spFirstFresh) requestAnimationFrame(() => spFirstFresh.scrollIntoView({ block: 'center' }));
 
-// marks from the library: stars, dropped cards (hidden) and trims
+// marks from the library: stars, dropped cards (hidden), trims and chains
 fetch('/api/samples').then(r => r.ok ? r.json() : Promise.reject()).then(res => {
   const mine = new Map(res.samples.filter(r => r.song_slug === data.slug).map(r => [r.file, r]));
   spServer = true;
   spRows.forEach((row, i) => {
     const m = mine.get(row.file);
-    if (m) Object.assign(row, { star: !!m.star, dropped: !!m.dropped, trim: m.trim || null, origin: m.origin || row.origin, dur_sec: m.dur_sec || row.dur_sec });
+    if (m) Object.assign(row, { star: !!m.star, dropped: !!m.dropped, trim: m.trim || null, chain: m.chain || null, origin: m.origin || row.origin, dur_sec: m.dur_sec || row.dur_sec });
     spCardEl(i).querySelectorAll('.sp-star, .sp-drop').forEach(b => { b.hidden = false; });
     spCardEl(i).hidden = row.dropped;
     spPaintStar(i);
@@ -2187,6 +2272,8 @@ function spNeighbor(at, key) {
   return best;
 }
 spSection.addEventListener('keydown', e => {
+  // the trim bar takes C, 1 to 9, Delete and Shift + arrows; plain arrows still move between cards
+  if (spBar && spBar.key(e)) { e.preventDefault(); e.stopPropagation(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea, select')) return;
   const fs = spIsFs(), at = spCards.indexOf(document.activeElement), cur = at >= 0 ? at : spSel;
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -2232,6 +2319,7 @@ darkMQ.addEventListener('change', () => {
   spCards.forEach((b, i) => b.parentElement.style.setProperty('--c', spColor(spOrder[i])));
   spOrder.forEach((_, i) => spDraw(i));
   if (miniSample) { miniMark.style.setProperty('--c', spColor(miniSample)); drawMiniSample(); }
+  drawBeatGrid();
 });
 </script>
 <script>

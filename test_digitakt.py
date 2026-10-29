@@ -195,14 +195,58 @@ def test_finds_the_connected_digitakt(tmp_path, monkeypatch, line, device):
     assert digitakt.find_device() == {"cli": True, "device": device}
 
 
-def test_send_makes_each_song_folder_then_uploads_into_it(library, tmp_path, monkeypatch):
-    items = [{"song": "song-x1", "file": "drums/oneshots/001.wav"}]
-    digitakt.build_pack("p", items, "digitakt", library, tmp_path / "exports")
+DEVICE = {"id": "3", "model": "digitakt", "name": "Digitakt"}
+
+
+def test_send_uploads_each_song_folder_once_and_skips_what_the_device_has(library, tmp_path, monkeypatch):
+    hit = {"song": "song-x1", "file": "drums/oneshots/001.wav"}
+    digitakt.build_pack("p", [hit], "digitakt", library, tmp_path / "exports")
     log = _fake_elektroid(tmp_path, monkeypatch, "")
-    result = digitakt.send_pack("p", "3", tmp_path / "exports")
+    result = digitakt.send_pack("p", DEVICE, tmp_path / "exports")
     calls = log.read_text().splitlines()
     assert calls[0] == "elektron:sample:mkdir 3:/cipher/p/Song"
     assert calls[1].startswith("elektron:sample:ul ") and calls[1].endswith("drum hit.wav 3:/cipher/p/Song")
-    assert result == {"uploaded": 1, "dest": "/cipher/p"}
+    assert result == {"uploaded": 1, "skipped": 0, "dest": "/cipher/p"}
+    # sending again skips the unchanged file; a changed one (a new trim) goes again
+    assert digitakt.send_pack("p", DEVICE, tmp_path / "exports")["skipped"] == 1
+    marks.update(library, *HIT, {"trim": {"start": 0.0, "end": 0.1}})
+    digitakt.build_pack("p", [hit], "digitakt", library, tmp_path / "exports")
+    assert digitakt.send_pack("p", DEVICE, tmp_path / "exports")["uploaded"] == 1
+    assert digitakt.send_pack("p", DEVICE, tmp_path / "exports", force=True)["uploaded"] == 1
     with pytest.raises(ValueError):
-        digitakt.send_pack("../p", "3", tmp_path / "exports")
+        digitakt.send_pack("../p", DEVICE, tmp_path / "exports")
+
+
+def test_send_one_sample_with_its_chain_into_the_singles_folder(library, tmp_path, monkeypatch):
+    marks.update(library, *LOOP, {"chain": {"slices": 8}})
+    log = _fake_elektroid(tmp_path, monkeypatch, "")
+    result = digitakt.send_sample(*LOOP, DEVICE, library, tmp_path / "exports")
+    assert result["files"] == ["drum loop 2bar 90bpm 2.7s.wav", "drum loop 2bar 90bpm 2.7s chain 8 slices.wav"]
+    assert (result["dest"], result["uploaded"]) == ("/cipher/singles/Song", 2)
+    assert log.read_text().splitlines()[0] == "elektron:sample:mkdir 3:/cipher/singles/Song"
+    assert digitakt.send_sample(*LOOP, DEVICE, library, tmp_path / "exports")["skipped"] == 2
+
+
+def test_a_cue_chain_gives_each_piece_its_own_slice_and_keeps_levels(library, tmp_path):
+    # cues at 0.7 s and 2.0 s cut the 2-bar loop into three uneven pieces
+    marks.update(library, *LOOP, {"chain": {"cues": [2.0, 0.7]}})
+    assert marks.load(library)[marks.key(*LOOP)]["chain"] == {"cues": [0.7, 2.0]}
+    pack = digitakt.build_pack("p", [{"song": LOOP[0], "file": LOOP[1]}], "digitakt", library, tmp_path / "exports")
+    chain = next(s for s in pack["samples"] if s["kind"] == "chain")
+    assert (chain["name"], chain["slices"]) == ("drum loop 2bar 90bpm chain 4 slices", 4)
+    y, _ = sf.read(str(Path(pack["dir"]) / chain["path"]), always_2d=True)
+    slot = len(y) // 4
+    assert abs(slot - (5.4 - 2.0) * 48_000) <= 2  # the longest piece sets the slice length
+    assert all(np.abs(y[k * slot:(k + 1) * slot]).max() > 0.1 for k in range(3))  # three pieces
+    assert not y[3 * slot:].any()  # and an empty last slice
+    assert all(not y[at].any() for at in (slot, 2 * slot, 3 * slot))
+
+
+def test_an_even_chain_slices_on_the_grid_and_bad_chains_are_refused(library, tmp_path):
+    marks.update(library, *LOOP, {"chain": {"slices": 8}})
+    pack = digitakt.build_pack("p", [{"song": LOOP[0], "file": LOOP[1]}], "digitakt", library, tmp_path / "exports",
+                               slices_per_bar=16)
+    assert [s["slices"] for s in pack["samples"] if s["kind"] == "chain"] == [8]  # its own chain wins
+    for bad in ({"slices": 12}, {"cues": []}, {"cues": [1.0, 1.001]}, {"cues": [-9.0]}, {"slices": 8, "cues": [1]}):
+        with pytest.raises(ValueError):
+            marks.update(library, *LOOP, {"chain": bad})

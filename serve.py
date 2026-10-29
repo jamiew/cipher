@@ -1229,6 +1229,7 @@ def _aggregate_samples() -> dict:
             row["star"] = bool(mark.get("star"))
             row["dropped"] = bool(mark.get("drop"))
             row["trim"] = mark.get("trim")
+            row["chain"] = mark.get("chain")
             row["origin"] = e.get("added_by") or "curated"
             rows.append(row)
     # collect facet values for filter UI
@@ -1336,8 +1337,16 @@ def render_samples_browser() -> str:
   /* no song has folded duplicates yet: hide the empty Similar column */
   table.no-dups th:nth-child(14), table.no-dups td:nth-child(14) { display:none; }
   /* small waveform per row, in the stem color */
-  td.wave { padding:0 8px; width:120px; }
+  td.wave { padding:0 8px; width:120px; position:relative; }
   td.wave canvas { display:block; width:120px; height:20px; }
+  /* hover a row for a play / pause button over its waveform */
+  .wave-play { position:absolute; left:50%; top:50%; width:22px; height:22px; margin:-11px 0 0 -11px; padding:0; border:0; border-radius:50%;
+    background:var(--ink); color:var(--paper); font-size:9px; line-height:22px; opacity:0; pointer-events:none; transition:opacity .12s; box-shadow:var(--control-shadow); }
+  .wave-play::before { content:'▶'; margin-left:1px; }
+  .wave-play.playing::before { content:''; display:inline-block; width:8px; height:9px; margin:0; vertical-align:-1px;
+    background:linear-gradient(90deg, currentColor 0 3px, transparent 3px 5px, currentColor 5px 8px); }
+  tbody tr:hover .wave-play { opacity:1; pointer-events:auto; }
+  .wave-play:hover { background:var(--accent); color:var(--on-accent); }
   tbody tr.sel td.wave canvas { background:color-mix(in srgb, var(--paper) 88%, transparent); border-radius:3px; }
   .preview { width:18px; height:18px; padding:0 0 0 1px; border:0; border-radius:50%; background:var(--paper-3); color:var(--ink); font-size:8px; line-height:18px;
     box-shadow:inset 0 0 0 1px var(--rule-soft); vertical-align:middle; }
@@ -1602,7 +1611,7 @@ function rowHtml(r) {
     <td><button class="preview${isPlaying(r._i) ? ' playing' : ''}" data-play="${r._i}" aria-label="Play ${title} ${stemName}">▶</button><button class="star${r.star ? ' on' : ''}" data-star="${r._i}" aria-pressed="${!!r.star}" title="Star (S)" aria-label="Star ${title} ${stemName}">${r.star ? '★' : '☆'}</button><button class="star drop" data-drop="${r._i}" title="${r.dropped ? 'Restore (X)' : 'Drop (X)'}" aria-label="${r.dropped ? 'Restore' : 'Drop'} ${title} ${stemName}">${r.dropped ? '↺' : '✕'}</button></td>
     <td class="song" title="${title}">${title}</td>
     <td class="stem-${esc(r.stem||'')}"><i class="dot"></i>${stemName}</td>
-    <td class="wave"><canvas data-wave="${r._i}" aria-hidden="true"></canvas></td>
+    <td class="wave"><canvas data-wave="${r._i}" aria-hidden="true"></canvas><button type="button" class="wave-play${isPlaying(r._i) ? ' playing' : ''}" data-play="${r._i}" tabindex="-1" aria-label="Play or pause ${title} ${stemName}"></button></td>
     <td class="dim">${esc(typeCell(r))}</td>
     <td class="num"><span class="score-bar" style="width:${widthScore}px"></span>${num(r.score)}</td>
     <td class="num">${trimmed}${num(lenOf(r))} s</td>
@@ -1858,6 +1867,8 @@ const TB = CipherTrimBar.create($('trimbar'), {
   onSaved: r => updateRow(r._i),
   onFrame: r => frame(r._i),
   onEnd: r => { clearPlaying(); frame(r._i); },
+  // bars in the trim bar's grid come from the sample's first downbeat, when it has one
+  downbeat: r => r.downbeats_in_sample && r.downbeats_in_sample.length ? r.downbeats_in_sample[0].offset_sec : null,
 });
 const isPlaying = i => TB.playing() === DATA.samples[i] || (player.dataset.i === String(i) && !player.paused);
 // seconds into row i from its original start, or null when it isn't playing
@@ -1865,7 +1876,7 @@ function playPos(i) {
   if (TB.playing() === DATA.samples[i]) return TB.position();
   return player.dataset.i === String(i) && !player.paused ? player.currentTime : null;
 }
-const clearPlaying = () => document.querySelectorAll('.preview.playing').forEach(b => b.classList.remove('playing'));
+const clearPlaying = () => document.querySelectorAll('.preview.playing, .wave-play.playing').forEach(b => b.classList.remove('playing'));
 function stopAll() {
   const was = TB.playing();
   player.pause();
@@ -1879,8 +1890,7 @@ async function play(i) {
   const r = DATA.samples[i];
   $('now').textContent = `${songTitle(r.song_slug)} · ${human(r.stem)}`;
   $('now').classList.remove('idle');
-  const btn = $('tb').querySelector(`button[data-play="${i}"]`);
-  if (btn) btn.classList.add('playing');
+  $('tb').querySelectorAll(`button[data-play="${i}"]`).forEach(b => b.classList.add('playing'));
   if (await TB.play(r) !== false) return;  // playing, or stopped or replaced meanwhile
   player.src = r.audio_url;
   player.dataset.i = i;
@@ -1919,11 +1929,21 @@ $('tb').addEventListener('dblclick', e => {
   const tr = e.target.closest('tr[data-i]');
   if (tr && !e.target.closest('a,button')) play(Number(tr.dataset.i));
 });
-// arrow keys move the selection, Space plays it, S stars it, X drops it (or restores it in the
-// Dropped view), D digs a new sample, left/right nudge a trim edge;
-// capture so Esc closes the pop-up before ui_common stops audio
+// hovering a row: Space plays or stops that row instead of the selected one
+let HOVER = null;
+$('tb').addEventListener('mouseover', e => { const tr = e.target.closest('tr[data-i]'); HOVER = tr ? Number(tr.dataset.i) : null; });
+$('tb').addEventListener('mouseleave', () => { HOVER = null; });
+// arrow keys move the selection, Space plays it (or the hovered row), S stars it, X drops it (or restores it in
+// the Dropped view), D digs a new sample, left/right nudge a trim edge (the trim bar takes C, T, 1 to 9,
+// Delete and Shift + arrows first); capture so Esc closes the pop-up before ui_common stops audio
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !morePop.hidden) { showMore(false); moreBtn.focus(); e.preventDefault(); return; }
+  if (TB.key(e)) { e.preventDefault(); e.stopPropagation(); return; }
+  if (e.key === ' ' && HOVER !== null && rowEl(HOVER) && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.closest('input,select,textarea')) {
+    if (!e.repeat) play(HOVER);
+    e.preventDefault(); e.stopPropagation();
+    return;
+  }
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input,select,textarea')) return;
   const cur = document.querySelector('#tb tr.sel');
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1931,7 +1951,7 @@ document.addEventListener('keydown', e => {
     if (next && next.dataset.i !== undefined) select(next);
     e.preventDefault();
   } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && TB.current()) {
-    TB.nudge(e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey);
+    TB.nudge(e.key === 'ArrowLeft' ? -1 : 1, false);
     e.preventDefault();
   } else if ((e.key === 's' || e.key === 'S') && cur) {
     toggleStar(Number(cur.dataset.i));
@@ -2033,18 +2053,52 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return data if isinstance(data, dict) else None
 
     def _post_mark(self, length: int) -> None:
-        """Star, drop or trim one sample: {song, file, star?: bool, drop?: bool, trim?: {start, end} | null}."""
+        """Star, drop, trim or chain one sample: {song, file, star?, drop?, trim?: {start, end} | null,
+        chain?: {slices: N} | {cues: [seconds]} | null}."""
         data = self._read_json(length)
         if data is None:
             self._send_json(400, {"error": "Request body must be a JSON object"})
             return
-        changes = {k: data[k] for k in ("star", "drop", "trim") if k in data}
+        changes = {k: data[k] for k in ("star", "drop", "trim", "chain") if k in data}
         try:
             mark = marks.update(ROOT / "analysis", str(data.get("song") or ""), str(data.get("file") or ""), changes)
         except ValueError as e:
             self._send_json(400, {"error": str(e)})
             return
-        self._send_json(200, {"star": bool(mark.get("star")), "dropped": bool(mark.get("drop")), "trim": mark.get("trim")})
+        self._send_json(200, {"star": bool(mark.get("star")), "dropped": bool(mark.get("drop")),
+                              "trim": mark.get("trim"), "chain": mark.get("chain")})
+
+    def _get_chain_wav(self) -> None:
+        """?song=&file=&model=: the sample as a Digitakt Slice machine file, from its saved
+        trim and chain, as a download named like "drum loop 1bar 129bpm chain 16 slices.wav"."""
+        import digitakt  # lazy: pulls in librosa
+        import soundfile as sf
+        q = parse_qs(urlsplit(self.path).query)
+        model = q.get("model", ["digitakt2"])[0]
+        try:
+            if model not in digitakt.MODELS:
+                raise ValueError(f"Unknown model: {model}")
+            sample = marks.load_sample(ROOT / "analysis", q.get("song", [""])[0], q.get("file", [""])[0])
+            mark = marks.load(ROOT / "analysis").get(marks.key(sample["song"], sample["file"]), {})
+            if not mark.get("chain"):
+                raise ValueError("This sample has no chain yet")
+            if mark.get("trim"):
+                sample = marks.trimmed(sample, mark["trim"], marks.song_beats(ROOT / "analysis", sample["song"]))
+            y, n = digitakt.sample_chain(sample, mark["chain"], digitakt.MODELS[model][1], ROOT / "analysis")
+        except ValueError as e:
+            self._send_json(400, {"error": str(e)})
+            return
+        buf = io.BytesIO()
+        sf.write(buf, y, digitakt.SR, format="WAV", subtype="PCM_16")
+        body = buf.getvalue()
+        name = f"{digitakt.label(sample, digitakt.loop_plan(sample))} chain {n} slices.wav"
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Content-Disposition", f"attachment; filename=\"{name}\"")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _sample_region(self) -> tuple[dict, Path, float, float] | None:
         """The sample in ?song=&file= plus a window of its stem around it, in song seconds:
@@ -2116,7 +2170,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if device is None:
                 self._send_json(409, {"error": "No Digitakt found. Connect it over USB and close Elektron Transfer."})
                 return
-            self._send_json(200, digitakt.send_pack(str(data.get("pack") or ""), device["id"], ROOT / "exports"))
+            if self.path == "/api/digitakt/send-sample":
+                self._send_json(200, digitakt.send_sample(str(data.get("song") or ""), str(data.get("file") or ""),
+                                                          device, ROOT / "analysis", ROOT / "exports"))
+                return
+            self._send_json(200, digitakt.send_pack(str(data.get("pack") or ""), device, ROOT / "exports",
+                                                    force=data.get("force") is True))
         except ValueError as e:
             self._send_json(400, {"error": str(e)})
         except Exception as e:  # show audio or elektroid failures on the page, not a bare 500
@@ -2268,13 +2327,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 cut = marks.trimmed(row, row["trim"], beats[slug]) if row["trim"] else row
                 loop = digitakt.loop_plan(cut)
                 rows.append({k: row.get(k) for k in ("song_slug", "file", "audio_url", "stem", "mode", "bpm", "key",
-                                                     "section", "star", "dropped", "trim", "origin", "like_of")}
+                                                     "section", "star", "dropped", "trim", "chain", "origin",
+                                                     "like_of")}
                             | {"dur_sec": cut.get("dur_sec"), "song_title": titles[slug],
                                "label": digitakt.label(cut, loop), "loop": bool(loop)})
             self._send_json(200, {"samples": rows})
             return
         if self.path.startswith("/api/samples/region?"):
             self._get_region(wav=False)
+            return
+        if self.path.startswith("/api/samples/chain.wav?"):
+            self._get_chain_wav()
             return
         if self.path.startswith("/api/samples/region.wav?"):
             self._get_region(wav=True)
@@ -2422,7 +2485,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if length < 0 or length > MAX_REQUEST_BYTES:
             self.send_error(413, "Request body is too large")
             return
-        if self.path in ("/api/digitakt/pack", "/api/digitakt/send"):
+        if self.path in ("/api/digitakt/pack", "/api/digitakt/send", "/api/digitakt/send-sample"):
             self._digitakt_post(length)
             return
         if self.path == "/api/marks":

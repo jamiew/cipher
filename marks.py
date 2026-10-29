@@ -1,10 +1,11 @@
-"""Stars, drops and trims: your edits on top of the original samples.
+"""Stars, drops, trims and chains: your edits on top of the original samples.
 
 Cipher never changes an original sample. A mark is keyed by "<song>/<file>" and holds
-`star: true`, `drop: true` (a dead end: hidden, and dig never cuts there again) and/or
-`trim: {"start": s, "end": e}`. Trim times are seconds from the original sample's start.
-`start` can be negative and `end` can run past the sample, because the stem has the
-audio around it.
+`star: true`, `drop: true` (a dead end: hidden, and dig never cuts there again),
+`trim: {"start": s, "end": e}` and/or `chain: {"slices": N}` or `{"cues": [t]}` (how to cut
+it into a Digitakt Slice machine file). Trim and cue times are seconds from the original
+sample's start. They can go below 0 or past the sample, because the stem has the audio
+around it.
 """
 
 from __future__ import annotations
@@ -58,8 +59,9 @@ def load(analysis_root: Path) -> dict[str, dict]:
 
 
 def update(analysis_root: Path, song: str, file: str, changes: dict) -> dict:
-    """Apply `star`/`drop` (bool) and/or `trim` ({start, end} or None to reset) to one sample.
-    Returns the sample's mark after the change ({} when nothing is left)."""
+    """Apply `star`/`drop` (bool), `trim` ({start, end}) and/or `chain` ({slices: N} or
+    {cues: [seconds]}) to one sample; None resets trim or chain. Returns the sample's mark
+    after the change ({} when nothing is left)."""
     sample = load_sample(analysis_root, song, file)
     with _LOCK:
         marks = load(analysis_root)
@@ -79,6 +81,12 @@ def update(analysis_root: Path, song: str, file: str, changes: dict) -> dict:
                 mark.pop("trim", None)
             else:
                 mark["trim"] = _valid_trim(trim, sample)
+        if "chain" in changes:
+            chain = changes["chain"]
+            if chain is None:
+                mark.pop("chain", None)
+            else:
+                mark["chain"] = _valid_chain(chain, sample)
         if mark:
             marks[key(song, file)] = mark
         else:
@@ -102,6 +110,32 @@ def _valid_trim(trim: object, sample: dict) -> dict:
     if not MIN_TRIM_SEC <= end - start <= MAX_TRIM_SEC:
         raise ValueError("trim is too short or too long")
     return {"start": round(start, 4), "end": round(end, 4)}
+
+
+GRIDS = (4, 8, 16, 32, 64)  # the Digitakt Slice machine's GRID values
+MIN_CUE_GAP_SEC = 0.01
+
+
+def _valid_chain(chain: object, sample: dict) -> dict:
+    """{slices: N}: cut the sample into N equal slices. {cues: [t]}: cut it at each cue
+    (seconds from the original sample's start, like trims); each piece gets its own slice."""
+    if isinstance(chain, dict) and set(chain) == {"slices"}:
+        if chain["slices"] not in GRIDS or isinstance(chain["slices"], bool):
+            raise ValueError(f"slices must be one of {GRIDS}")
+        return {"slices": chain["slices"]}
+    if isinstance(chain, dict) and set(chain) == {"cues"} and isinstance(chain["cues"], list):
+        try:
+            cues = sorted(round(float(c), 4) for c in chain["cues"])
+        except (TypeError, ValueError) as e:
+            raise ValueError("cues must be numbers") from e
+        if not 1 <= len(cues) <= GRIDS[-1] - 1:
+            raise ValueError(f"use 1 to {GRIDS[-1] - 1} cues")
+        if cues[0] < -float(sample.get("start_sec") or 0) or cues[-1] - cues[0] > MAX_TRIM_SEC:
+            raise ValueError("cues must sit inside the song, within 64 s")
+        if any(b - a < MIN_CUE_GAP_SEC for a, b in zip(cues, cues[1:])):
+            raise ValueError("cues are too close together")
+        return {"cues": cues}
+    raise ValueError("chain must be {slices} or {cues}")
 
 
 def trimmed(sample: dict, trim: dict, beats: list[float]) -> dict:

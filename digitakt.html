@@ -161,6 +161,7 @@
   <div class="buttons">
     <button class="primary" id="build" type="button" disabled>Build Pack</button>
     <button class="secondary" id="send" type="button" disabled>Send to Digitakt</button>
+    <button class="linkish" id="send-all" type="button" disabled title="Send every file again, even ones the Digitakt already has" style="align-self:center">Send all again</button>
   </div>
   <div id="result"></div>
 </aside>
@@ -194,18 +195,22 @@ function nice(label) {
     .replace(/\s*\b(\d+)bpm\b/i, ' · $1 BPM');
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-// star, trim and "similar" marks shown next to a name
+// star, trim, chain and "similar" marks shown next to a name
 function tags(s) {
   return (s.star ? '<span class="star" title="Starred">★</span>' : '')
     + (s.trim ? '<span class="badge tag" title="Trimmed in the sample browser">trimmed</span>' : '')
+    + (s.chain ? `<span class="badge tag" title="Its own sample chain, added to the pack. Set GRID to ${chainGrid(s.chain)}">chain ${chainGrid(s.chain)}</span>` : '')
     + (s.origin === 'like' ? `<span class="badge tag" title="Found as similar to ${esc(s.like_of || 'another sample')}">similar</span>` : '');
 }
 
 // the Slice machine's GRID values; the backend picks the same ones
 const GRIDS = [4, 8, 16, 32, 64];
+// a sample's own chain (set in the trim bar): N equal slices, or one slice per cue piece
+const chainGrid = c => c.slices || GRIDS.find(g => g >= c.cues.length + 1) || 64;
 function chainPlan(items) {
   const out = [];
-  const hits = $('chain-hits').checked ? items.filter(s => s.mode === 'oneshot') : [];
+  // samples with their own chain skip the hit chain and the per-bar slices, like the backend
+  const hits = $('chain-hits').checked ? items.filter(s => s.mode === 'oneshot' && !s.chain) : [];
   const count = hits.length > 1 ? Math.ceil(hits.length / 64) : 0;
   for (let c = 0; c < count; c++) {
     const chunk = hits.slice(c * 64, c * 64 + 64);
@@ -215,9 +220,14 @@ function chainPlan(items) {
     out.push({ hits: chunk.length, grid, sec: grid * slot, name: 'Hit chain' + (count > 1 ? ' ' + (c + 1) : '') });
   }
   const perBar = +$('slices').value;
-  if (perBar) items.filter(s => s.loop).forEach(s => {
+  if (perBar) items.filter(s => s.loop && !s.chain).forEach(s => {
     const bars = +(/loop (\d+)bar/.exec(s.label) || [0, 1])[1];
     out.push({ grid: Math.min(64, bars * perBar), sec: s.dur_sec || 0, name: nice(s.label) });
+  });
+  // samples with their own chain get a chain file too; cue pieces are padded to equal slots
+  items.filter(s => s.chain).forEach(s => {
+    const grid = chainGrid(s.chain);
+    out.push({ grid, sec: (s.dur_sec || 0) * (s.chain.slices ? 1 : grid / (s.chain.cues.length + 1)), name: nice(s.label) + ' chain' });
   });
   return out;
 }
@@ -294,7 +304,7 @@ function renderPicked() {
   if (sub) sub.textContent = `${items.length} selected`;
   $('loops').textContent = loops;
   $('chains').textContent = chains.length;
-  $('chains-row').hidden = !$('chain-hits').checked && !+$('slices').value;
+  $('chains-row').hidden = !chains.length && !$('chain-hits').checked && !+$('slices').value;
   $('size').textContent = `${mb.toFixed(1)} MB`;
   // one line per chain kind; loops with the same name share a line
   const lines = new Map();
@@ -304,8 +314,8 @@ function renderPicked() {
   $('totals').hidden = !$('totals').innerHTML;
   $('add-starred').disabled = !SAMPLES.some(s => s.star && !picked.includes(key(s)));
   $('build').disabled = !items.length;
-  $('send').disabled = !(BUILT && DEVICE);
-  $('send').title = !DEVICE ? 'Connect a Digitakt over USB' : !BUILT ? 'Build the pack first' : '';
+  $('send').disabled = $('send-all').disabled = !(BUILT && DEVICE);
+  $('send').title = !DEVICE ? 'Connect a Digitakt over USB' : !BUILT ? 'Build the pack first' : 'Skips files the Digitakt already has';
   save();
 }
 
@@ -375,17 +385,21 @@ $('build').addEventListener('click', async () => {
   }
 });
 
-$('send').addEventListener('click', async () => {
-  const btn = $('send'); btn.disabled = true; btn.textContent = 'Sending…';
+// sends skip files the Digitakt already got unchanged; force sends them all again
+async function send(force) {
+  if (force && !confirm('Send every file in this pack again, even ones already on the Digitakt?')) return;
+  const btn = $('send'); btn.disabled = $('send-all').disabled = true; btn.textContent = 'Sending…';
   try {
-    const r = await post('/api/digitakt/send', { pack: BUILT.name });
-    $('result').insertAdjacentHTML('beforeend', `<br>Sent ${r.uploaded} samples to <code>+Drive${esc(r.dest)}</code>.`);
+    const r = await post('/api/digitakt/send', { pack: BUILT.name, force });
+    $('result').insertAdjacentHTML('beforeend', `<br>Sent ${r.uploaded}, skipped ${r.skipped} already on the Digitakt. In <code>+Drive${esc(r.dest)}</code>.`);
   } catch (err) {
     $('result').insertAdjacentHTML('beforeend', `<br><span class="err">${esc(err.message)}</span>`);
   } finally {
     btn.textContent = 'Send to Digitakt'; renderPicked();
   }
-});
+}
+$('send').addEventListener('click', () => send(false));
+$('send-all').addEventListener('click', () => send(true));
 
 load().then(checkDevice);
 setInterval(() => { if (!document.hidden) checkDevice(); }, 5000);
