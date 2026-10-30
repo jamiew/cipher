@@ -10,7 +10,8 @@ import time
 from pathlib import Path
 
 from chop import chop_stems
-from fs_utils import DATA_ROOT, atomic_build_directory
+import lineage
+from fs_utils import DATA_ROOT
 
 
 ANALYSIS_ROOT = DATA_ROOT / "analysis"
@@ -51,11 +52,10 @@ def refresh(song_dir: Path) -> dict:
     evaluation = song_dir / "eval"
     before = _tree_bytes(samples) + _tree_bytes(evaluation)
 
-    index = atomic_build_directory(
-        samples,
-        lambda staging: chop_stems(
-            stems, staging, beats, set(), analysis=analysis, strategy="musical"
-        ),
+    index = lineage.rebuild(
+        song_dir,
+        lambda staging: chop_stems(stems, staging, beats, set(), analysis=analysis, strategy="musical"),
+        stems, beats, analysis,
     )
     shutil.rmtree(evaluation, ignore_errors=True)
     manifest = json.loads(index.read_text())

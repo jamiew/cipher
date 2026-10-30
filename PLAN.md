@@ -55,6 +55,7 @@ librosa's beat tracker lands 30-50 ms after the drum hits, so samples cut on its
 - **Source:** the drum stem, or the mix when the drums are bleed or too sparse. A song with too few hits near its beats (under 30%) keeps its grid.
 - **Result:** on the 10 drum loops in the library, cuts went from a median 37 ms after the hit to 1 ms before it. 90% now land 0-5 ms before the hit. Other stems moved with the shared grid; their notes don't always start on the beat, which is normal.
 - `beatgrid.py --all` re-aligns existing songs in place. It keeps file names, moves only samples cut on a beat, and shifts trims and cues so they still point at the same audio.
+- **One-hits** aren't on the grid; they start at their own attack. `attack_start` takes the first rise (on a trailing 5 ms peak envelope) at least half as steep as the steepest one within 12 ms before and 30 ms after the cut, then walks back to where the level left the bed it rose from, minus 1 ms. The old trim used a level threshold, which tripped early or late on a kit that was still ringing. Re-cutting the library moved 13 of 42 hits: 4 by 9-13 ms (2 were cut too late, 2 too early on a ringing kit), the rest by 1-6 ms.
 
 ## Notes
 
@@ -70,6 +71,8 @@ librosa's beat tracker lands 30-50 ms after the drum hits, so samples cut on its
 - **Chain:** `{"chain": {"slices": N}}` cuts the trimmed sample into N equal slices (a loop is stretched to the BPM first, so the lines fall on the beat grid). `{"chain": {"cues": [t]}}` cuts it at each cue, in the same seconds as trims. The Slice machine only does equal slices, so each cue piece goes at the start of its own equal slot, padded with silence. The sample is normalized once, so the pieces keep their levels. Packs add `<label> chain <N> slices.wav`, and `/api/samples/chain.wav` downloads one.
 - **Origin:** `more_samples.py` tags what it adds with `added_by` (`more`, `whole`, `like` or `dig`) and `like_of` for **+ similar**. Rows without a tag are the first automatic cut, shown as `curated`.
 - **Dig:** tries random windows on the beat grid: mostly 1, 2 or 4 bars starting on a downbeat, sometimes 3, 5, 6 or 7 beats starting on any beat. It keeps the first window that overlaps no sample from that stem and is louder than -32 dBFS. Without a stem, it tries every stem that isn't bleed, in random order.
+- **Generations:** `lineage.py` tags each cut of a song with `generation`. On Analyze Again or `refresh_samples.py`, the new set is the next generation. Samples with a star, trim or chain are copied to `samples/v<N>/` and their marks follow the new path. Each kept starred sample gets `recut_of` on a new-generation version: an existing new cut of the same spot (edges within 60 ms), or a fresh cut with loop edges on the new grid and hits at their attack. A sandbox run on Atoll kept all 19 stars (plus 3 trimmed or chained samples), found 1 matching new cut and made 18 recuts.
+- **At playhead:** the `at` action cuts 1- and 2-bar windows from the bar line at or before the time, plus the latest drum hit within 300 ms before it, or the vocal phrase around it.
 
 ## Next
 

@@ -841,6 +841,29 @@
   .sp-star:hover { color: var(--ink); }
   .sp-star.on:hover { color: var(--gold); filter: brightness(0.9); }
   .sp-card.is-new { border-color: var(--accent); border-left-color: var(--c); box-shadow: 0 0 0 1px var(--accent); }
+  /* which cut of the song a card is from (v1, v2), when the song has been cut more than once */
+  .sp-gen { position: absolute; right: 0; bottom: 0; }
+  /* up to two lines under the waveform that say how a card relates to the selected one;
+     the space is kept on every card so the grid doesn't jump */
+  .sp-rel {
+    display: none; min-height: 2.3rem; padding: 0.1rem 0.65rem 0; overflow: hidden;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    font: 500 0.7rem/1.1rem var(--font-ui); color: var(--ink-faint);
+  }
+  .samples-section.has-rel .sp-rel { display: -webkit-box; }
+  .sp-relchip { padding: 0; border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; }
+  .sp-relchip:hover { text-decoration: underline; }
+  /* other versions of the selected card: gold; its Similar origin and results: pink */
+  .sp-card.rel-ver, .sp-card.rel-ver:hover {
+    border-color: var(--gold); border-left-color: var(--c); box-shadow: 0 0 0 1px var(--gold);
+    background: color-mix(in srgb, var(--gold) 10%, var(--paper-2));
+  }
+  .sp-card.rel-ver .sp-rel { color: color-mix(in srgb, var(--gold) 55%, var(--ink)); }
+  .sp-card.rel-sim, .sp-card.rel-sim:hover {
+    border-color: var(--accent-2); border-left-color: var(--c); box-shadow: 0 0 0 1px var(--accent-2);
+    background: color-mix(in srgb, var(--accent-2) 8%, var(--paper-2));
+  }
+  .sp-card.rel-sim .sp-rel { color: color-mix(in srgb, var(--accent-2) 60%, var(--ink)); }
   .sp-empty { font-family: var(--font-ui); color: var(--ink-soft); }
   .sp-auto { padding: 0.25rem 0.75rem; margin: 0 0.3rem; }
   .sp-auto:disabled { opacity: 0.6; cursor: progress; }
@@ -965,7 +988,7 @@
   <div class="mast-text">
     <h1 class="title">@@title_html@@</h1>
     <p class="mast-sub">@@sharp_key@@ · @@bpm@@ BPM · @@fmt_mss_duration@@</p>
-    <form class="mast-actions" method="POST" action="/analyze" data-confirm="Analyze this song again?" data-confirm-message="Splitting the stems and cutting samples again takes a few minutes." data-confirm-ok="Analyze">
+    <form class="mast-actions" method="POST" action="/analyze" data-confirm="Analyze this song again?" data-confirm-message="This takes a few minutes and cuts a fresh set of samples. Starred, trimmed and chained samples are kept as the older version, and each starred one gets a new version too. Other samples you dug or cut more of are replaced." data-confirm-ok="Analyze">
       <input type="hidden" name="src" value="@@reanalyze_src_attr@@">
       <button type="submit" class="push-btn">Analyze Again</button>
     </form>
@@ -1790,51 +1813,49 @@ function spLabel(s) {
 // one group per stem in stem order, drums first; loops lead, then song order
 const spStemOrder = ['drums', ...(data.stems || []).map(s => s.name).filter(n => n !== 'drums')];
 const spRank = stem => (spStemOrder.indexOf(stem) + 1) || spStemOrder.length + 1;
+const spSort = (a, b) => (b.mode === 'loop') - (a.mode === 'loop') || a.start - b.start;
 const spGroups = [...new Set(spAll.map(s => s.stem))]
   .sort((a, b) => spRank(a) - spRank(b) || a.localeCompare(b))
-  .map(stem => [stem, spAll.filter(s => s.stem === stem)
-    .sort((a, b) => (b.mode === 'loop') - (a.mode === 'loop') || a.start - b.start)]);
+  .map(stem => [stem, spAll.filter(s => s.stem === stem).sort(spSort)]);
+// cards keep their index for good; cards cut later go on the end of these lists
 const spOrder = spGroups.flatMap(([, list]) => list);
-// samples the last cut added, so they stand out after the reload; after a dig the first one plays
-const spFreshInfo = (() => {
-  try {
-    const fresh = JSON.parse(sessionStorage.getItem('cipher-new-samples') || 'null');
-    sessionStorage.removeItem('cipher-new-samples');
-    return fresh && fresh.slug === data.slug ? fresh : null;
-  } catch (e) { return null; }
-})();
-const spFresh = new Set(spFreshInfo ? spFreshInfo.files : []);
 // each card as a library row (the shape the trim bar and /api/marks use); marks fill in from /api/samples
-const spRows = spOrder.map(s => ({ song_slug: data.slug, file: s.file, dur_sec: s.dur, mode: s.mode, origin: s.origin,
-  trim: null, chain: null, star: false, dropped: false, note: s.note || null }));
+const spRowOf = s => ({ song_slug: data.slug, file: s.file, dur_sec: s.dur, mode: s.mode, origin: s.origin,
+  trim: null, chain: null, star: false, dropped: false, note: s.note || null });
+const spRows = spOrder.map(spRowOf);
 
+function spCardHtml(i) {
+  const s = spOrder[i], label = spLabel(s);
+  return '<div class="sp-card" style="--c:' + spEsc(spColor(s)) + '">'
+    + '<button type="button" class="sp-play" data-i="' + i + '" aria-label="play '
+    + spEsc(label) + ' from ' + fmt(s.start) + '">'
+    + '<span class="sp-row"><span class="sp-kind">' + spEsc(label) + '</span>'
+    + '<span class="sp-dur"></span></span>'
+    + '<span class="sp-wbox"><canvas class="sp-wave"></canvas><span class="sp-tags">'
+    + '<span class="sp-tag sp-dug" title="Dug from a part of the stem no other sample uses" hidden>dug</span>'
+    + '<span class="sp-tag sp-trimmed" hidden>trimmed</span></span>'
+    + '<span class="sp-tag sp-gen" title="Which cut of this song it comes from" hidden>v' + (s.generation || 1) + '</span>'
+    + '<span class="sp-hp" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z"/></svg></span></span></button>'
+    + '<div class="sp-rel"></div>'
+    + '<div class="sp-foot"><span class="sp-at">' + fmt(s.start) + '</span><span class="sp-acts">'
+    + '<button type="button" class="sp-star" data-i="' + i + '" aria-pressed="false" title="Star (S)" aria-label="Star ' + spEsc(label) + '" hidden>☆</button>'
+    + '<button type="button" class="sp-drop" data-i="' + i + '" title="Drop (X)" aria-label="Drop ' + spEsc(label) + '" hidden>✕</button>'
+    + '<button type="button" class="sp-more" data-i="' + i + '" title="cut more samples that sound like this one">Similar</button>'
+    + '<a class="sp-dl" href="' + spEsc(s.url) + '" download title="download wav">WAV</a></span></div>'
+    + '</div>';
+}
+const spGroupHtml = (stem, n) => '<div class="sp-group" data-stem="' + spEsc(stem) + '"><h3 class="sp-group-h">' + spEsc(stem)
+  + ' · <span class="sp-n">' + n + '</span></h3><div class="sp-cards">';
 spBody.innerHTML = spOrder.length
-  ? spGroups.map(([stem, list]) =>
-      '<div class="sp-group"><h3 class="sp-group-h">' + spEsc(stem) + ' · <span class="sp-n">' + list.length + '</span></h3><div class="sp-cards">'
-      + list.map(s => {
-          const label = spLabel(s), i = spOrder.indexOf(s);
-          return '<div class="sp-card' + (spFresh.has(s.file) ? ' is-new' : '') + '" style="--c:' + spEsc(spColor(s)) + '">'
-            + '<button type="button" class="sp-play" data-i="' + i + '" aria-label="play '
-            + spEsc(label) + ' from ' + fmt(s.start) + '">'
-            + '<span class="sp-row"><span class="sp-kind">' + spEsc(label) + '</span>'
-            + '<span class="sp-dur"></span></span>'
-            + '<span class="sp-wbox"><canvas class="sp-wave"></canvas><span class="sp-tags">'
-            + '<span class="sp-tag sp-dug" title="Dug from a part of the stem no other sample uses" hidden>dug</span>'
-            + '<span class="sp-tag sp-trimmed" hidden>trimmed</span></span>'
-            + '<span class="sp-hp" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z"/></svg></span></span></button>'
-            + '<div class="sp-foot"><span class="sp-at">' + fmt(s.start) + '</span><span class="sp-acts">'
-            + '<button type="button" class="sp-star" data-i="' + i + '" aria-pressed="false" title="Star (S)" aria-label="Star ' + spEsc(label) + '" hidden>☆</button>'
-            + '<button type="button" class="sp-drop" data-i="' + i + '" title="Drop (X)" aria-label="Drop ' + spEsc(label) + '" hidden>✕</button>'
-            + '<button type="button" class="sp-more" data-i="' + i + '" title="cut more samples that sound like this one">Similar</button>'
-            + '<a class="sp-dl" href="' + spEsc(s.url) + '" download title="download wav">WAV</a></span></div>'
-            + '</div>';
-        }).join('')
-      + '</div></div>').join('')
+  ? spGroups.map(([stem, list]) => spGroupHtml(stem, list.length)
+      + list.map(s => spCardHtml(spOrder.indexOf(s))).join('') + '</div></div>').join('')
   : '<p class="sp-empty">No samples yet. <button type="button" class="sp-auto">Cut a set from every stem</button>'
     + ' or choose <b>Cut More Samples</b> from a stem\'s menu above.</p>';
 const spCards = [...spBody.querySelectorAll('.sp-play')];
 const spCardEl = i => spCards[i].parentElement;
 const spShown = i => i >= 0 && i < spCards.length && !spCardEl(i).hidden;
+// card indexes in page order (cards cut later sit inside their stem group, not at the end)
+const spDomOrder = () => [...spBody.querySelectorAll('.sp-play')].map(b => Number(b.dataset.i));
 const spHopUrl = i => '/samples?song=' + encodeURIComponent(data.slug) + (i >= 0 ? '&file=' + encodeURIComponent(spOrder[i].file) : '');
 spHop.href = spHopUrl(-1);
 
@@ -1887,11 +1908,13 @@ function spCounts() {
     total += n;
   });
   document.getElementById('sp-count').textContent = total + (total === 1 ? ' sample' : ' samples');
+  spRelPaint();
 }
 
-// cut more samples on the server, then reload so the report shows them.
+// cut more samples on the server and add the new cards to the page ("default" replaces the
+// whole set, so that one reloads).
 // `out` shows the progress text; it is the button itself unless the button sits in a menu.
-// opts: busy (progress text), empty (message when nothing was cut), play (play the new sample after the reload)
+// opts: busy (progress text), empty (message when nothing was cut or the cut failed), play (play the first new sample)
 async function spCut(btn, payload, out = btn, opts = {}) {
   const label = out.textContent;
   const reset = text => {
@@ -1913,13 +1936,71 @@ async function spCut(btn, payload, out = btn, opts = {}) {
       out.textContent = label; btn.disabled = false;
       return;
     }
-    sessionStorage.setItem('cipher-new-samples', JSON.stringify({ slug: data.slug, files: res.added, play: !!opts.play }));
-    location.reload();
+    if (payload.action === 'default') { location.reload(); return; }
+    const added = await spInsert(res.added);
+    if (opts.play) { out.textContent = label; btn.disabled = false; }
+    else reset(added.length + ' new');
+    if (!added.length) return;
+    if (opts.play) {
+      // a dig: play what it found (the trim bar was woken inside the key press or click)
+      const i = added[0];
+      await spPlay(i);
+      if (spCur === i && spViaBar && !spBar.running()) { spStop(); spSelect(i, { scroll: false }); spNote('Press space to play it'); }
+    } else {
+      spCardEl(added[0]).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
   } catch (e) {
     out.title = String(e.message || e);
     reset('Failed');
     if (opts.empty) spNote(out.title);
   }
+}
+// fetch the library rows for `files` and add their cards in their stem groups, marked new.
+// Returns the new card indexes, in the order the server gave.
+async function spInsert(files) {
+  const res = await (await fetch('/api/samples')).json();
+  const mine = new Map(res.samples.filter(r => r.song_slug === data.slug).map(r => [r.file, r]));
+  const have = new Set(spOrder.map(s => s.file)), added = [];
+  if (spBody.querySelector('.sp-empty')) spBody.innerHTML = '';
+  spBody.querySelectorAll('.sp-card.is-new').forEach(c => c.classList.remove('is-new'));
+  for (const file of files) {
+    const r = mine.get(file);
+    if (!r || have.has(file)) continue;
+    const s = { file, url: 'samples/' + file, stem: r.stem, mode: r.mode,
+      start: Math.round((r.start_sec || 0) * 1000) / 1000, dur: Math.round((r.dur_sec || 0) * 1000) / 1000,
+      bars: r.bars ?? null, beats: r.beats ?? null, origin: r.origin || 'curated', like_of: r.like_of || null,
+      generation: r.generation || 1, recut_of: r.recut_of || null, note: r.note || null };
+    const i = spOrder.length;
+    spAll.push(s); spOrder.push(s); spPeaks.push(null); spWide.push(null);
+    spRows.push({ ...spRowOf(s), star: !!r.star, dropped: !!r.dropped, trim: r.trim || null, chain: r.chain || null, dur_sec: r.dur_sec || s.dur });
+    // its stem group (made in stem order when it is the stem's first card), then its place by type and time
+    let group = [...spBody.querySelectorAll('.sp-group')].find(g => g.dataset.stem === s.stem);
+    if (!group) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = spGroupHtml(s.stem, 0) + '</div></div>';
+      group = tmp.firstElementChild;
+      const after = [...spBody.querySelectorAll('.sp-group')].find(g =>
+        spRank(g.dataset.stem) > spRank(s.stem) || (spRank(g.dataset.stem) === spRank(s.stem) && g.dataset.stem > s.stem));
+      spBody.insertBefore(group, after || null);
+    }
+    const box = group.querySelector('.sp-cards'), tmp = document.createElement('div');
+    tmp.innerHTML = spCardHtml(i);
+    const card = tmp.firstElementChild;
+    const before = [...box.children].find(c => spSort(s, spOrder[Number(c.querySelector('.sp-play').dataset.i)]) < 0);
+    box.insertBefore(card, before || null);
+    card.classList.add('is-new');
+    spCards.push(card.querySelector('.sp-play'));
+    card.querySelectorAll('.sp-star, .sp-drop').forEach(b => { b.hidden = !spServer; });
+    card.hidden = spRows[i].dropped;
+    spPaintStar(i);
+    spPaint(i);
+    spLoad(i);
+    added.push(i);
+  }
+  spFsBtn.hidden = document.getElementById('sp-keys').hidden = !spCards.length;
+  spLineage();
+  spCounts();
+  return added;
 }
 // stem "…" menus: pick an action, close the menu, show progress under the stem name
 const stemMenus = [...document.querySelectorAll('.stem-menu')];
@@ -1932,13 +2013,31 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') stemMenus.forEach(m => { if (m.open) { m.open = false; m.querySelector('summary').focus(); } });
 });
+// Cut Samples at Playhead: the stem's own playhead, else the song's when it has been played or moved
+function spPlayhead(stem) {
+  const ws = stemPlayers[(data.stems || []).findIndex(s => s.name === stem)];
+  if (ws && (ws.isPlaying() || ws.getCurrentTime() > 0)) return ws.getCurrentTime();
+  if (mainWs.isPlaying() || mainWs.getCurrentTime() > 0) return mainWs.getCurrentTime();
+  return null;
+}
 document.querySelectorAll('.stem-cut').forEach(btn =>
   btn.addEventListener('click', () => {
     const menu = btn.closest('.stem-menu');
     menu.open = false;
     const status = btn.closest('.stem').querySelector('.stem-status');
+    const payload = { action: btn.dataset.action, stem: btn.dataset.stem }, opts = {};
+    if (payload.action === 'at') {
+      const at = spPlayhead(payload.stem);
+      if (at === null) {
+        status.textContent = 'Play the stem first';
+        setTimeout(() => { if (status.textContent === 'Play the stem first') status.textContent = ''; }, 2500);
+        return;
+      }
+      payload.at = Math.round(at * 1000) / 1000;
+      opts.empty = 'Nothing new to cut at ' + fmt(at);
+    }
     menu.querySelectorAll('.stem-cut').forEach(b => { b.disabled = true; });
-    spCut(btn, { action: btn.dataset.action, stem: btn.dataset.stem }, status)
+    spCut(btn, payload, status, opts)
       .finally(() => setTimeout(() => menu.querySelectorAll('.stem-cut').forEach(b => { b.disabled = false; }), 2500));
   }));
 // a song whose first chop never ran: cut the usual curated set from every stem
@@ -2030,6 +2129,8 @@ function spPaint(i) {
   card.querySelector('.sp-dug').hidden = r.origin !== 'dig';
   if (i === spCur && spViaBar) spMini(i);
   spDraw(i);
+  // a trim changes how this card differs from its relatives
+  if (spSel >= 0 && (i === spRelOf || spRelList.includes(i))) spRelPaint();
 }
 // the masthead marks the trimmed span of the playing card
 function spMini(i) {
@@ -2072,7 +2173,90 @@ if (spOrder.length) {
     spOrder.forEach((_, i) => spLoad(i));
   }, { rootMargin: '600px' });
   io.observe(spSection);
-  new ResizeObserver(() => spOrder.forEach((_, i) => spDraw(i))).observe(spBody);
+}
+new ResizeObserver(() => spOrder.forEach((_, i) => spDraw(i))).observe(spBody);
+
+// versions and Similar families. A newer version names the older one in `recut_of`;
+// a Similar result names the card the search started from in `like_of`.
+// v1/v2 badges show once the song has been cut more than once; the related line shows
+// once any card here has a version or a Similar origin.
+function spLineage() {
+  const files = new Set(spOrder.map(s => s.file));
+  const gens = new Set(spOrder.map(s => s.generation || 1)).size > 1;
+  spCards.forEach((_, i) => { spCardEl(i).querySelector('.sp-gen').hidden = !gens; });
+  spSection.classList.toggle('has-rel', spOrder.some(s => files.has(s.recut_of) || files.has(s.like_of)));
+}
+spLineage();
+// cards related to card i: 'ver' (another version, any number of cuts away), 'origin' (where
+// its Similar search started) or 'result' (a Similar result started from it)
+function spRelated(i) {
+  const out = new Map(), queue = [i];
+  while (queue.length) {
+    const f = spOrder[queue.shift()];
+    spOrder.forEach((o, j) => {
+      if (j === i || out.has(j) || !(o.file === f.recut_of || (o.recut_of && o.recut_of === f.file))) return;
+      out.set(j, 'ver');
+      queue.push(j);
+    });
+  }
+  const s = spOrder[i];
+  spOrder.forEach((o, j) => {
+    if (j === i || out.has(j)) return;
+    if (s.like_of && o.file === s.like_of) out.set(j, 'origin');
+    else if (o.like_of && o.like_of === s.file) out.set(j, 'result');
+  });
+  return out;
+}
+// how card j differs from card i: "starts 12 ms earlier · 0.3 s shorter", trims included
+function spDiff(i, j) {
+  const ei = spEdges(i), ej = spEdges(j), parts = [];
+  const ds = (spOrder[j].start + ej.a) - (spOrder[i].start + ei.a), dl = (ej.b - ej.a) - (ei.b - ei.a);
+  const at = Math.abs(ds), len = Math.abs(dl);
+  if (at >= 0.001) parts.push('starts ' + (at < 1 ? Math.round(at * 1000) + ' ms' : +at.toFixed(2) + ' s') + (ds < 0 ? ' earlier' : ' later'));
+  if (len >= 0.01) parts.push(+len.toFixed(2) + ' s ' + (dl < 0 ? 'shorter' : 'longer'));
+  return parts.join(' · ') || 'same cut';
+}
+function spRelLabel(i, j, kind) {
+  if (kind === 'origin') return 'similar search started here';
+  if (kind === 'result') {
+    const d = spOrder[j].start - spOrder[i].start;
+    return 'similar to the selected one · ' + (d < 0 ? '-' : '+') + fmt(Math.abs(d)) + ' in the song';
+  }
+  const gi = spOrder[i].generation || 1, gj = spOrder[j].generation || 1;
+  return (gj < gi ? 'older version' : gj > gi ? 'newer version' : 'other version') + ' · ' + spDiff(i, j);
+}
+// light up the selected (or playing) card's relatives and give it a chip that steps through them
+let spRelList = [], spRelNext = 0, spRelOf = -1;
+function spRelPaint() {
+  const i = spSel >= 0 ? spSel : spCur;
+  spBody.querySelectorAll('.sp-card.rel-ver, .sp-card.rel-sim').forEach(c => c.classList.remove('rel-ver', 'rel-sim'));
+  spBody.querySelectorAll('.sp-rel').forEach(el => { if (el.firstChild) { el.textContent = ''; el.title = ''; } });
+  if (i !== spRelOf) { spRelOf = i; spRelNext = 0; }
+  const rel = spShown(i) ? [...spRelated(i)].filter(([j]) => spShown(j)) : [];
+  const order = spDomOrder();
+  spRelList = rel.map(([j]) => j).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  if (!rel.length) return;
+  rel.forEach(([j, kind]) => {
+    const card = spCardEl(j), line = card.querySelector('.sp-rel');
+    card.classList.add(kind === 'ver' ? 'rel-ver' : 'rel-sim');
+    line.textContent = line.title = spRelLabel(i, j, kind);
+  });
+  const nv = rel.filter(([, k]) => k === 'ver').length, ns = rel.length - nv;
+  const chip = document.createElement('button');
+  chip.type = 'button';
+  chip.className = 'sp-relchip';
+  chip.title = 'Show them';
+  chip.textContent = [nv ? (nv + 1) + ' versions' : '', ns ? ns + ' similar' : ''].filter(Boolean).join(' · ');
+  spCardEl(i).querySelector('.sp-rel').append(chip);
+}
+// each click on the chip brings the next related card into view
+function spRelGo() {
+  if (!spRelList.length) return;
+  const card = spCardEl(spRelList[spRelNext++ % spRelList.length]);
+  card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  card.classList.remove('flash');
+  void card.offsetWidth;  // restart the animation
+  card.classList.add('flash');
 }
 
 // the selected card gets the trim bar and the S and X keys
@@ -2081,6 +2265,7 @@ function spSelect(i, { scroll = 'nearest' } = {}) {
   spSel = i;
   spHop.href = spHopUrl(i);
   if (spBar) spBar.show(i >= 0 ? spRows[i] : null);
+  spRelPaint();
   if (i < 0) return;
   spCardEl(i).classList.add('sel');
   spCards[i].focus({ preventScroll: true });
@@ -2127,10 +2312,11 @@ async function spPlay(i) {
 spAudio.addEventListener('ended', spStop);
 mainWs.on('play', spStop);
 
-// the next card still on screen after i, else the one before it
+// the next card still on screen after i in page order, else the one before it
 function spNextShown(i) {
-  for (let k = i + 1; k < spCards.length; k++) if (spShown(k)) return k;
-  for (let k = i - 1; k >= 0; k--) if (spShown(k)) return k;
+  const order = spDomOrder(), at = order.indexOf(i);
+  for (let k = at + 1; k < order.length; k++) if (spShown(order[k])) return order[k];
+  for (let k = at - 1; k >= 0; k--) if (spShown(order[k])) return order[k];
   return -1;
 }
 // X drops a card: it hides, and the next card takes its place (and plays, if one was playing)
@@ -2163,7 +2349,7 @@ async function spUndoDrop(i) {
 // D digs: a new beat-aligned sample from a part of this song nobody has used, from one stem with Shift
 function spDig(stem) {
   if (spDigBtn.disabled) return;
-  if (spBar) spBar.resume();  // inside the key press or click, so the new sample may play after the reload
+  if (spBar) spBar.resume();  // inside the key press or click, so the new sample may play once it is cut
   spCut(spDigBtn, { action: 'dig', ...(stem ? { stem } : {}) }, spDigBtn,
     { busy: 'Digging…', empty: stem ? 'Nothing left to dig in ' + stem : 'Nothing left to dig', play: true });
 }
@@ -2176,6 +2362,7 @@ spBody.addEventListener('click', e => {
   if (drop) return spDrop(Number(drop.dataset.i));
   const more = e.target.closest('.sp-more');
   if (more) return spCut(more, { action: 'like', file: spOrder[Number(more.dataset.i)].file });
+  if (e.target.closest('.sp-relchip')) return spRelGo();
   const btn = e.target.closest('.sp-play');
   if (btn) spPlay(Number(btn.dataset.i));
 });
@@ -2206,10 +2393,8 @@ function spFromHash() {
   card.classList.add('flash');
 }
 addEventListener('hashchange', spFromHash);
-const spFirstFresh = spBody.querySelector('.sp-card.is-new');
-// the reload would otherwise put the scroll back where the click happened
-if (spFirstFresh || location.hash.startsWith('#sample=')) history.scrollRestoration = 'manual';
-if (spFirstFresh) requestAnimationFrame(() => spFirstFresh.scrollIntoView({ block: 'center' }));
+// the page would otherwise put the scroll back where it was before the link was followed
+if (location.hash.startsWith('#sample=')) history.scrollRestoration = 'manual';
 
 // marks from the library: stars, dropped cards (hidden), trims and chains
 fetch('/api/samples').then(r => r.ok ? r.json() : Promise.reject()).then(res => {
@@ -2224,16 +2409,7 @@ fetch('/api/samples').then(r => r.ok ? r.json() : Promise.reject()).then(res => 
     spPaint(i);
   });
   spCounts();
-}).catch(() => {}).finally(async () => {
-  if (spFreshInfo && spFreshInfo.play && spFirstFresh) {
-    // a dig: play what it found (the browser may want a click first after the reload)
-    const i = Number(spFirstFresh.querySelector('.sp-play').dataset.i);
-    await spPlay(i);
-    if (spCur === i && spViaBar && !spBar.running()) { spStop(); spSelect(i, { scroll: false }); spNote('Press space to play it'); }
-  } else {
-    spFromHash();
-  }
-});
+}).catch(() => {}).finally(spFromHash);
 
 // fullscreen: native element fullscreen where available, else a fixed overlay
 const spIsFs = () => document.fullscreenElement === spSection || spSection.classList.contains('is-fs');
@@ -2258,8 +2434,8 @@ document.addEventListener('fullscreenchange', spSyncFs);
 function spNeighbor(at, key) {
   if (at < 0) return spNextShown(-1);
   if (key === 'ArrowRight' || key === 'ArrowLeft') {
-    const step = key === 'ArrowRight' ? 1 : -1;
-    for (let k = at + step; k >= 0 && k < spCards.length; k += step) if (spShown(k)) return k;
+    const order = spDomOrder(), step = key === 'ArrowRight' ? 1 : -1;
+    for (let k = order.indexOf(at) + step; k >= 0 && k < order.length; k += step) if (spShown(order[k])) return order[k];
     return at;
   }
   const r = spCards[at].getBoundingClientRect(), down = key === 'ArrowDown';

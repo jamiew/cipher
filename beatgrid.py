@@ -63,6 +63,43 @@ def hit_starts(y: np.ndarray, sr: int) -> np.ndarray:
     return np.unique(np.round(out, 5))
 
 
+def attack_start(y: np.ndarray, sr: int, t: float, back: float = 0.012, ahead: float = 0.03) -> float:
+    """Where the hit near `t` starts, minus PREROLL_SEC. Within `back` before and `ahead`
+    after t it takes the first rise in level that's at least half as steep as the steepest
+    one, then walks back to where the level first left what was ringing before it: 15% of
+    the way from that bed up to the hit's peak. The level is a trailing 5 ms peak: smooth
+    enough that a kick's slow wave doesn't look like rises, but it jumps the moment a hit
+    arrives. The first strong rise, not the steepest, because a kick's body or a snare's
+    second crack often rises harder than its click. A plain level threshold can't do this
+    on a busy stem: the kit is often still ringing at 30-40% of the next hit, so it trips
+    too early or the cut lands late."""
+    from scipy.ndimage import maximum_filter1d
+    step = max(1, int(sr * 0.00025))
+    k = max(1, int(sr * 0.001))
+    pad = 0.015  # audio before the window, to measure the bed the hit rises out of
+    a = max(0, int((t - back - pad) * sr))
+    b = min(len(y), int((t + ahead + 0.005) * sr))
+    if b - a < 8 * k:
+        return t
+    w = 5 * k
+    level = maximum_filter1d(np.abs(y[a:b]), size=w, origin=(w - 1) // 2)[::step]
+    span = max(1, k // step)  # rise over 1 ms, so noise doesn't win
+    rise = level[span:] - level[:-span]
+    lo = max(0, int(((t - back) * sr - a) // step))
+    hi = len(rise) - int(0.005 * sr // step)
+    if hi <= lo or rise[lo:hi].max() <= 0:
+        return t
+    strong = np.nonzero(rise[lo:hi] >= 0.5 * rise[lo:hi].max())[0]
+    m = lo + int(strong[0])
+    while m + 1 < hi and rise[m + 1] > rise[m]:  # climb to the top of that rise
+        m += 1
+    peak = float(level[m:m + 2 * span + int(0.005 * sr // step)].max())
+    bed = float(np.median(level[max(0, m - int(0.01 * sr // step)):max(1, m - span)]))
+    below = np.nonzero(level[:m + span + 1] <= bed + 0.15 * (peak - bed))[0]
+    i = int(below[-1]) + 1 if below.size else m
+    return max(0.0, (a + i * step) / sr - PREROLL_SEC)
+
+
 def _nearest(beats: np.ndarray, hits: np.ndarray) -> np.ndarray:
     i = np.clip(np.searchsorted(hits, beats), 1, len(hits) - 1)
     return np.where(np.abs(hits[i - 1] - beats) < np.abs(hits[i] - beats), hits[i - 1], hits[i])
@@ -193,14 +230,59 @@ def realign_song(song_dir: Path) -> dict:
     return info | {"moved": len(moved), "mean_shift_ms": round(1000 * float(np.mean(shifts)), 1) if shifts else 0.0}
 
 
+def realign_hits(song_dir: Path) -> dict:
+    """Re-cut every one-hit so its file starts PREROLL_SEC before the attack (see
+    attack_start), keeping its end, file name and note. Trims and cues keep pointing at
+    the same audio. Running it again changes nothing."""
+    import marks
+    import notes
+    from chop import _finalize_wavs, _write_slice, load_song_stems
+    from refresh_samples import find_stem_dir
+
+    index_path = song_dir / "samples" / "index.json"
+    if not index_path.exists():
+        return {"hits_moved": 0}
+    index = json.loads(index_path.read_text())
+    rows = [r for r in index.get("samples", []) if r.get("mode") == "oneshot"]
+    if not rows:
+        return {"hits_moved": 0}
+    analysis = json.loads((song_dir / "analysis.json").read_text())
+    beats = [float(v) for v in (song_dir / "beats.txt").read_text().split()]
+    stems, sr, ctx = load_song_stems(find_stem_dir(song_dir, analysis), song_dir, beats, analysis)
+    moved, shifts = [], []
+    for r in rows:
+        if r.get("stem") not in stems:
+            continue
+        s, e = float(r["start_sec"]), float(r["start_sec"]) + float(r["dur_sec"])
+        ns = attack_start(stems[r["stem"]], sr, s)
+        if abs(ns - s) < 0.0005:
+            continue
+        fresh = _write_slice(stems[r["stem"]], sr, ns, e, song_dir / "samples" / r["file"], ctx=ctx,
+                             stem=r["stem"], trim=False, want_fingerprint=False)
+        if fresh is None:
+            continue
+        r.update({k: v for k, v in fresh.items() if k != "file"})
+        delta = float(r["start_sec"]) - s
+        marks.shift(song_dir.parent, song_dir.name, r["file"], delta)
+        moved.append(r)
+        shifts.append(delta)
+    notes.label_entries(song_dir / "samples", moved)
+    _finalize_wavs(song_dir / "samples", moved)
+    tmp = index_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(index, indent=2))
+    os.replace(tmp, index_path)
+    ms = np.round(1000 * np.array(shifts), 1)
+    return {"hits_moved": len(moved), "hit_shifts_ms": ms.tolist()}
+
+
 def main() -> int:
     from fs_utils import DATA_ROOT
-    parser = argparse.ArgumentParser(description="Line each song's beat grid up with its hits.")
+    parser = argparse.ArgumentParser(description="Line each song's beat grid and one-hits up with its hits.")
     parser.add_argument("--all", action="store_true", required=True, help="every song in the library")
     parser.parse_args()
     for song_dir in sorted(p.parent for p in (DATA_ROOT / "analysis").glob("*/beats.txt")):
         try:
-            info = realign_song(song_dir)
+            info = realign_song(song_dir) | realign_hits(song_dir)
         except (FileNotFoundError, ValueError) as e:
             print(f"  {song_dir.name}: skipped ({e})")
             continue

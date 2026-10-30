@@ -43,10 +43,12 @@ from chop_strategies import (
     _write_drum_hit,
     bleed_stems,
 )
+import lineage
 from notes import label_entries
 from refresh_samples import ANALYSIS_ROOT, find_stem_dir, refresh
 
-ACTIONS = ("default", "more", "whole", "like", "dig")
+ACTIONS = ("default", "more", "whole", "like", "dig", "at")
+AT_HIT_BACK_SEC = 0.3  # "at": the drum hit you just heard can start this long before the playhead
 MORE_COUNT = 4         # samples per "more" click; drums give 1 groove + 3 hits
 LIKE_COUNT = 4         # samples per "like" click
 WHOLE_STEM_BARS = 2    # piece length when cutting a whole stem
@@ -253,12 +255,36 @@ class _Cutter:
                 return [entry]
         return []
 
+    def at(self, t: float) -> list[dict]:
+        """Samples where you were listening at `t` seconds: 1- and 2-bar cuts from the bar
+        line at or before t, plus the drum hit you just heard (drums) or the sung phrase
+        around t (vocals). Overlapping what's already there is fine; the very same cut isn't."""
+        entries: list[dict] = []
+        if self.stem == "drums":
+            hits = [c for c in _hits(self.y, self.sr, self.out_root)
+                    if t - AT_HIT_BACK_SEC <= c["start"] <= t + SAME_CUT_SEC]
+            if hits:
+                latest = max(hits, key=lambda c: c["start"])
+                entries += _take([latest], self.hits, self.write_hit, 1, clash=_same_cut)
+        if self.stem == "vocals":
+            around = [c for c in _vocal_candidates(self.y, self.sr, self.out_root, self.ctx)
+                      if c["start"] <= t + SAME_CUT_SEC and c["end"] >= t]
+            entries += _take(around[:1], self.spans, self.write_span, 1, clash=_same_cut)
+        bar = max((d for d in self.ctx.downbeats if d <= t + SAME_CUT_SEC), default=None)
+        if bar is not None:
+            for bars in (1, 2):
+                here = [c for c in self.windows(bars) if abs(c["start"] - bar) < 1e-6]
+                entries += _take(here, self.spans, self.write_span, 1, clash=_same_cut)
+        return entries
 
-def add_samples(slug: str, action: str, stem: str | None = None, file: str | None = None) -> list[dict]:
+
+def add_samples(slug: str, action: str, stem: str | None = None, file: str | None = None,
+                at: float | None = None) -> list[dict]:
     """Run one action on one song and append what it cuts to the song's sample index.
     `default` replaces the samples with the usual curated set from every stem (for songs
     whose first chop never ran); `more` and `whole` need a stem; `like` needs a sample file;
-    `dig` takes an optional stem. Returns the new index rows (empty when there's nothing left)."""
+    `dig` takes an optional stem; `at` needs a stem and a time in the song. Returns the new
+    index rows (empty when there's nothing left)."""
     if action not in ACTIONS:
         raise ValueError(f"Unknown action {action!r}")
     if action == "default":
@@ -298,11 +324,21 @@ def add_samples(slug: str, action: str, stem: str | None = None, file: str | Non
                 break
     else:
         cutter = _Cutter(str(stem), stems[str(stem)], sr, ctx, samples_dir / str(stem), existing)
-        entries = cutter.like(target) if target is not None else getattr(cutter, action)()
+        if action == "at":
+            if not isinstance(at, (int, float)) or isinstance(at, bool) or not 0 <= at <= len(stems[str(stem)]) / sr:
+                raise ValueError("at must be a time in the song, in seconds")
+            entries = cutter.at(float(at))
+            if not entries:
+                m, s = divmod(int(at), 60)
+                raise ValueError(f"Nothing new to cut in {stem} at {m}:{s:02d}")
+        else:
+            entries = cutter.like(target) if target is not None else getattr(cutter, action)()
 
+    gen = max((lineage.generation(r) for r in existing), default=1)
     for e in entries:
         e["file"] = str(Path(e["file"]).relative_to(samples_dir))
         e["added_by"] = action
+        e["generation"] = gen  # cuts made now belong to the song's newest set
         if target is not None:
             e["like_of"] = target["file"]
     _compute_unified_score(entries)

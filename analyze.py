@@ -21,7 +21,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pretty_midi
 
-from fs_utils import DATA_ROOT, atomic_build_directory, resolve_stored_input
+from fs_utils import DATA_ROOT, resolve_stored_input
 from telemetry import emit
 from ui_common import FAVICON_SVG, display_title
 
@@ -932,6 +932,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                 # how Cipher found it: curated, more, whole, like or dig
                 "origin": s.get("added_by") or "curated",
                 "like_of": s.get("like_of"),
+                "generation": s.get("generation") or 1,  # which cut of the song (see lineage.py)
+                "recut_of": s.get("recut_of"),  # the older starred sample this is a new version of
                 "note": s.get("note"),  # drum hits and stabs with a steady pitch
             })
     except FileNotFoundError:
@@ -979,6 +981,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         f'<details class="stem-menu"><summary class="icon-btn" title="More" aria-label="More actions for {s["name"]}">{more_icon}</summary>'
         f'<div class="menu" role="menu">'
         f'<button type="button" role="menuitem" class="stem-cut" data-action="more" data-stem="{s["name"]}">Cut More Samples</button>'
+        f'<button type="button" role="menuitem" class="stem-cut" data-action="at" data-stem="{s["name"]}" '
+        f'title="Cut a hit and 1- and 2-bar samples right where this stem is playing">Cut Samples at Playhead</button>'
         f'<button type="button" role="menuitem" class="stem-cut" data-action="whole" data-stem="{s["name"]}">Use Whole Stem as Sample</button>'
         f'</div></details>'
         f'</div>'
@@ -1443,12 +1447,16 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
             if chop_mode == "curated":
                 # The old default generated thousands of raw grid slices. Curated mode
                 # keeps repeating musical phrases, strong drum hits and vocal phrases.
-                idx = atomic_build_directory(
-                    samples_dir,
+                # the next generation; starred, trimmed and chained samples carry over
+                # (see lineage.py) and each starred one gets a new version on the new grid
+                import lineage
+                idx = lineage.rebuild(
+                    out,
                     lambda staging: chop_stems(
                         stem_dir, staging, tempo_info["beats"], set(),
                         analysis=chop_analysis, strategy="musical",
                     ),
+                    stem_dir, tempo_info["beats"], chop_analysis,
                 )
             else:
                 all_modes = {"grid", "oneshots", "loops", "highlights"}

@@ -320,3 +320,48 @@ def test_add_samples_rejects_unknown_input(curated_song):
         add_samples("my-song", "more", stem="kazoo")
     with pytest.raises(ValueError):
         add_samples("my-song", "like", file="drums/nope.wav")
+
+
+def test_a_new_generation_keeps_marked_samples_and_recuts_the_starred_ones(curated_song):
+    import lineage
+    import marks
+    from more_samples import add_samples
+
+    root, song = curated_song.parent, curated_song.name
+    old = _index(curated_song)
+    star = next(r for r in old if r["stem"] == "guitar")
+    hit = next(r for r in old if r["mode"] == "oneshot")
+    dug = add_samples(song, "dig", stem="piano")[0]
+    marks.update(root, song, star["file"], {"star": True})
+    marks.update(root, song, hit["file"], {"trim": {"start": 0.0, "end": 0.1}})
+
+    analysis = json.loads((curated_song / "analysis.json").read_text())
+    lineage.rebuild(curated_song, lambda staging: chop_stems(Path(analysis["stems_dir"]), staging, BEATS, set(),
+                                                             strategy="musical"),
+                    Path(analysis["stems_dir"]), BEATS, analysis)
+    rows = {r["file"]: r for r in _index(curated_song)}
+    saved = marks.load(root)
+    # the starred and trimmed samples are kept as v1, with their marks
+    assert rows[f"v1/{star['file']}"]["generation"] == 1 and saved[f"{song}/v1/{star['file']}"] == {"star": True}
+    assert saved[f"{song}/v1/{hit['file']}"]["trim"] == {"start": 0.0, "end": 0.1}
+    assert (curated_song / "samples" / "v1" / star["file"]).is_file()
+    # everything else is the new cut, and the unmarked dug sample is gone
+    assert {r["generation"] for f, r in rows.items() if not f.startswith("v1/")} == {2}
+    assert dug["file"] not in rows and f"v1/{dug['file']}" not in rows
+    # the starred one has exactly one new version: the matching fresh cut, or a recut
+    assert [r["generation"] for r in rows.values() if r.get("recut_of") == f"v1/{star['file']}"] == [2]
+    assert not [r for r in rows.values() if r.get("recut_of") == f"v1/{hit['file']}"]  # only trimmed: no recut
+
+
+def test_cutting_at_the_playhead_takes_the_bar_there_and_the_hit_just_heard(curated_song):
+    from more_samples import add_samples
+
+    t = BEATS[9] + 0.1  # 100 ms after the third bar's second beat
+    rows = add_samples("my-song", "at", stem="drums", at=t)
+    bar = BEATS[8]  # that bar's line
+    loops = sorted((r["bars"], round(r["start_sec"], 2)) for r in rows if r["mode"] != "oneshot")
+    assert loops == [(1, round(bar, 2)), (2, round(bar, 2))]
+    hit = [r for r in rows if r["mode"] == "oneshot"]
+    assert len(hit) == 1 and t - 0.3 <= hit[0]["start_sec"] <= t
+    with pytest.raises(ValueError):  # the same cuts again: nothing new
+        add_samples("my-song", "at", stem="drums", at=t)

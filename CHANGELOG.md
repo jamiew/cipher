@@ -5,6 +5,10 @@
 - Hover a sample card or row for a play / pause button, and press space to play the one under the mouse. **Send to Digitakt** in the trim bar (or T) sends one sample, and sends skip files the Digitakt already has (**Send all again** forces them). **Beats** on a song page draws beats and numbered bars over the waveform, and the trim bar shows bars, numbers and 16ths.
 - Drum hits and stabs show their note when the pitch is steady, like "drum hit G2", and Digitakt packs use it in file names. Trim anything to 1 second or less and it gets classified as a stab. Loops and phrases don't get a note; go by the song key instead. Most drum hits get no note, which is the honest answer for snares and hats.
 - Line the beat grid up with the drum hits. The beat tracker was landing 30-50 ms late, so drum loops started just after their first hit. Now 9 in 10 drum loops start 0-5 ms before the hit. Loose or drifting songs keep their feel, since beats only move onto a hit within 20 ms. Existing samples were re-aligned in place, and trims and cues still point at the same audio.
+- One-hits start 1 ms before their attack, even on a busy kit. Before, a hit on a ringing kit could start 10 ms early, or after its attack had begun.
+- Analyze Again keeps your work. Starred, trimmed and chained samples carry over as the older version, and every starred sample also gets a new version cut on the new grid, so you can compare them and unstar the one you don't want. Other old samples are replaced.
+- **Cut Samples at Playhead** in a stem's **…** menu cuts right where that stem is playing: 1- and 2-bar samples from the bar line, plus the drum hit you just heard or the sung phrase around it.
+- A song cut more than once shows **v1** or **v2** on each sample, and the samples page can show the latest version only. Select a sample and its other versions light up in gold with what changed (like "starts 12 ms earlier · 0.3 s shorter"), and the samples its Similar search found light up in pink. Similar, Cut More Samples, Use Whole Stem and Dig on the song page now add the new cards in place instead of reloading.
 
 ## 2026-10-25
 

@@ -783,7 +783,8 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
             title = html.escape(f"Analyze “{s['title']}” again?", quote=True)
             reanalyze_html = (
                 f'<form class="reanalyze" method="POST" action="/analyze" data-confirm="{title}" '
-                f'data-confirm-message="This splits the stems again and replaces its samples." data-confirm-ok="Analyze">'
+                f'data-confirm-message="This cuts a fresh set of samples. Starred, trimmed and chained samples '
+                f'are kept as the older version, and each starred one gets a new version too." data-confirm-ok="Analyze">'
                 f'<input type="hidden" name="src" value="{html.escape(s["input"], quote=True)}">'
                 f'<button type="submit" title="Analyze Again" aria-label="Analyze again">{_REANALYZE_ICON}</button>'
                 f'</form>'
@@ -1233,6 +1234,7 @@ def _aggregate_samples() -> dict:
             # a trim has its own note (or none); otherwise the note the chop found, if any
             row["note"] = mark.get("note") if mark.get("trim") else e.get("note")
             row["origin"] = e.get("added_by") or "curated"
+            row["generation"] = e.get("generation") or 1
             rows.append(row)
     # collect facet values for filter UI
     songs = sorted({r["song_slug"] for r in rows})
@@ -1334,6 +1336,23 @@ def render_samples_browser() -> str:
     html:not([data-shell=desktop]) tbody tr.sel .icon-btn, html:not([data-shell=desktop]) tbody tr.sel .preview { color:var(--on-accent); }
   }
   td.song { max-width:280px; overflow:hidden; text-overflow:ellipsis; font-weight:500; }
+  /* the song cell names how a row relates to the selected one; it keeps one width so rows don't jump */
+  table.has-rel td.song { min-width:260px; }
+  td.song .song-in { display:flex; gap:6px; align-items:baseline; min-width:0; }
+  td.song .song-t { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  td.song .rel-label { display:none; min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:11px; font-weight:500; }
+  tbody tr.rel-ver .song-t, tbody tr.rel-sim .song-t { display:none; }
+  tbody tr.rel-ver .rel-label, tbody tr.rel-sim .rel-label { display:block; }
+  .rel-chip { flex:none; padding:0 5px; border:0; border-radius:4px; font:500 10px/14px var(--ui); color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  .rel-chip:hover { text-decoration:underline; }
+  tbody tr.sel .rel-chip { color:#fff; background:rgba(255,255,255,0.22); }
+  /* other versions of the selected row: gold; its Similar origin and results: pink */
+  tbody tr.rel-ver td, tbody tr.rel-ver:hover td { background:color-mix(in srgb, var(--gold) 15%, var(--paper)); }
+  tbody tr.rel-ver td:first-child { box-shadow:inset 3px 0 0 var(--gold); }
+  tbody tr.rel-ver .rel-label { color:color-mix(in srgb, var(--gold) 55%, var(--ink)); }
+  tbody tr.rel-sim td, tbody tr.rel-sim:hover td { background:color-mix(in srgb, var(--accent-2) 11%, var(--paper)); }
+  tbody tr.rel-sim td:first-child { box-shadow:inset 3px 0 0 var(--accent-2); }
+  tbody tr.rel-sim .rel-label { color:color-mix(in srgb, var(--accent-2) 60%, var(--ink)); }
   td.dim { color:var(--ink-soft); }
   td.empty { height:64px; text-align:center; color:var(--ink-faint); background:none !important; }
   /* no song has folded duplicates yet: hide the empty Similar column */
@@ -1377,6 +1396,8 @@ def render_samples_browser() -> str:
   tbody tr.sel .star { color:rgba(255,255,255,0.85); }
   tbody tr.sel .star.on { color:#ffd27a; }
   .tag { display:inline-block; margin-right:5px; padding:0 4px; border-radius:4px; font-size:10px; line-height:14px; color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  /* which cut of the song a row is from (v1, v2), when the song has been cut more than once */
+  .tag.gen { margin:0 0 0 5px; color:var(--ink-soft); background:color-mix(in srgb, var(--ink) 8%, transparent); }
   tbody tr.sel .tag { color:#fff; background:rgba(255,255,255,0.22); }
   .drop { font-size:11px; margin-left:0; }
   /* message above the player and trim bars, with an optional Undo */
@@ -1449,6 +1470,7 @@ def render_samples_browser() -> str:
       <label for="f-score">Minimum score</label><span class="field"><input id="f-score" type="number" step="0.05" min="0" max="1" value="0"> of 1</span>
       <label for="f-maxlen">Longest length</label><span class="field"><input id="f-maxlen" type="number" step="0.5" min="0" value="" placeholder="Any"> seconds</span>
       <span class="check"><input id="f-downbeats" type="checkbox"> <label for="f-downbeats">Has a downbeat</label></span>
+      <span class="check"><input id="f-latest" type="checkbox"> <label for="f-latest" title="Hide the older versions of samples that were cut again">Latest version only</label></span>
       <button type="button" class="reset" id="f-reset">Reset</button>
     </div>
   </div>
@@ -1510,6 +1532,7 @@ async function getSamples() {
 async function load() {
   DATA = await getSamples();
   DATA.samples.forEach((s, i) => s._i = i);  // stable index for selection and the info popover
+  lineage();
   addOptions(DATA);
   $('t').classList.toggle('no-dups', !DATA.samples.some(s => s.dup_cluster_size));
   refresh();
@@ -1530,7 +1553,90 @@ function openFromUrl() {
 async function reload() {
   const fresh = await getSamples(), have = new Set(DATA.samples.map(rowKey));
   fresh.samples.forEach(s => { if (!have.has(rowKey(s))) { s._i = DATA.samples.length; DATA.samples.push(s); } });
+  lineage();
   addOptions(fresh);
+}
+// versions and Similar families (see lineage.py). A newer version names the older one in
+// `recut_of`; a Similar result names the sample its search started from in `like_of`.
+// MULTI: songs cut more than once (their rows show v1, v2); NEWER: rows that have a newer version.
+let MULTI = new Set(), NEWER = new Set(), BYKEY = new Map();
+function lineage() {
+  const gens = new Map();
+  DATA.samples.forEach(r => gens.set(r.song_slug, (gens.get(r.song_slug) || new Set()).add(r.generation || 1)));
+  MULTI = new Set([...gens].filter(([, g]) => g.size > 1).map(([song]) => song));
+  NEWER = new Set(DATA.samples.filter(r => r.recut_of).map(r => r.song_slug + '|' + r.recut_of));
+  BYKEY = new Map(DATA.samples.map(r => [rowKey(r), r]));
+}
+const hasRel = r => BYKEY.has(r.song_slug + '|' + r.recut_of) || BYKEY.has(r.song_slug + '|' + r.like_of) || NEWER.has(rowKey(r));
+// rows related to row i: 'ver' (another version, any number of cuts away), 'origin' (where its
+// Similar search started) or 'result' (a Similar result started from it)
+function relatedOf(i) {
+  const s = DATA.samples[i], song = DATA.samples.filter(r => r.song_slug === s.song_slug), out = new Map(), queue = [s];
+  while (queue.length) {
+    const f = queue.shift();
+    song.forEach(o => {
+      if (o === s || out.has(o._i) || !(o.file === f.recut_of || (o.recut_of && o.recut_of === f.file))) return;
+      out.set(o._i, 'ver');
+      queue.push(o);
+    });
+  }
+  song.forEach(o => {
+    if (o === s || out.has(o._i)) return;
+    if (s.like_of && o.file === s.like_of) out.set(o._i, 'origin');
+    else if (o.like_of && o.like_of === s.file) out.set(o._i, 'result');
+  });
+  return out;
+}
+const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+// trim edges, live from the trim bar while it shows the row
+const edgesOf = r => TB.edges ? TB.edges(r) : r.trim ? { a: r.trim.start, b: r.trim.end } : { a: 0, b: r.dur_sec };
+// how row j differs from row i: "starts 12 ms earlier · 0.3 s shorter", trims included
+function diffOf(i, j) {
+  const ri = DATA.samples[i], rj = DATA.samples[j], ei = edgesOf(ri), ej = edgesOf(rj), parts = [];
+  const ds = ((rj.start_sec || 0) + ej.a) - ((ri.start_sec || 0) + ei.a), dl = (ej.b - ej.a) - (ei.b - ei.a);
+  const at = Math.abs(ds), len = Math.abs(dl);
+  if (at >= 0.001) parts.push('starts ' + (at < 1 ? Math.round(at * 1000) + ' ms' : +at.toFixed(2) + ' s') + (ds < 0 ? ' earlier' : ' later'));
+  if (len >= 0.01) parts.push(+len.toFixed(2) + ' s ' + (dl < 0 ? 'shorter' : 'longer'));
+  return parts.join(' · ') || 'same cut';
+}
+function relLabel(i, j, kind) {
+  if (kind === 'origin') return 'similar search started here';
+  const ri = DATA.samples[i], rj = DATA.samples[j];
+  if (kind === 'result') {
+    const d = (rj.start_sec || 0) - (ri.start_sec || 0);
+    return 'similar to the selected one · ' + (d < 0 ? '-' : '+') + clock(Math.abs(d)) + ' in the song';
+  }
+  const gi = ri.generation || 1, gj = rj.generation || 1;
+  return (gj < gi ? 'older version' : gj > gi ? 'newer version' : 'other version') + ' · ' + diffOf(i, j);
+}
+// light up the selected (or playing) row's relatives and give it a chip that steps through them
+let PLAY_I = null, REL = [], REL_NEXT = 0, REL_OF = null;
+function paintRel() {
+  const tb = $('tb'), i = SEL !== null ? SEL : PLAY_I;
+  tb.querySelectorAll('tr.rel-ver, tr.rel-sim').forEach(tr => tr.classList.remove('rel-ver', 'rel-sim'));
+  tb.querySelectorAll('.rel-label').forEach(el => { if (el.firstChild) { el.textContent = ''; el.removeAttribute('title'); } });
+  tb.querySelectorAll('.rel-chip:not([hidden])').forEach(b => { b.hidden = true; });
+  if (i !== REL_OF) { REL_OF = i; REL_NEXT = 0; }
+  const rel = i !== null && rowEl(i) ? [...relatedOf(i)].filter(([j]) => rowEl(j)) : [];
+  const order = [...tb.querySelectorAll('tr[data-i]')].map(tr => Number(tr.dataset.i));
+  REL = rel.map(([j]) => j).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  if (!rel.length) return;
+  rel.forEach(([j, kind]) => {
+    const tr = rowEl(j), label = tr.querySelector('.rel-label');
+    tr.classList.add(kind === 'ver' ? 'rel-ver' : 'rel-sim');
+    label.textContent = label.title = relLabel(i, j, kind);
+  });
+  const nv = rel.filter(([, k]) => k === 'ver').length, ns = rel.length - nv;
+  const chip = rowEl(i).querySelector('.rel-chip');
+  chip.textContent = [nv ? (nv + 1) + ' versions' : '', ns ? ns + ' similar' : ''].filter(Boolean).join(' · ');
+  chip.hidden = false;
+}
+// each click on the chip brings the next related row into view
+function relGo() {
+  if (!REL.length) return;
+  const tr = rowEl(REL[REL_NEXT++ % REL.length]);
+  tr.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  tr.animate([{ opacity: 0.35 }, { opacity: 1 }], 700);
 }
 // add the songs, stems and types the filter menus don't have yet
 function addOptions(src) {
@@ -1553,7 +1659,7 @@ function setCount(shown, total, dropped) {
   if (sub) sub.textContent = text;
 }
 function extraFilters() {
-  const n = (parseFloat($('f-score').value) > 0) + ($('f-maxlen').value !== '') + $('f-downbeats').checked;
+  const n = (parseFloat($('f-score').value) > 0) + ($('f-maxlen').value !== '') + $('f-downbeats').checked + $('f-latest').checked;
   $('more-btn').textContent = n ? `More Filters (${n})` : 'More Filters';
   $('more-btn').classList.toggle('on', n > 0);
 }
@@ -1564,7 +1670,7 @@ function filterState() {
     starred: $('f-star').getAttribute('aria-pressed') === 'true',
     dropped: $('f-drop').getAttribute('aria-pressed') === 'true',
     minS: parseFloat($('f-score').value) || 0, maxL: parseFloat($('f-maxlen').value),
-    db: $('f-downbeats').checked, q: $('f-q').value.trim().toLowerCase(),
+    db: $('f-downbeats').checked, latest: $('f-latest').checked, q: $('f-q').value.trim().toLowerCase(),
   };
 }
 // each filter: does row r pass it, and how to turn it off
@@ -1578,6 +1684,7 @@ const FILTERS = [
   [(r, f) => (r.score||0) >= f.minS, () => { $('f-score').value = '0'; }],
   [(r, f) => isNaN(f.maxL) || (lenOf(r)||0) <= f.maxL, () => { $('f-maxlen').value = ''; }],
   [(r, f) => !f.db || !!(r.downbeats_in_sample && r.downbeats_in_sample.length), () => { $('f-downbeats').checked = false; }],
+  [(r, f) => !f.latest || !NEWER.has(rowKey(r)), () => { $('f-latest').checked = false; }],
   [(r, f) => !f.q || [songTitle(r.song_slug), r.stem, typeName(r.mode), r.key, r.section].join(' ').toLowerCase().includes(f.q), () => { $('f-q').value = ''; }],
 ];
 // turn off just the filters that would hide row r
@@ -1596,6 +1703,7 @@ function refresh() {
   rows.sort((a,b) => (val(b)||0) - (val(a)||0));
   setCount(rows.length, pool.length, f.dropped);
   const tb = $('tb');
+  $('t').classList.toggle('has-rel', rows.some(hasRel));
   if (!rows.length) {
     const why = f.dropped && !pool.length ? 'Nothing dropped yet.' : DATA.samples.length ? 'No samples match these filters.' : 'No samples yet. Analyze a song from the library first.';
     tb.innerHTML = `<tr><td class="empty" colspan="15">${why}</td></tr>`;
@@ -1603,6 +1711,7 @@ function refresh() {
   }
   tb.innerHTML = rows.map(rowHtml).join('');
   watchWaves();
+  paintRel();
 }
 function rowHtml(r) {
   const widthScore = Math.max(2, Math.round((r.score||0) * 40));
@@ -1613,10 +1722,10 @@ function rowHtml(r) {
   const trimmed = r.trim ? `<span class="tag" title="Trimmed. The original is ${num(r.dur_sec)} s.">trimmed</span>` : '';
   return `<tr data-i="${r._i}"${SEL === r._i ? ' class="sel" aria-selected="true"' : ''}>
     <td><button class="preview${isPlaying(r._i) ? ' playing' : ''}" data-play="${r._i}" aria-label="Play ${title} ${stemName}">▶</button><button class="star${r.star ? ' on' : ''}" data-star="${r._i}" aria-pressed="${!!r.star}" title="Star (S)" aria-label="Star ${title} ${stemName}">${r.star ? '★' : '☆'}</button><button class="star drop" data-drop="${r._i}" title="${r.dropped ? 'Restore (X)' : 'Drop (X)'}" aria-label="${r.dropped ? 'Restore' : 'Drop'} ${title} ${stemName}">${r.dropped ? '↺' : '✕'}</button></td>
-    <td class="song" title="${title}">${title}</td>
+    <td class="song" title="${title}"><span class="song-in"><span class="song-t">${title}</span><span class="rel-label"></span><button type="button" class="rel-chip" title="Show them" hidden></button></span></td>
     <td class="stem-${esc(r.stem||'')}"><i class="dot"></i>${stemName}</td>
     <td class="wave"><canvas data-wave="${r._i}" aria-hidden="true"></canvas><button type="button" class="wave-play${isPlaying(r._i) ? ' playing' : ''}" data-play="${r._i}" tabindex="-1" aria-label="Play or pause ${title} ${stemName}"></button></td>
-    <td class="dim">${esc(typeCell(r))}</td>
+    <td class="dim">${esc(typeCell(r))}${MULTI.has(r.song_slug) ? `<span class="tag gen" title="Which cut of this song it comes from">v${r.generation || 1}</span>` : ''}</td>
     <td class="num"><span class="score-bar" style="width:${widthScore}px"></span>${num(r.score)}</td>
     <td class="num">${trimmed}${num(lenOf(r))} s</td>
     <td class="num">${num(r.bpm,0)}</td>
@@ -1630,7 +1739,7 @@ function rowHtml(r) {
   </tr>`;
 }
 const rowEl = i => $('tb').querySelector(`tr[data-i="${i}"]`);
-function updateRow(i) { const tr = rowEl(i); if (tr) { tr.outerHTML = rowHtml(DATA.samples[i]); watchWaves(); } }
+function updateRow(i) { const tr = rowEl(i); if (tr) { tr.outerHTML = rowHtml(DATA.samples[i]); watchWaves(); paintRel(); } }
 // the song page, scrolled to this sample's card
 const songLink = r => `/analysis/${encodeURIComponent(r.song_slug)}/report.html#sample=${encodeURIComponent(r.file)}`;
 
@@ -1880,7 +1989,12 @@ function playPos(i) {
   if (TB.playing() === DATA.samples[i]) return TB.position();
   return player.dataset.i === String(i) && !player.paused ? player.currentTime : null;
 }
-const clearPlaying = () => document.querySelectorAll('.preview.playing, .wave-play.playing').forEach(b => b.classList.remove('playing'));
+const clearPlaying = () => {
+  document.querySelectorAll('.preview.playing, .wave-play.playing').forEach(b => b.classList.remove('playing'));
+  if (PLAY_I === null) return;
+  PLAY_I = null;
+  if (SEL === null) paintRel();
+};
 function stopAll() {
   const was = TB.playing();
   player.pause();
@@ -1891,6 +2005,8 @@ function stopAll() {
 async function play(i) {
   if (isPlaying(i)) { stopAll(); return; }
   stopAll();
+  PLAY_I = i;
+  if (SEL === null) paintRel();
   const r = DATA.samples[i];
   $('now').textContent = `${songTitle(r.song_slug)} · ${human(r.stem)}`;
   $('now').classList.remove('idle');
@@ -1908,12 +2024,14 @@ function select(tr) {
   SEL = tr ? Number(tr.dataset.i) : null;
   if (tr) { tr.classList.add('sel'); tr.setAttribute('aria-selected', 'true'); tr.scrollIntoView({ block: 'nearest' }); }
   showTrim(SEL);
+  paintRel();
 }
 const morePop = $('more-pop'), moreBtn = $('more-btn');
 function showMore(open) { morePop.hidden = !open; moreBtn.setAttribute('aria-expanded', String(open)); }
 document.addEventListener('click', e => {
   if (e.target.closest('#more-btn')) { showMore(morePop.hidden); return; }
   if (!e.target.closest('.more')) showMore(false);
+  if (e.target.closest('.rel-chip')) { relGo(); return; }
   const preview = e.target.closest('button[data-play]');
   if (preview) { select(preview.closest('tr')); play(Number(preview.dataset.play)); return; }
   const star = e.target.closest('button[data-star]');
@@ -1975,7 +2093,7 @@ player.addEventListener('ended', clearPlaying);
 // Esc (see ui_common) pauses the player
 addEventListener('cipher:stop', stopAll);
 $('f-reset').addEventListener('click', () => {
-  $('f-score').value = '0'; $('f-maxlen').value = ''; $('f-downbeats').checked = false; refresh();
+  $('f-score').value = '0'; $('f-maxlen').value = ''; $('f-downbeats').checked = false; $('f-latest').checked = false; refresh();
 });
 ['f-star', 'f-drop'].forEach(id => $(id).addEventListener('click', e => {
   e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.getAttribute('aria-pressed') !== 'true'));
@@ -2596,7 +2714,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             from more_samples import add_samples  # lazy: pulls in librosa
             with MORE_SAMPLES_LOCK:
                 rows = add_samples(str(params.get("song", "")), str(params.get("action", "")),
-                                   stem=params.get("stem"), file=params.get("file"))
+                                   stem=params.get("stem"), file=params.get("file"), at=params.get("at"))
         except (ValueError, FileNotFoundError) as exc:
             self._send_json(400, {"error": str(exc)})
             return

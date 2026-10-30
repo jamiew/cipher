@@ -213,7 +213,10 @@ def _write_drum_hit(c: dict, stem: str, y: np.ndarray, y_mono: np.ndarray, sr: i
     end = _extend_tail(y_mono, sr, int(c["start"] * sr), int(c["end"] * sr),
                        int(c["tail_guard"] * sr), c["attack_peak"]) / sr
     path = path.with_name(path.name.format(ms=int((end - c["start"]) * 1000)))
-    e = _write_slice(y, sr, c["start"], end, path, ctx=ctx, stem=stem)
+    # start 1 ms before the attack; the level-threshold pre-roll trim misfires on a busy kit
+    from beatgrid import attack_start
+    start = attack_start(y_mono, sr, c["start"])
+    e = _write_slice(y, sr, start, end, path, ctx=ctx, stem=stem, trim=False)
     if e is None:
         return None
     if e.get("attack_db", -120) - e.get("rms_dbfs", -120) < MIN_DRUM_TRANSIENT_DB:

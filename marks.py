@@ -137,6 +137,20 @@ def shift(analysis_root: Path, song: str, file: str, delta: float) -> None:
         os.replace(tmp, path)
 
 
+def rename(analysis_root: Path, song: str, old: str, new: str) -> None:
+    """A sample's file moved (an older generation kept under samples/v<N>/): its mark follows."""
+    with _LOCK:
+        saved = load(analysis_root)
+        mark = saved.pop(key(song, old), None)
+        if mark is None:
+            return
+        saved[key(song, new)] = mark
+        path = analysis_root / FILE
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(saved, indent=2, sort_keys=True))
+        os.replace(tmp, path)
+
+
 def _valid_trim(trim: object, sample: dict) -> dict:
     if not isinstance(trim, dict):
         raise ValueError("trim must be {start, end}")
