@@ -26,7 +26,7 @@ desktop = [
 dev = [
     "basedpyright>=1.40.2",
     "pytest>=9.0",
-    "ruff>=0.14",
+    "ruff>=0.14,<0.16",
     "uv>=0.13.1",
 ]
 
@@ -40,7 +40,12 @@ required-environments = [
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 # basic-pitch's tensorflow on Windows needs this; 0.31 is the last with Windows wheels
-constraint-dependencies = ["tensorflow-io-gcs-filesystem<0.32 ; sys_platform == 'win32'"]
+# tensorflow>=2.15 keeps the resolver from trading tf down to 2.14 (built for numpy 1) to get numpy 2;
+# basic-pitch caps tensorflow <2.15.1, which holds keras at 2.15 and protobuf at 4.x
+constraint-dependencies = [
+    "tensorflow-io-gcs-filesystem<0.32 ; sys_platform == 'win32'",
+    "tensorflow>=2.15",
+]
 
 [tool.ruff]
 target-version = "py311"
