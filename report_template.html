@@ -1451,6 +1451,19 @@ data.stems.forEach(s => {
   });
   stemPlayers.push(ws);
 });
+// When the mix plays, every stem shows the same song position instead of
+// keeping the unrelated position where that stem last stopped.
+function syncStemPlayheads(t) {
+  if (!mainWs.isPlaying()) return;
+  stemPlayers.forEach((ws, i) => {
+    const duration = ws.getDuration() || data.stems[i].duration;
+    const next = Math.max(0, Math.min(t, duration));
+    if (Math.abs(ws.getCurrentTime() - next) > 0.05) ws.setTime(next);
+  });
+}
+mainWs.on('play', () => syncStemPlayheads(mainWs.getCurrentTime()));
+mainWs.on('timeupdate', syncStemPlayheads);
+
 // A playing stem shows where it is on the masthead, like a sample: its own peaks across the
 // whole song in the top bar, a playhead on both waveforms, and sections and lyrics following.
 data.stems.forEach((s, i) => {

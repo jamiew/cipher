@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-21
+
+- Keep every stem playhead aligned with the full-song player, so the track rows show the same point in the song.
+- Retry once after a native analysis crash, reusing downloaded audio, separated stems and any completed transcription work.
+
 ## 2026-10-27
 
 - Hover a sample card or row for a play / pause button, and press space to play the one under the mouse. **Send to Digitakt** in the trim bar (or T) sends one sample, and sends skip files the Digitakt already has (**Send all again** forces them). **Beats** on a song page draws beats and numbered bars over the waveform, and the trim bar shows bars, numbers and 16ths.

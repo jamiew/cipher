@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -42,21 +43,33 @@ def main(job_file: str) -> int:
             log.write(f"# mode curated · profile {profile}\n\n")
             # same interpreter, not ./analyze.sh: no bash on Windows, and the
             # desktop app's code folder isn't where analysis/ should land
-            proc = subprocess.Popen(
-                [sys.executable, str(CODE_ROOT / "analyze.py"), job["src"],
-                 "--chop-mode", "curated", "--profile", profile],
-                cwd=DATA_ROOT,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                env=env,
-            )
-            job["child_pid"] = proc.pid
-            save_job(jobs_dir, job)
-            rc = proc.wait()
+            command = [
+                sys.executable, str(CODE_ROOT / "analyze.py"), job["src"],
+                "--chop-mode", "curated", "--profile", profile,
+            ]
+            retried_native_crash = False
+            for attempt in (1, 2):
+                proc = subprocess.Popen(
+                    command,
+                    cwd=DATA_ROOT,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    env=env,
+                )
+                job.update({"child_pid": proc.pid, "attempt": attempt})
+                save_job(jobs_dir, job)
+                rc = proc.wait()
+                if rc != -signal.SIGSEGV or attempt == 2:
+                    break
+                retried_native_crash = True
+                log.write("\n→ analysis crashed with SIGSEGV; retrying once with cached work…\n\n")
         job["rc"] = rc
         job["status"] = "done" if rc == 0 else "error"
-        if rc != 0:
-            job["error"] = f"Analysis exited with status {rc}."
+        if rc == -signal.SIGSEGV and retried_native_crash:
+            job["error"] = "Analysis crashed with SIGSEGV after one automatic retry."
+        elif rc != 0:
+            suffix = " after retrying a SIGSEGV" if retried_native_crash else ""
+            job["error"] = f"Analysis exited with status {rc}{suffix}."
     except BaseException as exc:
         job["status"] = "error"
         job["error"] = str(exc)

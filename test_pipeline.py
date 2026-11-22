@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import tempfile
 import threading
 import time
@@ -121,6 +122,8 @@ def test_finished_job_picks_up_the_report_slug_once():
 
 @pytest.mark.parametrize("outcome, status", [(0, "done"), (3, "error"), (OSError("no python"), "error")])
 def test_runner_records_how_the_analysis_ended(tmp_path, monkeypatch, outcome, status):
+    calls = []
+
     class FakeProc:
         pid = 4242
 
@@ -128,6 +131,7 @@ def test_runner_records_how_the_analysis_ended(tmp_path, monkeypatch, outcome, s
             return outcome
 
     def fake_popen(*args, **kwargs):
+        calls.append(args)
         if isinstance(outcome, BaseException):
             raise outcome
         return FakeProc()
@@ -139,8 +143,46 @@ def test_runner_records_how_the_analysis_ended(tmp_path, monkeypatch, outcome, s
     assert job_runner.main(str(job_file)) == (0 if status == "done" else 1)
     job = json.loads(job_file.read_text())
     assert job["status"] == status and job["ended"]
+    assert len(calls) == 1
     if status == "error":
         assert job["error"]
+
+
+@pytest.mark.parametrize(
+    ("retry_outcome", "status"),
+    [(0, "done"), (-signal.SIGSEGV, "error")],
+)
+def test_runner_retries_one_segmentation_fault(tmp_path, monkeypatch, retry_outcome, status):
+    outcomes = iter((-signal.SIGSEGV, retry_outcome))
+    calls = []
+
+    class FakeProc:
+        pid = 4242
+
+        def __init__(self):
+            self.outcome = next(outcomes)
+
+        def wait(self):
+            return self.outcome
+
+    def fake_popen(*args, **kwargs):
+        calls.append(args)
+        return FakeProc()
+
+    monkeypatch.setattr(job_runner.subprocess, "Popen", fake_popen)
+    job_file = tmp_path / "0badc0de.json"
+    log_file = tmp_path / "job.log"
+    save_job(tmp_path, {"id": "0badc0de", "status": "queued", "src": "https://youtu.be/x",
+                        "log": str(log_file), "events": str(tmp_path / "ev.jsonl")})
+
+    assert job_runner.main(str(job_file)) == (0 if status == "done" else 1)
+    job = json.loads(job_file.read_text())
+    assert job["status"] == status
+    assert job["attempt"] == 2
+    assert len(calls) == 2
+    assert "retrying once with cached work" in log_file.read_text()
+    if status == "error":
+        assert job["error"] == "Analysis crashed with SIGSEGV after one automatic retry."
 
 
 def test_failed_directory_build_keeps_previous_output():
