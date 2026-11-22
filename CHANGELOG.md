@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-22
+
+- Keep beat detection from crashing on some songs with long quiet intros or outros.
+
 ## 2026-11-21
 
 - Keep every stem playhead aligned with the full-song player, so the track rows show the same point in the song.
