@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "digitakt": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["--directory", "${HOME}/dev/mcp/digitakt-midi-mcp", "run", "--quiet", "digitakt-mcp"]
+    },
+    "digitone": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["--directory", "${HOME}/dev/mcp/digitakt-midi-mcp", "run", "--quiet", "digitone-mcp"]
+    }
+  }
+}

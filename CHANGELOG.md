@@ -3,6 +3,7 @@
 ## 2026-11-22
 
 - Keep beat detection from crashing on some songs with long quiet intros or outros.
+- Load the optional Digitakt and Digitone MCP servers when opening this project in an MCP client, without requiring connected hardware.
 
 ## 2026-11-21
 
