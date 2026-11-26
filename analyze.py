@@ -807,7 +807,8 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
             f'<tr><td class="midi-track"><span class="midi-dot" style="background:{color}"></span>{track}</td>'
             f'<td class="midi-engine">{_midi_engine(m.name)}</td>'
             f'<td class="midi-notes">{notes_str}</td>'
-            f'<td><a href="midi/{m.name}" download>&#10515; {m.name}</a></td></tr>'
+            # break long file names after an underscore, not mid-word, on narrow screens
+            f'<td><a href="midi/{m.name}" download>&#10515;&nbsp;{m.name.replace("_", "_<wbr>")}</a></td></tr>'
         )
         # muscriptor output is one multitrack file — surface its labeled instrument
         # tracks as sub-rows (a DAW splits them apart on import of the same file)
@@ -958,7 +959,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                  '<circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>')
     stem_blocks = "".join(
         f'    <div class="stem" data-name="{s["name"]}">'
-        f'<button class="ws-play" data-target="stem-{s["name"]}" aria-label="play {s["name"]}"><svg viewBox="0 0 16 16" width="12" height="12"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>'
+        f'<button class="ws-play" data-target="stem-{s["name"]}" aria-label="play {s["name"]}" aria-pressed="false"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>'
         f'<div class="stem-meta"><div class="stem-label">{s["label"]}</div><div class="stem-status" aria-live="polite"></div></div>'
         f'<div class="stem-ws" id="ws-stem-{s["name"]}"></div>'
         f'<div class="stem-time" id="time-stem-{s["name"]}">0:00</div>'
@@ -1059,9 +1060,6 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     if prog_summary_html:
         prog_summary_html += '<a class="ps-all" href="#sec-chords">All chords ↓</a>'
 
-    # lyrics are merged into the chord lead-sheet above, so the standalone Lyrics section is gone
-    lyrics_section = ""
-
     # the YouTube id in the file name means nothing to a reader, so the title leaves it out
     title_html = escape(display_title(src.stem))
 
@@ -1091,7 +1089,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         "@@bpm@@": format(bpm, '.0f'),
         "@@fmt_mss_duration@@": str(_fmt_mss(duration)),
         "@@reanalyze_src_attr@@": str(summary['input'].replace('&', '&amp;').replace('"', '&quot;')),
-        "@@cover_img@@": str(f'<img class="mast-art" src="{cover.name}" alt="">' if cover else ''),
+        "@@cover_img@@": str(f'<img class="mast-art" src="{cover.name}" alt="Cover art for {title_html}">' if cover else ''),
         "@@title_html@@": str(title_html),
         "@@key_sub@@": escape(key_sub),
         "@@tempo_sub@@": tempo_sub,
@@ -1107,7 +1105,6 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         "@@info_info_samples@@": str(_info(info_samples)),
         "@@info_info_voicings@@": str(_info(info_voicings)),
         "@@prog_html@@": str(prog_html),
-        "@@lyrics_section@@": str(lyrics_section),
         "@@info_info_chords@@": str(_info(info_chords)),
         "@@info_info_chroma@@": str(_info(info_chroma)),
         "@@info_info_energy@@": str(_info(info_energy)),
