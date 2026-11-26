@@ -1,4 +1,4 @@
-"""Music analysis pipeline: stems (Demucs) + key/BPM/beats/chords/bass-MIDI (librosa) + polyphonic MIDI (Basic Pitch)."""
+"""Music analysis pipeline: stems (RoFormer + Demucs) + beat grid (beatgrid / Beat This!) + key/chords/bass-MIDI (librosa) + polyphonic MIDI (Basic Pitch)."""
 
 import json
 import os
@@ -21,7 +21,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pretty_midi
 
-from fs_utils import DATA_ROOT, resolve_stored_input
+import separate
+from fs_utils import DATA_ROOT, STEM_MODEL, resolve_stored_input, stem_folder
 from telemetry import emit
 from ui_common import FAVICON_SVG, display_title
 
@@ -51,12 +52,12 @@ plt.rcParams.update({
     "axes.spines.right": False,
 })
 
-# put bundled ffmpeg on PATH so subprocesses (demucs, basic-pitch) find it
+# put bundled ffmpeg on PATH so subprocesses (demucs, basic-pitch, beatgrid's decode) find it
 os.environ["PATH"] = os.path.dirname(imageio_ffmpeg.get_ffmpeg_exe()) + os.pathsep + os.environ["PATH"]
 
 SR = 22050  # librosa default; fine for analysis
-STEM_NAMES = ("drums", "bass", "vocals", "guitar", "piano", "other")
-PIPELINE_CACHE_VERSION = 2
+STEM_NAMES = separate.STEM_NAMES
+PIPELINE_CACHE_VERSION = 3   # 3: RoFormer vocals, beatgrid / Beat This! grid
 
 
 def _source_signature(path: Path) -> dict:
@@ -103,9 +104,6 @@ stem_colors = {
     "piano.wav": "#10b981",
     "other.wav": "#5b8def",
 }
-# section colors used by both matplotlib and wavesurfer regions
-section_colors = ["#fde2e2", "#e2f0fd", "#e2fde9", "#fdf5e2", "#f0e2fd", "#e2fdf5", "#fdede2", "#edfde2"]
-
 # section accent palette — same hue family as stem_colors so sections "rhyme" with the stems they highlight,
 # but rotated through 8 distinct hues so consecutive sections never collide.
 # order: warm → cool, with 5 echoes of stem hues (vocals/guitar/piano/other/bass) + 3 bridge hues.
@@ -127,34 +125,26 @@ def slugify(name: str) -> str:
     return re.sub(r"[-\s]+", "-", s)
 
 
-def run_demucs(input_path: Path, stems_dir: Path) -> Path:
-    """Run Demucs htdemucs_6s. Returns path to the song's stem folder."""
-    stems_dir.mkdir(parents=True, exist_ok=True)
-    expected = stems_dir / "htdemucs_6s" / input_path.stem
+def run_stems(input_path: Path, stems_dir: Path) -> Path:
+    """Separate six stems (separate.py), reusing a complete cache for the same source. Returns the stem folder."""
+    expected = stems_dir / STEM_MODEL / input_path.stem
     manifest_path = expected / ".cipher-source.json"
     signature = _source_signature(input_path)
-    if _complete_stem_cache(expected):
-        cached_signature = None
-        if manifest_path.exists():
-            try:
-                cached_signature = json.loads(manifest_path.read_text()).get("source")
-            except (OSError, json.JSONDecodeError):
-                pass
-        if cached_signature in (None, signature):
-            if cached_signature is None:
-                manifest_path.write_text(json.dumps({"source": signature, "model": "htdemucs_6s"}, indent=2))
-            print(f"  [skip] complete stem cache at {expected}")
-            return expected
+    if _complete_stem_cache(expected) and manifest_path.exists():
+        try:
+            if json.loads(manifest_path.read_text()).get("source") == signature:
+                print(f"  [skip] complete stem cache at {expected}")
+                return expected
+        except (OSError, json.JSONDecodeError):
+            pass
     if expected.exists():
         shutil.rmtree(expected)
-    subprocess.run(
-        [sys.executable, str(Path(__file__).with_name("demucs_compat.py")),
-         "-n", "htdemucs_6s", "-o", str(stems_dir), str(input_path)],
-        check=True,
-    )
+    expected.mkdir(parents=True)
+    info = separate.separate(input_path, expected)
+    print(f"  vocals {info['seconds']['vocals']:.0f} s, demucs {info['seconds']['demucs']:.0f} s")
     if not _complete_stem_cache(expected):
-        raise RuntimeError(f"Demucs did not produce all {len(STEM_NAMES)} stems at {expected}")
-    manifest_path.write_text(json.dumps({"source": signature, "model": "htdemucs_6s"}, indent=2))
+        raise RuntimeError(f"Separation did not produce all {len(STEM_NAMES)} stems at {expected}")
+    manifest_path.write_text(json.dumps({"source": signature, "model": STEM_MODEL}, indent=2))
     return expected
 
 
@@ -171,12 +161,6 @@ def detect_key(y: np.ndarray, sr: int) -> dict:
     correlations.sort(key=lambda x: x[1], reverse=True)
     best, score = correlations[0]
     return {"key": best, "confidence": float(score), "alternatives": [{"key": k, "score": float(s)} for k, s in correlations[:5]]}
-
-
-def detect_tempo_and_beats(y: np.ndarray, sr: int) -> dict:
-    tempo, beat_frames = librosa.beat.beat_track(y=y, sr=sr)
-    beat_times = librosa.frames_to_time(beat_frames, sr=sr)
-    return {"bpm": float(np.atleast_1d(tempo)[0]), "beats": beat_times.tolist()}
 
 
 # 24 chord templates (12 major + 12 minor) as 12-d chroma vectors
@@ -264,7 +248,8 @@ def transcribe_vocals(vocals_wav: Path, out_dir: Path) -> list[dict] | None:
         return None
     out_dir.mkdir(parents=True, exist_ok=True)
     json_path = out_dir / "vocals.json"
-    if not json_path.exists():
+    # reuse a transcription only of this vocal stem (a retry); new stems need a new one
+    if not json_path.exists() or json_path.stat().st_mtime < vocals_wav.stat().st_mtime:
         # WhisperKit saves its models to ~/Documents/huggingface by default. Started from
         # the app, that makes macOS ask "python3.11 wants your Documents folder", and the
         # step hangs until someone answers. Keep the models with the rest of Cipher's data.
@@ -326,9 +311,10 @@ def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
         if not wav.exists():
             continue
         midi_path = out_dir / f"{stem}_basic_pitch.mid"
-        if midi_path.exists():
+        if midi_path.exists() and midi_path.stat().st_mtime >= wav.stat().st_mtime:  # (a retry on the same stems)
             written.append(midi_path)
             continue
+        midi_path.unlink(missing_ok=True)  # basic-pitch won't overwrite, and would keep the old stems' MIDI
         missing.append((stem, wav, midi_path))
 
     executable = Path(sys.executable).with_name("basic-pitch")
@@ -1159,7 +1145,7 @@ def render_report_from_cache(out: Path) -> str | None:
     # same preference for stems_dir
     sd = Path(summary["stems_dir"])
     if not sd.is_relative_to(root) or not sd.is_dir():
-        candidate = root / "analysis" / "stems" / "htdemucs_6s" / src.stem
+        candidate = stem_folder(src.stem)
         if candidate.is_dir():
             summary["stems_dir"] = str(candidate)
     chords_path = out / "chords.json"
@@ -1332,17 +1318,16 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
     slug = slugify(src.name)
     out = DATA_ROOT / "analysis" / slug
     out.mkdir(parents=True, exist_ok=True)
-    (out / "stems").mkdir(exist_ok=True)
     (out / "midi").mkdir(exist_ok=True)
 
     print(f"→ analyzing: {src.name}")
     print(f"→ output:    {out}/")
 
     # 1. stems
-    emit("stems", 10, "Separating 6 stems with Demucs", slug=slug)
-    print("\n[1/5] demucs stem separation…")
+    emit("stems", 10, "Separating 6 stems (RoFormer vocals, Demucs for the rest)", slug=slug)
+    print("\n[1/5] stem separation…")
     stems_root = DATA_ROOT / "analysis" / "stems"
-    stem_dir = run_demucs(src, stems_root)
+    stem_dir = run_stems(src, stems_root)
     bass_wav = stem_dir / "bass.wav"
     vocals_wav = stem_dir / "vocals.wav"
 
@@ -1361,19 +1346,17 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
     duration = float(librosa.get_duration(y=y, sr=sr))
     print(f"  duration: {duration:.1f}s, sr: {sr}")
 
-    # 3. key + tempo + beats
-    emit("music", 52, "Detecting key, tempo and beats")
-    print("\n[3/5] key, tempo, beats…")
+    # 3. key + beat grid
+    emit("music", 52, "Detecting the key and the beat grid")
+    print("\n[3/5] key, beat grid…")
     key_info = detect_key(y, sr)
-    tempo_info = detect_tempo_and_beats(y, sr)
+    import beats as beat_grid  # lazy: pulls in torch, which serve.py never needs
+    tempo_info = beat_grid.track(src, y, sr)
     print(f"  key: {key_info['key']} (conf {key_info['confidence']:.2f})")
-    print(f"  bpm: {tempo_info['bpm']:.1f}, beats: {len(tempo_info['beats'])}")
-    # the tracker lands a little after the hits: line its grid up with them (see beatgrid.py)
-    (out / "beats_raw.txt").write_text("\n".join(f"{t:.4f}" for t in tempo_info["beats"]))
-    from beatgrid import correct
-    tempo_info["beats"], grid = correct(tempo_info["beats"], stem_dir)
-    print(f"  grid: moved {grid['lag_ms']:+.1f} ms onto the {grid['from']} hits, {grid['snapped']:.0%} snapped")
+    agree = "" if tempo_info["agreement"] is None else f", trackers agree {tempo_info['agreement']:.0%}"
+    print(f"  bpm: {tempo_info['bpm']:.1f}, beats: {len(tempo_info['beats'])}, grid from {tempo_info['grid']}{agree}")
     (out / "beats.txt").write_text("\n".join(f"{t:.4f}" for t in tempo_info["beats"]))
+    (out / "beats_raw.txt").unlink(missing_ok=True)  # the old tracker's grid, before it was snapped to the hits
 
     # cover art: youtube thumbnail or deterministic generative fallback
     cover = _ensure_cover(src, out, key_info["key"], tempo_info["bpm"])
@@ -1422,6 +1405,9 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
         "key": key_info,
         "bpm": tempo_info["bpm"],
         "n_beats": len(tempo_info["beats"]),
+        # which beat (0-3) starts the bars, from the beat tracker's downbeats; chop.py cuts bars from it
+        "downbeat_phase": tempo_info["downbeat_phase"],
+        "beat_grid": {k: tempo_info[k] for k in ("grid", "agreement", "review")},
         "n_chord_segments": len(chords),
         "stems_dir": str(stem_dir),
         "profile": profile,

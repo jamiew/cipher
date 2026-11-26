@@ -11,7 +11,7 @@ from pathlib import Path
 
 from chop import chop_stems
 import lineage
-from fs_utils import DATA_ROOT
+from fs_utils import DATA_ROOT, stem_folder
 
 
 ANALYSIS_ROOT = DATA_ROOT / "analysis"
@@ -36,7 +36,7 @@ def find_stem_dir(song_dir: Path, analysis: dict) -> Path:
     if stored.is_dir():
         return stored
     source_name = Path(analysis.get("input", "")).stem
-    local = ANALYSIS_ROOT / "stems" / "htdemucs_6s" / source_name
+    local = stem_folder(source_name)
     if local.is_dir():
         return local
     raise FileNotFoundError(f"No stems found for {song_dir.name}")

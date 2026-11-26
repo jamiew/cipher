@@ -39,3 +39,6 @@ exports/
 
 # dev app bundle for ./app.sh
 .build/
+!docs/stems-and-grids/*.png
+!docs/stems-and-grids/report/img/*.png
+!docs/stems-and-grids/report/audio/*.mp3

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-26
+
+- Cleaner stems. A Mel-Band RoFormer model now takes the vocals, and Demucs splits the rest. On the MUSDB18 test songs vocals are 2.9 dB cleaner, and drums, bass and other are cleaner too. Horn- or organ-led instrumentals can now leak into the vocal stem. Separation takes a few minutes per song instead of under one. Report: [docs/stems-and-grids.md](docs/stems-and-grids.md).
+- A better beat grid, from phrase-dj's benchmark: beatgrid for steady music, Beat This! for bands that drift. Against djay Pro's grids, 77% of beats now land within 15 ms (46% before), and bars start on the real bar 1 on 3 songs in 5 (1 in 10 before). The step that snapped beats onto drum hits is gone, along with `beatgrid.py --all`; use Analyze Again for older songs.
+- Analyze Again with new stems now redoes lyrics and per-stem MIDI. Before, it kept the ones made from the old stems.
+
 ## 2026-11-22
 
 - Keep beat detection from crashing on some songs with long quiet intros or outros.

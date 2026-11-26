@@ -76,26 +76,3 @@ def append_metadata(path: Path, meta: dict, cues: list[tuple[int, str]] | None =
     new_size = len(new_payload)
     out = b"RIFF" + struct.pack("<I", new_size) + new_payload
     path.write_bytes(out)
-
-
-def read_ixml_json(path: Path) -> dict | None:
-    """Inverse — pull our JSON blob back out of an iXML chunk. Useful for tests."""
-    raw = path.read_bytes()
-    if raw[:4] != b"RIFF":
-        return None
-    pos = 12
-    while pos + 8 <= len(raw):
-        fcc = raw[pos:pos + 4]
-        size = struct.unpack("<I", raw[pos + 4:pos + 8])[0]
-        body = raw[pos + 8:pos + 8 + size]
-        pos += 8 + size + (size & 1)
-        if fcc == b"iXML":
-            text = body.decode("utf-8", errors="replace")
-            i = text.find("<![CDATA[")
-            j = text.rfind("]]>")
-            if i >= 0 and j > i:
-                try:
-                    return json.loads(text[i + 9:j])
-                except Exception:
-                    return None
-    return None

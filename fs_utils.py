@@ -17,6 +17,13 @@ T = TypeVar("T")
 # data folder because its code folder is read-only.
 CODE_ROOT = Path(__file__).parent.resolve()
 DATA_ROOT = Path(os.environ.get("CIPHER_HOME") or CODE_ROOT).expanduser().resolve()
+# analysis/stems/<STEM_MODEL>/<song>/ holds each song's stems (separate.py makes them)
+STEM_MODEL = "roformer_6s"
+
+
+def stem_folder(song_stem: str) -> Path:
+    """Where a song's stems live under this checkout, by its source file's name without the extension."""
+    return DATA_ROOT / "analysis" / "stems" / STEM_MODEL / song_stem
 
 
 def atomic_build_directory(target: Path, build: Callable[[Path], T]) -> T:

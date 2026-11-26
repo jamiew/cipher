@@ -1,0 +1,139 @@
+"""Six stems: Mel-Band RoFormer takes the vocals, Demucs htdemucs_6s splits what's left.
+
+RoFormer vocals are about 2 dB cleaner than Demucs's, and Demucs is still best on bass and is the
+only model here with guitar and piano stems. Splitting the instrumental (mix - vocals) rather than
+the mix keeps the stems summing to the song. Measured on MUSDB18 and our songs: docs/stems-and-grids.md.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import soundfile as sf
+
+STEM_NAMES = ("drums", "bass", "vocals", "guitar", "piano", "other")
+SR = 44100
+
+# Kimberley Jensen's vocal Mel-Band RoFormer (MIT), in lucidrains' bs-roformer 0.3.10 layout
+VOCAL_CKPT_URL = "https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt"
+VOCAL_CKPT_FILE = "vocals_mel_band_roformer.ckpt"
+VOCAL_CONFIG: dict[str, Any] = dict(
+    dim=384, depth=6, stereo=True, num_stems=1, time_transformer_depth=1, freq_transformer_depth=1,
+    num_bands=60, dim_head=64, heads=8, attn_dropout=0.0, ff_dropout=0.0, flash_attn=True, dim_freqs_in=1025,
+    sample_rate=SR, stft_n_fft=2048, stft_hop_length=441, stft_win_length=2048, stft_normalized=False,
+    mask_estimator_depth=2,
+)
+CHUNK = 352800   # 8 s, what the model was trained on
+OVERLAP = 2      # each sample is in two chunks, cross-faded
+BATCH = 4
+
+_model = None
+
+
+def _device():
+    import torch
+    return "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def _vocal_model():
+    global _model
+    if _model is None:
+        import torch
+        from bs_roformer import MelBandRoformer
+        state = torch.hub.load_state_dict_from_url(VOCAL_CKPT_URL, file_name=VOCAL_CKPT_FILE, map_location="cpu",
+                                                   weights_only=True)
+        model = MelBandRoformer(**VOCAL_CONFIG)
+        model.load_state_dict(state)
+        _model = model.to(_device()).eval()
+    return _model
+
+
+def _fade_window(n: int) -> np.ndarray:
+    fade = n // 10
+    w = np.ones(n, np.float32)
+    w[:fade] = np.linspace(0, 1, fade, dtype=np.float32)
+    w[-fade:] = np.linspace(1, 0, fade, dtype=np.float32)
+    return w
+
+
+def roformer_vocals(mix: np.ndarray) -> np.ndarray:
+    """Vocals from a stereo mix, (2, n) float32 at 44.1 kHz, same shape out. Overlapping chunks, cross-faded."""
+    import torch
+    model = _vocal_model()
+    step = CHUNK // OVERLAP
+    n = mix.shape[1]
+    lead = CHUNK - step   # zeros before the song, so its start is a full chunk's middle too
+    total = lead + n + CHUNK
+    x = np.zeros((2, total), np.float32)
+    x[:, lead:lead + n] = mix
+    starts = list(range(0, total - CHUNK + 1, step))
+    win = _fade_window(CHUNK)
+    out = np.zeros_like(x)
+    weight = np.zeros(total, np.float32)
+    with torch.inference_mode():
+        for i in range(0, len(starts), BATCH):
+            group = starts[i:i + BATCH]
+            batch = torch.from_numpy(np.stack([x[:, s:s + CHUNK] for s in group])).to(_device())
+            y = model(batch).float().cpu().numpy()   # (b, 2, CHUNK)
+            for s, part in zip(group, y):
+                out[:, s:s + CHUNK] += part[:, :CHUNK] * win
+                weight[s:s + CHUNK] += win
+    return out[:, lead:lead + n] / np.maximum(weight[lead:lead + n], 1e-6)
+
+
+def decode(path: Path) -> np.ndarray:
+    """Any audio or video file as (2, n) float32 at 44.1 kHz."""
+    import imageio_ffmpeg
+    proc = subprocess.run(
+        [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-nostdin", "-i", str(path), "-vn",
+         "-f", "f32le", "-acodec", "pcm_f32le", "-ar", str(SR), "-ac", "2", "pipe:1"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+    return np.frombuffer(proc.stdout, dtype=np.float32).reshape(-1, 2).T.copy()
+
+
+def run_demucs_float(wav: Path, out_dir: Path, model: str = "htdemucs_6s") -> Path:
+    """Demucs on one file, float output with nothing rescaled, so the stems still sum to the input."""
+    subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("demucs_compat.py")), "-n", model, "-o", str(out_dir),
+         "--float32", "--clip-mode", "none", str(wav)],
+        check=True,
+    )
+    return out_dir / model / wav.stem
+
+
+def split(mix: np.ndarray, work: Path) -> tuple[dict[str, np.ndarray], dict]:
+    """The six stems of a (2, n) mix, float and unscaled, plus seconds per step. `work` holds Demucs's files."""
+    import time
+    t0 = time.time()
+    vocals = roformer_vocals(mix)
+    t1 = time.time()
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    inst_wav = work / "instrumental.wav"
+    sf.write(inst_wav, (mix - vocals).T, SR, subtype="FLOAT")
+    demucs_dir = run_demucs_float(inst_wav, work)
+    n = mix.shape[1]
+    stems = {k: _fit(sf.read(demucs_dir / f"{k}.wav", dtype="float32", always_2d=True)[0].T, n) for k in STEM_NAMES}
+    shutil.rmtree(work, ignore_errors=True)
+    # what Demucs still hears as voice in the instrumental is mostly horns, organ and reverb: keep it with the band
+    stems["other"] = stems["other"] + stems["vocals"]
+    stems["vocals"] = vocals
+    return stems, {"vocals": round(t1 - t0, 1), "demucs": round(time.time() - t1, 1)}
+
+
+def separate(src: Path, dest: Path) -> dict:
+    """Write the six stems of `src` to `dest` as 16-bit WAVs (a stem that would clip is scaled down, as Demucs does)."""
+    stems, seconds = split(decode(src), dest / ".work")
+    for k, v in stems.items():
+        peak = float(np.abs(v).max()) if v.size else 0.0
+        sf.write(dest / f"{k}.wav", (v / peak if peak > 1.0 else v).T, SR, subtype="PCM_16")
+    return {"seconds": seconds}
+
+
+def _fit(x: np.ndarray, n: int) -> np.ndarray:
+    return x[:, :n] if x.shape[1] >= n else np.pad(x, ((0, 0), (0, n - x.shape[1])))

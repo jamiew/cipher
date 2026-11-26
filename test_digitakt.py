@@ -15,6 +15,7 @@ import soundfile as sf
 
 import digitakt
 import marks
+from fs_utils import STEM_MODEL
 
 SRC_SR = 44_100
 
@@ -50,7 +51,7 @@ def test_labels_say_loop_only_for_real_loops():
 def library(tmp_path):
     """One song with a stereo drum stem: a 2-bar groove a little slower than 90 bpm, and a hit."""
     analysis = tmp_path / "analysis"
-    stems = analysis / "stems" / "htdemucs_6s" / "Song [x1]"
+    stems = analysis / "stems" / STEM_MODEL / "Song [x1]"
     stems.mkdir(parents=True)
     bar = 2.7
     n = int(10 * SRC_SR)

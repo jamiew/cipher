@@ -6,13 +6,13 @@ Start with the [README](README.md). This page covers the pipeline, the samples a
 
 ```
 YouTube link or audio file
-  → analyze.py   download, 6 Demucs stems, beats, key, sections, chords, lyrics, MIDI
+  → analyze.py   download, 6 stems (RoFormer vocals + Demucs), beat grid, key, sections, chords, lyrics, MIDI
   → chop.py      about 20-30 curated samples per song
   → report.html  one page per song, served by serve.py
 ```
 
 - `serve.py` runs each web job through `analyze.sh` as a background process. Jobs live in `.jobs/` and survive a server restart.
-- Demucs runs on the Mac GPU (`mps`). Lyrics (whisperkit) and basic-pitch run in the background while librosa works. A standard run takes about 45s.
+- Stems (`separate.py`): Mel-Band RoFormer takes the vocals, then Demucs `htdemucs_6s` splits the rest (mix minus vocals) into drums, bass, guitar, piano and other. Both run on the Mac GPU (`mps`); the vocal pass is the slow part. Lyrics (whisperkit) and basic-pitch run in the background while librosa works. Why, and how much better: [docs/stems-and-grids.md](docs/stems-and-grids.md).
 - Profiles: `quick` skips lyrics and MIDI. `standard` adds them. `full` also runs MuScriptor on the CPU.
 
 ## Samples
@@ -48,14 +48,12 @@ Re-running `chop.sh` or `refresh_samples.py` replaces these with a fresh curated
 
 ## Beat grid
 
-librosa's beat tracker lands 30-50 ms after the drum hits, so samples cut on its beats started late. `beatgrid.py` fixes the grid right after tracking, and the old grid stays in `beats_raw.txt`.
+`beats.py` makes the grid the way phrase-dj's PR #9 does: beatgrid's exact tempo where it agrees with Beat This! (85% of beats within 25 ms), Beat This!'s own beats everywhere else. Against djay Pro's grids it puts 77% of beats within 15 ms, against 46% for librosa plus the old snap-to-hits step. Details: [docs/stems-and-grids.md](docs/stems-and-grids.md).
 
-- **Hit starts:** librosa finds the hits, then each one moves back to where its level starts rising (20% of its peak on a 1 ms envelope), minus 1 ms.
-- **Shift, then snap:** the whole grid moves by the song's typical lag to those hits, then each beat moves onto a hit within 20 ms. Beats with no hit nearby keep the shift, so a loose or drifting song keeps its feel.
-- **Source:** the drum stem, or the mix when the drums are bleed or too sparse. A song with too few hits near its beats (under 30%) keeps its grid.
-- **Result:** on the 10 drum loops in the library, cuts went from a median 37 ms after the hit to 1 ms before it. 90% now land 0-5 ms before the hit. Other stems moved with the shared grid; their notes don't always start on the beat, which is normal.
-- `beatgrid.py --all` re-aligns existing songs in place. It keeps file names, moves only samples cut on a beat, and shifts trims and cues so they still point at the same audio.
-- **One-hits** aren't on the grid; they start at their own attack. `attack_start` takes the first rise (on a trailing 5 ms peak envelope) at least half as steep as the steepest one within 12 ms before and 30 ms after the cut, then walks back to where the level left the bed it rose from, minus 1 ms. The old trim used a level threshold, which tripped early or late on a kit that was still ringing. Re-cutting the library moved 13 of 42 hits: 4 by 9-13 ms (2 were cut too late, 2 too early on a ringing kit), the rest by 1-6 ms.
+- **Beat This!:** bars are built from its downbeats, so a missed beat can't shift every later bar. Then the tempo is folded into 72-180 BPM, the grid is carried through beatless intros and outros, and the beats move 7.6 ms earlier, get smoothed over 9 beats and are spread evenly inside each bar.
+- **Bars:** `analysis.json` keeps `downbeat_phase`, the beat (0-3) the tracker's downbeats start on, and `chop.py` cuts bars from it. Songs analysed before it guess from the drum stem.
+- **No snapping:** the old grid moved each beat onto a drum hit. On this grid that made it worse, so it's gone.
+- **One-hits** aren't on the grid; they start at their own attack. `attacks.attack_start` takes the first rise (on a trailing 5 ms peak envelope) at least half as steep as the steepest one within 12 ms before and 30 ms after the cut, then walks back to where the level left the bed it rose from, minus 1 ms.
 
 ## Notes
 
@@ -79,7 +77,7 @@ librosa's beat tracker lands 30-50 ms after the drum hits, so samples cut on its
 1. Move the large inline HTML in `serve.py` into static files.
 2. Cache key, chord and beat analysis per source file.
 3. Add CLAP embeddings per sample, for text search ("snappy 808 snare") and finding similar sounds.
-4. Replace the 4/4 assumption with real downbeat tracking, such as `madmom`.
+4. Downbeats: bar 1 matches djay's on about two thirds of songs. Try combining beatgrid's and Beat This!'s downbeat votes.
 5. Store stems as FLAC once decode cost is measured.
 6. Play samples as regions of the source stem and only render WAVs on download. That saves about 1 GB per song.
 7. Let a Digitakt loop run 8 or 16 bars from the same downbeat, using the song's full beat grid.

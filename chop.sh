@@ -49,9 +49,10 @@ stem_dir_for() {
   uv run --quiet python - "$1/analysis.json" <<'PY'
 import json, sys
 from pathlib import Path
+from fs_utils import stem_folder
 a = json.load(open(sys.argv[1]))
 sd = a.get("stems_dir")
-print(sd if sd and Path(sd).is_dir() else f"analysis/stems/htdemucs_6s/{Path(a['input']).stem}")
+print(sd if sd and Path(sd).is_dir() else stem_folder(Path(a['input']).stem))
 PY
 }
 

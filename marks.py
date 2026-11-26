@@ -15,6 +15,8 @@ import os
 import threading
 from pathlib import Path
 
+from fs_utils import STEM_MODEL
+
 FILE = "_marks.json"
 MIN_TRIM_SEC = 0.01
 MAX_TRIM_SEC = 64.0
@@ -45,7 +47,7 @@ def stem_path(sample: dict, analysis_root: Path) -> Path | None:
     src = Path(sample.get("source_file") or "")
     if not src.is_file():
         # the repo moved: same stem folder under this checkout
-        src = analysis_root / "stems" / "htdemucs_6s" / src.parent.name / src.name
+        src = analysis_root / "stems" / STEM_MODEL / src.parent.name / src.name
     return src if src.is_file() else None
 
 
@@ -111,26 +113,6 @@ def set_note(analysis_root: Path, song: str, file: str, note: dict | None) -> No
             mark.pop("note")
         else:
             mark["note"] = note
-        path = analysis_root / FILE
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(saved, indent=2, sort_keys=True))
-        os.replace(tmp, path)
-
-
-def shift(analysis_root: Path, song: str, file: str, delta: float) -> None:
-    """The sample's start moved `delta` seconds later: move its trim and cues back by the
-    same amount, so they keep pointing at the same audio in the song."""
-    if not delta:
-        return
-    with _LOCK:
-        saved = load(analysis_root)
-        mark = saved.get(key(song, file))
-        if not mark or not ({"trim", "chain"} & set(mark)):
-            return
-        if mark.get("trim"):
-            mark["trim"] = {k: round(v - delta, 4) for k, v in mark["trim"].items()}
-        if mark.get("chain", {}).get("cues"):
-            mark["chain"] = {"cues": [round(c - delta, 4) for c in mark["chain"]["cues"]]}
         path = analysis_root / FILE
         tmp = path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(saved, indent=2, sort_keys=True))

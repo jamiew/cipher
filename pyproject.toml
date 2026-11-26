@@ -7,6 +7,11 @@ description = "Songs → stems → key, chords, lyrics, MIDI and curated samples
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "basic-pitch>=0.4.0",
+    # beat grid (beats.py): Beat This! and beatgrid, pinned to the commits phrase-dj benchmarked; beatgrid builds with Rust
+    "beat-this",
+    "beatgrid",
+    # vocal stem (separate.py): later versions changed the layers, so the Mel-Band RoFormer weights no longer load
+    "bs-roformer==0.3.10",
     "demucs>=4.0.1",
     "imageio-ffmpeg>=0.6.0",
     "librosa>=0.11.0",
@@ -17,6 +22,8 @@ dependencies = [
     "muscriptor>=0.2.1",
     "pretty-midi>=0.2.11",
     "pyloudnorm>=0.2.0",
+    # resampy 0.4.2 (basic-pitch caps it) imports pkg_resources, which setuptools 81 dropped; torch can trigger that import
+    "setuptools<81",
     "soundfile>=0.13.1",
     "yt-dlp>=2026.3.17",
 ]
@@ -48,6 +55,10 @@ constraint-dependencies = [
     "tensorflow-io-gcs-filesystem<0.32 ; sys_platform == 'win32'",
     "tensorflow>=2.15",
 ]
+
+[tool.uv.sources]
+beat-this = { url = "https://github.com/CPJKU/beat_this/archive/b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c.zip" }
+beatgrid = { url = "https://github.com/tha23rd/beatgrid/archive/ae25ffbdab6539fcdfafe74ed83865721c857cc1.zip", subdirectory = "crates/beatgrid-py" }
 
 [tool.ruff]
 target-version = "py311"

@@ -1,0 +1,143 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cipher: stems and beat grids, before and after</title>
+<style>
+body{font:15px/1.5 -apple-system,Helvetica,sans-serif;color:#1d1d1f;max-width:1080px;margin:32px auto;padding:0 20px}
+h1{font-size:26px;margin:0} h2{margin-top:44px;border-top:1px solid #e5e7eb;padding-top:22px} h4{margin:0 0 2px}
+.sub{color:#6b6f7b} .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:22px 0}
+.tile{background:#f6f7f9;border-radius:10px;padding:14px} .tile b{font-size:24px;display:block} .tile i{color:#6b6f7b;font-style:normal;font-size:13px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px} img{max-width:100%} .diagram{width:100%;height:auto}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:16px} .card{border:1px solid #e5e7eb;border-radius:10px;padding:14px}
+.meta{color:#6b6f7b;margin:0 0 8px;font-size:13px} .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.pl span{font-size:12px;color:#6b6f7b;display:block} audio{width:100%;height:32px}
+table{border-collapse:collapse;font-size:13px;margin:10px 0} td,th{padding:4px 10px;border-bottom:1px solid #eee;text-align:left}
+.note{background:#fffbeb;border-radius:8px;padding:10px 14px} ul{padding-left:20px}
+</style></head><body>
+<h1>Stems and beat grids: before and after</h1>
+<p class="sub">Cipher, 2026-11-26 · ideas and benchmarks from phrase-dj's stem bench (PR #7) and beat grid work (PR #9) · all 31 songs re-analysed</p>
+
+<p><b>The short version:</b> vocals now come from a Mel-Band RoFormer and the rest from Demucs, and the beat grid comes
+from beatgrid + Beat This! instead of librosa. Every stem is cleaner, and beats and bar lines match djay Pro's far more
+often. Section changes land on a bar line twice as often, but sections still ignore bars. The costs: analysis is slower
+(2-4 min a song), and on horn- or organ-led instrumentals the lead now lands in the vocal stem.</p>
+
+<div class="tiles"><div class="tile"><b>+2.9 dB</b>cleaner vocals<br><i>8.5 → 11.4 dB on 50 MUSDB18 songs</i></div><div class="tile"><b>46% → 77%</b>beats on djay's grid<br><i>within 15 ms, 120 songs</i></div><div class="tile"><b>10% → 58%</b>bar 1 in the right place<br><i>songs where bars match djay's</i></div><div class="tile"><b>13% → 29%</b>section changes on a bar line<br><i>30 of our songs</i></div></div>
+<div class="two"><img class="" src="../simple-stems.png" alt="stems"><img class="" src="../simple-grid.png" alt="grid"></div>
+
+<h2>What changed</h2>
+
+<svg viewBox="0 0 980 250" class="diagram" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, Helvetica, sans-serif" font-size="13">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a8e9a"/></marker></defs>
+<text x="10" y="20" font-weight="700" fill="#6b6f7b">BEFORE</text>
+<g stroke="#8a8e9a" fill="none" marker-end="url(#a)"><path d="M80,45 H140"/><path d="M80,95 H140"/><path d="M330,95 H380"/><path d="M330,45 H380"/></g>
+<rect x="10" y="30" width="70" height="80" rx="6" fill="#f3f4f6"/><text x="45" y="75" text-anchor="middle">song</text>
+<rect x="140" y="30" width="190" height="30" rx="6" fill="#e5e7eb"/><text x="235" y="50" text-anchor="middle">Demucs 6s → 6 stems</text>
+<rect x="140" y="80" width="190" height="30" rx="6" fill="#e5e7eb"/><text x="235" y="100" text-anchor="middle">librosa beat tracker</text>
+<rect x="380" y="80" width="230" height="30" rx="6" fill="#e5e7eb"/><text x="495" y="100" text-anchor="middle">snap each beat onto a drum hit</text>
+<rect x="380" y="30" width="230" height="30" rx="6" fill="#e5e7eb"/><text x="495" y="50" text-anchor="middle">bar 1 = loudest drum beat</text>
+<text x="10" y="150" font-weight="700" fill="#5b8def">NOW</text>
+<g stroke="#5b8def" fill="none" marker-end="url(#a)"><path d="M80,175 H140"/><path d="M80,225 H140"/><path d="M330,175 H380"/><path d="M330,225 H380"/><path d="M610,225 H660"/></g>
+<rect x="10" y="160" width="70" height="80" rx="6" fill="#eef3fd"/><text x="45" y="205" text-anchor="middle">song</text>
+<rect x="140" y="160" width="190" height="30" rx="6" fill="#fde2e2"/><text x="235" y="180" text-anchor="middle">Mel-Band RoFormer → vocals</text>
+<rect x="380" y="160" width="300" height="30" rx="6" fill="#e5e7eb"/><text x="530" y="180" text-anchor="middle">song − vocals → Demucs 6s → 5 stems</text>
+<rect x="140" y="210" width="190" height="30" rx="6" fill="#e2fde9"/><text x="235" y="230" text-anchor="middle">beatgrid + Beat This!</text>
+<rect x="380" y="210" width="230" height="30" rx="6" fill="#e2fde9"/><text x="495" y="230" text-anchor="middle">85% of beats agree?</text>
+<rect x="660" y="210" width="310" height="30" rx="6" fill="#e2fde9"/><text x="815" y="230" text-anchor="middle">yes: exact grid · no: Beat This!'s · bar 1 from downbeats</text>
+</svg>
+<ul>
+<li><b>Stems</b> (<code>separate.py</code>): the RoFormer takes the vocals; Demucs splits what's left, so the six stems still add up to the song.</li>
+<li><b>Grid</b> (<code>beats.py</code>): beatgrid's exact tempo where it agrees with Beat This!, Beat This!'s own beats everywhere else. Bar 1 comes from the tracker's downbeats.</li>
+<li><b>Gone</b>: the step that snapped each beat onto a drum hit. On the new grid it made things worse.</li>
+</ul>
+
+<h2>Beat grid</h2>
+<p>Against djay Pro's grids on 120 songs from Jamie's library. "Before" is exactly what Cipher ran: librosa plus the snap step.</p>
+<img class="" src="../grid-all.png" alt="grid methods">
+<div class="two"><img class="" src="../grid-by-genre.png" alt="by genre"><img class="" src="../grid-offsets.png" alt="offsets"></div>
+<h3>Hear it</h3>
+<p>Each clip plays the song with a click on every beat of that grid: high and loud on bar 1, low on the other beats. The loops are 2 bars cut from a bar line, played 3 times.</p>
+<div class="cards">
+<div class="card"><h4>Bill Withers - Ain&#x27;t No Sunshine (Official Audio)</h4>
+<p class="meta">162 → 78 BPM · grid from Beat This!</p>
+<img src="img/grid-aint-no-sunshine.png" alt="grid">
+<div class="pair"><div class="pl"><span>before: clicks on the old grid</span><audio controls preload="none" src="audio/grid-aint-no-sunshine-before.mp3"></audio></div><div class="pl"><span>now: clicks on the new grid</span><audio controls preload="none" src="audio/grid-aint-no-sunshine-now.mp3"></audio></div></div>
+<div class="pair"><div class="pl"><span>2-bar loop, before</span><audio controls preload="none" src="audio/loop-aint-no-sunshine-before.mp3"></audio></div><div class="pl"><span>2-bar loop, now</span><audio controls preload="none" src="audio/loop-aint-no-sunshine-now.mp3"></audio></div></div>
+</div>
+<div class="card"><h4>James Brown - Funky Drummer (Full Version, 1970) - HQ</h4>
+<p class="meta">129 → 99 BPM · grid from Beat This!</p>
+<img src="img/grid-funky-drummer.png" alt="grid">
+<div class="pair"><div class="pl"><span>before: clicks on the old grid</span><audio controls preload="none" src="audio/grid-funky-drummer-before.mp3"></audio></div><div class="pl"><span>now: clicks on the new grid</span><audio controls preload="none" src="audio/grid-funky-drummer-now.mp3"></audio></div></div>
+<div class="pair"><div class="pl"><span>2-bar loop, before</span><audio controls preload="none" src="audio/loop-funky-drummer-before.mp3"></audio></div><div class="pl"><span>2-bar loop, now</span><audio controls preload="none" src="audio/loop-funky-drummer-now.mp3"></audio></div></div>
+</div>
+<div class="card"><h4>Nia Archives - Sober Feels (Official Video)</h4>
+<p class="meta">112 → 170 BPM · grid from beatgrid</p>
+<img src="img/grid-sober-feels.png" alt="grid">
+<div class="pair"><div class="pl"><span>before: clicks on the old grid</span><audio controls preload="none" src="audio/grid-sober-feels-before.mp3"></audio></div><div class="pl"><span>now: clicks on the new grid</span><audio controls preload="none" src="audio/grid-sober-feels-now.mp3"></audio></div></div>
+<div class="pair"><div class="pl"><span>2-bar loop, before</span><audio controls preload="none" src="audio/loop-sober-feels-before.mp3"></audio></div><div class="pl"><span>2-bar loop, now</span><audio controls preload="none" src="audio/loop-sober-feels-now.mp3"></audio></div></div>
+</div>
+<div class="card"><h4>Daft Punk - Around The World (Official Music Video Remastered)</h4>
+<p class="meta">123 → 121 BPM · grid from beatgrid</p>
+<img src="img/grid-daft-punk.png" alt="grid">
+<div class="pair"><div class="pl"><span>before: clicks on the old grid</span><audio controls preload="none" src="audio/grid-daft-punk-before.mp3"></audio></div><div class="pl"><span>now: clicks on the new grid</span><audio controls preload="none" src="audio/grid-daft-punk-now.mp3"></audio></div></div>
+<div class="pair"><div class="pl"><span>2-bar loop, before</span><audio controls preload="none" src="audio/loop-daft-punk-before.mp3"></audio></div><div class="pl"><span>2-bar loop, now</span><audio controls preload="none" src="audio/loop-daft-punk-now.mp3"></audio></div></div>
+</div>
+<div class="card"><h4>A Tribe Called Quest - Can I Kick It？ (Official Audio)</h4>
+<p class="meta">96 → 97 BPM · grid from beatgrid</p>
+<img src="img/grid-can-i-kick-it.png" alt="grid">
+<div class="pair"><div class="pl"><span>before: clicks on the old grid</span><audio controls preload="none" src="audio/grid-can-i-kick-it-before.mp3"></audio></div><div class="pl"><span>now: clicks on the new grid</span><audio controls preload="none" src="audio/grid-can-i-kick-it-now.mp3"></audio></div></div>
+<div class="pair"><div class="pl"><span>2-bar loop, before</span><audio controls preload="none" src="audio/loop-can-i-kick-it-before.mp3"></audio></div><div class="pl"><span>2-bar loop, now</span><audio controls preload="none" src="audio/loop-can-i-kick-it-now.mp3"></audio></div></div>
+</div></div>
+<h3>Tempo changes on our songs (12 of 31)</h3>
+<div class="two"><table><tr><th>song</th><th>before</th><th>now</th><th>grid</th></tr><tr><td>Ann Peebles - I Can&#x27;t Stand the Rain (Official Audio)</td><td>162</td><td>80</td><td>beatgrid</td></tr><tr><td>Atoll (Remastered)</td><td>123</td><td>118</td><td>Beat This!</td></tr><tr><td>Bill Withers - Ain&#x27;t No Sunshine (Official Audio)</td><td>162</td><td>78</td><td>Beat This!</td></tr><tr><td>Bob Dylan - Lay, Lady, Lay (Official Audio)</td><td>152</td><td>78</td><td>Beat This!</td></tr><tr><td>Extase</td><td>129</td><td>82</td><td>Beat This!</td></tr><tr><td>FindMyName - rebel (k1ll the beat) ⧸ official release</td><td>86</td><td>170</td><td>beatgrid</td></tr><tr><td>James Brown - Funky Drummer (Full Version, 1970) - HQ</td><td>129</td><td>99</td><td>Beat This!</td></tr><tr><td>Led Zeppelin - Whole Lotta Love (Official Audio)</td><td>172</td><td>93</td><td>Beat This!</td></tr><tr><td>Lorde - Million Dollar Bills</td><td>108</td><td>82</td><td>Beat This!</td></tr><tr><td>METERS  Cissy Strut</td><td>185</td><td>90</td><td>Beat This!</td></tr><tr><td>Nia Archives - Sober Feels (Official Video)</td><td>112</td><td>170</td><td>beatgrid</td></tr><tr><td>Seal - Kiss From A Rose (Official Video) [HD]</td><td>129</td><td>124</td><td>Beat This!</td></tr></table><img class="" src="../songs-bpm.png" alt="bpm"></div>
+<h3>Where loops start against the drum hits</h3>
+<img class="" src="../songs-drum-lag.png" alt="drum lag">
+
+<h2>Song structure</h2>
+<p>Cipher's sections come from the audio (chroma segmentation), so they didn't move. What changed is the bar grid under them. With the right tempo and bar 1, section changes land on a bar line twice as often, but still on fewer than a third of songs' changes. The sections themselves don't know about bars: how many run whole 4-bar phrases didn't change. Snapping each section edge to the nearest bar line would fix both, now that the bar lines are right.</p>
+<div class="two"><img class="" src="../structure.png" alt="structure"><table><tr><th>song</th><th>on a bar, before</th><th>now</th><th>whole phrases, before</th><th>now</th></tr><tr><td>Analisi scientifiche</td><td>0%</td><td>86%</td><td>88%</td><td>88%</td></tr><tr><td>Dolly Parton - Jolene (Official Audio)</td><td>0%</td><td>71%</td><td>0%</td><td>0%</td></tr><tr><td>Extase</td><td>0%</td><td>57%</td><td>12%</td><td>25%</td></tr><tr><td>Shigeo Sekito - ハピネス (Happiness)</td><td>0%</td><td>57%</td><td>50%</td><td>50%</td></tr><tr><td>Atoll (Remastered)</td><td>0%</td><td>43%</td><td>50%</td><td>38%</td></tr><tr><td>FindMyName - rebel (k1ll the beat) ⧸ official release</td><td>0%</td><td>43%</td><td>12%</td><td>0%</td></tr><tr><td>Nation of Language - Silhouette</td><td>0%</td><td>43%</td><td>25%</td><td>25%</td></tr><tr><td>Bill Withers - Ain&#x27;t No Sunshine (Official Audio)</td><td>0%</td><td>29%</td><td>25%</td><td>38%</td></tr><tr><td>Witness Dub</td><td>14%</td><td>43%</td><td>38%</td><td>38%</td></tr><tr><td>Jamie xx - Baddy On The Floor ft. Honey Dijon</td><td>14%</td><td>29%</td><td>50%</td><td>50%</td></tr><tr><td>Lorde - Million Dollar Bills</td><td>29%</td><td>43%</td><td>25%</td><td>25%</td></tr><tr><td>METERS  Cissy Strut</td><td>0%</td><td>14%</td><td>12%</td><td>38%</td></tr><tr><td>Nation of Language - Weak In Your Light</td><td>0%</td><td>14%</td><td>38%</td><td>38%</td></tr><tr><td>Seal - Kiss From A Rose (Official Video) [HD]</td><td>0%</td><td>14%</td><td>0%</td><td>25%</td></tr><tr><td>Victory Lap</td><td>0%</td><td>14%</td><td>38%</td><td>38%</td></tr><tr><td>Ann Peebles - I Can&#x27;t Stand the Rain (Official Audio)</td><td>57%</td><td>57%</td><td>50%</td><td>0%</td></tr><tr><td>Bob Dylan - Lay, Lady, Lay (Official Audio)</td><td>29%</td><td>29%</td><td>12%</td><td>38%</td></tr><tr><td>CONFUSED!</td><td>14%</td><td>14%</td><td>12%</td><td>12%</td></tr><tr><td>Drifting</td><td>43%</td><td>43%</td><td>25%</td><td>25%</td></tr><tr><td>Led Zeppelin - Whole Lotta Love (Official Audio)</td><td>14%</td><td>14%</td><td>50%</td><td>12%</td></tr><tr><td>Miles Davis - So What (Audio) (Official Audio)</td><td>0%</td><td>0%</td><td>38%</td><td>38%</td></tr><tr><td>Mitski - Washing Machine Heart</td><td>0%</td><td>0%</td><td>0%</td><td>0%</td></tr><tr><td>Nia Archives - Sober Feels (Official Video)</td><td>0%</td><td>0%</td><td>25%</td><td>38%</td></tr><tr><td>Run The Jewels - Legend Has It ｜ From The RTJ3 Album</td><td>14%</td><td>14%</td><td>50%</td><td>50%</td></tr><tr><td>The Winstons - Amen Brother</td><td>29%</td><td>29%</td><td>38%</td><td>38%</td></tr><tr><td>A Tribe Called Quest - Can I Kick It？ (Official Audio)</td><td>43%</td><td>29%</td><td>75%</td><td>75%</td></tr><tr><td>Daft Punk - Around The World (Official Music Video Remastered)</td><td>29%</td><td>14%</td><td>25%</td><td>25%</td></tr><tr><td>James Brown - Funky Drummer (Full Version, 1970) - HQ</td><td>29%</td><td>14%</td><td>25%</td><td>38%</td></tr><tr><td>Tame Impala - My Old Ways (Official Video)</td><td>14%</td><td>0%</td><td>38%</td><td>25%</td></tr><tr><td>High-Flying</td><td>29%</td><td>0%</td><td>38%</td><td>50%</td></tr></table></div>
+
+<h2>Stem quality</h2>
+<p>On MUSDB18's 50 test songs, against the real studio stems (higher is cleaner, every 3 dB halves the error). Average of the four stems: 7.6 → 8.8 dB.</p>
+<img class="" src="../musdb-all.png" alt="musdb">
+<img class="" src="../musdb-per-song.png" alt="musdb per song">
+<h3>Hear it</h3>
+<p>12 s of each song's vocal stem, then its "other" stem (where voice used to bleed in).</p>
+<div class="cards">
+<div class="card"><h4>Bill Withers - Ain&#x27;t No Sunshine (Official Audio)</h4><p class="meta">sung: cleaner voice</p>
+<div class="pair"><div class="pl"><span>vocals before</span><audio controls preload="none" src="audio/voc-aint-no-sunshine-before.mp3"></audio></div><div class="pl"><span>vocals now</span><audio controls preload="none" src="audio/voc-aint-no-sunshine-now.mp3"></audio></div></div>
+<div class="pair"><div class="pl"><span>other before</span><audio controls preload="none" src="audio/oth-aint-no-sunshine-before.mp3"></audio></div><div class="pl"><span>other now</span><audio controls preload="none" src="audio/oth-aint-no-sunshine-now.mp3"></audio></div></div>
+</div>
+<div class="card"><h4>Seal - Kiss From A Rose (Official Video) [HD]</h4><p class="meta">sung: cleaner voice</p>
+<div class="pair"><div class="pl"><span>vocals before</span><audio controls preload="none" src="audio/voc-kiss-from-a-rose-before.mp3"></audio></div><div class="pl"><span>vocals now</span><audio controls preload="none" src="audio/voc-kiss-from-a-rose-now.mp3"></audio></div></div>
+<div class="pair"><div class="pl"><span>other before</span><audio controls preload="none" src="audio/oth-kiss-from-a-rose-before.mp3"></audio></div><div class="pl"><span>other now</span><audio controls preload="none" src="audio/oth-kiss-from-a-rose-now.mp3"></audio></div></div>
+</div>
+<div class="card"><h4>The Winstons - Amen Brother</h4><p class="meta">instrumental: the horns now land in vocals</p>
+<div class="pair"><div class="pl"><span>vocals before</span><audio controls preload="none" src="audio/voc-amen-brother-before.mp3"></audio></div><div class="pl"><span>vocals now</span><audio controls preload="none" src="audio/voc-amen-brother-now.mp3"></audio></div></div>
+<div class="pair"><div class="pl"><span>other before</span><audio controls preload="none" src="audio/oth-amen-brother-before.mp3"></audio></div><div class="pl"><span>other now</span><audio controls preload="none" src="audio/oth-amen-brother-now.mp3"></audio></div></div>
+</div>
+<div class="card"><h4>Miles Davis - So What (Audio) (Official Audio)</h4><p class="meta">instrumental: trumpet and sax now land in vocals</p>
+<div class="pair"><div class="pl"><span>vocals before</span><audio controls preload="none" src="audio/voc-so-what-before.mp3"></audio></div><div class="pl"><span>vocals now</span><audio controls preload="none" src="audio/voc-so-what-now.mp3"></audio></div></div>
+<div class="pair"><div class="pl"><span>other before</span><audio controls preload="none" src="audio/oth-so-what-before.mp3"></audio></div><div class="pl"><span>other now</span><audio controls preload="none" src="audio/oth-so-what-now.mp3"></audio></div></div>
+</div></div>
+<h3>Our songs</h3>
+<div class="two"><img class="" src="../songs-vocals.png" alt="vocal levels"><div><img class="" src="../songs-stem-change.png" alt="stem change"><img class="" src="../songs-samples.png" alt="samples"></div></div>
+<img class="" src="../spectro-sunshine.png" alt="sunshine">
+<img class="" src="../spectro-amen.png" alt="amen">
+<img class="" src="../spectro-so-what.png" alt="so what">
+<p class="note">The leak the phrase-dj report warned about is real: on So What, Cissy Strut and Amen Brother, the trumpet, organ and horns now land in "vocals". Good for sampling a lead line, but it isn't a voice.</p>
+
+<h2>What it costs</h2>
+<div class="two"><img class="" src="../speed.png" alt="speed"><ul>
+<li>A song takes 2-4 minutes, up from about one. The RoFormer vocal pass is most of it.</li>
+<li>Downloads: vocal model 913 MB, Beat This! 81 MB.</li>
+<li>beatgrid builds from source, so the desktop app's install needs Rust.</li>
+<li>Found and fixed on the way: lyrics and per-stem MIDI were reused from old stems on Analyze Again.</li></ul></div>
+
+<h2>Open questions</h2>
+<ul>
+<li><b>The horn leak:</b> keep it and call the stem "vocals / lead", or gate it where Demucs hears no voice?</li>
+<li><b>Loops off the hit</b> on 8 of 30 songs: start each loop at its first hit's attack, like one-hits do?</li>
+<li><b>Drums from BS-RoFormer:</b> 0.5 dB cleaner on MUSDB18, for one more model pass.</li>
+<li><b>Downbeats:</b> bar 1 is still off on 2 songs in 5.</li>
+<li><b>Sections on bars:</b> snap section edges to the nearest bar line, now that bar 1 is mostly right?</li>
+</ul>
+<p class="sub">Written up in <a href="../../stems-and-grids.md">docs/stems-and-grids.md</a>.</p>
+</body></html>

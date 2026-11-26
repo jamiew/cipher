@@ -101,7 +101,7 @@ def _recut(song_dir: Path, staging: Path, starred: list[dict], fresh: list[dict]
     import numpy as np
 
     import notes
-    from beatgrid import attack_start
+    from attacks import attack_start
     from chop import _finalize_wavs, _write_slice, load_song_stems
 
     stems: dict = {}

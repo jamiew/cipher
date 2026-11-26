@@ -40,7 +40,7 @@ import numpy as np
 import soundfile as sf
 
 from chop import chop_stems
-from fs_utils import atomic_build_directory
+from fs_utils import atomic_build_directory, stem_folder
 
 STRATEGIES_DEFAULT = ["phrase", "onset-snap", "musical"]
 ONSET_F1_WINDOW_SEC = 0.05  # ±50ms tolerance — mir_eval MIREX default
@@ -114,7 +114,7 @@ def _resolve_stems(analysis_dir: Path) -> Path:
         return Path(sd)
     # fallback: project-local layout
     in_name = Path(a.get("input", "")).stem
-    p = Path("analysis/stems/htdemucs_6s") / in_name
+    p = stem_folder(in_name)
     if p.exists():
         return p
     raise FileNotFoundError(f"can't resolve stems dir for {analysis_dir}")

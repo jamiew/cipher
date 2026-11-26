@@ -11,7 +11,6 @@ from pathlib import Path
 
 
 ACTIVE_STATUSES = {"queued", "running"}
-FINAL_STATUSES = {"done", "error", "interrupted", "canceled"}
 
 
 def _atomic_json(path: Path, data: dict) -> None:

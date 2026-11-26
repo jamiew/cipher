@@ -16,7 +16,7 @@ import soundfile as sf
 
 from chop_meta import append_metadata
 
-# stems we expect from htdemucs_6s
+# the six stems separate.py makes
 STEMS = ["drums", "bass", "vocals", "guitar", "piano", "other"]
 
 # per-stem max one-shot duration (seconds)
@@ -879,14 +879,16 @@ def load_song_stems(stem_dir: Path, song_dir: Path, beat_times: list[float], ana
         if timings is not None:
             timings.setdefault("per_stem", {}).setdefault(stem, {})["load"] = round(time.perf_counter() - t0, 3)
 
-    # phase-align the downbeat grid using the drum stem (most reliable transients)
-    phase = 0
-    if "drums" in stems:
-        t0 = time.perf_counter()
-        phase = _pick_grid_phase(stems["drums"], sr, beat_times)
-        totals["phase_detect"] = time.perf_counter() - t0
-        print(f"  grid phase: {phase} (offset beats; chose in {totals['phase_detect']:.2f}s)")
-    ctx.downbeats = _downbeats(beat_times, phase)
+    # bars start on the beat tracker's downbeats; songs analysed before it had them guess from the drum stem
+    phase = a.get("downbeat_phase")
+    if phase is None:
+        phase = 0
+        if "drums" in stems:
+            t0 = time.perf_counter()
+            phase = _pick_grid_phase(stems["drums"], sr, beat_times)
+            totals["phase_detect"] = time.perf_counter() - t0
+            print(f"  grid phase: {phase} (offset beats; chose in {totals['phase_detect']:.2f}s)")
+    ctx.downbeats = _downbeats(beat_times, int(phase))
 
     # per-song loudness gain: measure the summed mix, derive one scalar, apply to every stem.
     if stems:
