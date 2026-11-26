@@ -388,6 +388,21 @@ def test_homepage_reanalyze_button_is_accepted(server, tmp_path, where):
     assert len(server.launched) == 1
 
 
+def test_a_failure_drops_off_the_homepage_once_its_song_is_analysed(server):
+    vid = "-sEV2vZCvz4"
+    save_job(server.root / ".jobs", {
+        "id": "deadbeef", "url": f"https://www.youtube.com/watch?v={vid}", "is_url": True,
+        "source_key": f"youtube:{vid}", "status": "error", "log": str(server.root / ".jobs/deadbeef.log"),
+        "started": 1.0, "ended": 2.0})
+    assert "/jobs/deadbeef" in request(server, "GET", "/")[2].decode()
+
+    # analysed later, from the command line: the old failure is no longer news
+    audio = server.root / "media" / f"Witness Dub [{vid}].mp4"
+    audio.write_bytes(b"x")
+    write_analysis(server.root, "witness-dub", str(audio))
+    assert "/jobs/deadbeef" not in request(server, "GET", "/")[2].decode()
+
+
 # ---- /api/samples ----
 
 def test_samples_api_skips_malformed_rows(server):

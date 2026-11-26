@@ -98,6 +98,16 @@ def _source_key(src: str) -> str:
     return f"url:{parts.scheme.lower()}://{host}{parts.path}?{parts.query}"
 
 
+def _song_source_keys(input_path: str) -> set[str]:
+    """The source keys a library song answers to: its file, and the YouTube video it was downloaded from."""
+    if not input_path:
+        return set()
+    keys = {_source_key(input_path)}
+    if m := re.search(r"\[([\w-]{11})\]$", Path(input_path).stem):
+        keys.add(f"youtube:{m.group(1)}")
+    return keys
+
+
 def _validated_web_source(src: str) -> tuple[str, bool]:
     """Validate browser-submitted sources and return the canonical value and URL flag."""
     parts = urlsplit(src)
@@ -387,7 +397,7 @@ JOB_BANNER = r"""  ___ ___ ___ _  _ ___ ___
 # pipeline stages in order, as analyze.py reports them, with the label the job page shows
 JOB_STAGES = (
     ("download", "Download audio"), ("stems", "Split into stems"), ("audio", "Measure loudness"),
-    ("music", "Find key and tempo"), ("chords", "Detect chords"), ("midi", "Transcribe MIDI"),
+    ("music", "Find key and beat grid"), ("chords", "Detect chords"), ("midi", "Transcribe MIDI"),
     ("samples", "Cut samples"), ("lyrics", "Transcribe lyrics"), ("report", "Build report"),
 )
 JOB_SUBTITLES = {"queued": "Analyzing…", "running": "Analyzing…", "done": "Finished",
@@ -425,7 +435,8 @@ def render_job_log(job: dict) -> str:
     title = _job_title(job)
     retry_field, retry_value = ("url", job.get("url", "")) if job.get("is_url") else ("src", str(job.get("src", "")))
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>{html.escape(title)}</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,{FAVICON_SVG}">
 <style>
   :root {{
     color-scheme:light dark;
@@ -756,6 +767,11 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
         j.get("source_key") or _source_key(j.get("src", j.get("url", "")))
         for j in active_jobs
     }
+    # when each source was last analysed, so a failure fixed since (by a later run or the CLI) drops off
+    analysed: dict[str, float] = {}
+    for s in songs:
+        for key in _song_source_keys(s["input"]):
+            analysed[key] = max(analysed.get(key, 0.0), s["mtime"])
     failed_recent = []
     for job in reversed(jobs):
         if job.get("status") in ACTIVE_STATUSES:
@@ -764,7 +780,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
         if source in seen_sources:
             continue
         seen_sources.add(source)
-        if job.get("status") in ("error", "interrupted"):
+        if job.get("status") in ("error", "interrupted") and analysed.get(source, 0.0) <= (job.get("ended") or 0):
             failed_recent.append(job)
             if len(failed_recent) == 5:
                 break
@@ -841,7 +857,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
               'placeholder="Search" aria-label="Search the library">') if songs else ""
 
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Cipher · music analysis library</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cipher · music analysis library</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,{FAVICON_SVG}">
 <style>
   :root {{
@@ -897,7 +913,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
   }}
   .new-form .drop-row{{display:flex;align-items:center;gap:10px;margin-top:10px;padding:8px 10px;border:1px dashed var(--rule);border-radius:8px;color:var(--ink-soft);font-size:12px}}
   .new-form .drop-row .or{{flex:1}}
-  .new-form select{{font:13px var(--ui);height:24px;padding:0 6px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:6px}}
+  .new-form select{{margin-left:auto;font:13px var(--ui);height:24px;padding:0 6px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:6px}}
   .new-form .file-pick{{font:13px/22px var(--ui);height:24px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);padding:0 10px;border-radius:6px;cursor:pointer;white-space:nowrap;box-shadow:0 1px 1px rgba(0,0,0,0.05)}}
   .new-form .file-pick:hover{{background:var(--paper-3)}}
   .new-form.drop .drop-row{{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--ink)}}
@@ -970,8 +986,14 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
     .new-form input[type=url]{{flex:none;width:100%;height:38px}}
     .new-form .go{{min-height:38px}}
     .new-form .drop-row{{flex-wrap:wrap}}
+    .new-form .drop-row .or{{order:1;flex-basis:100%}}
     html:not([data-shell]) .lib-search{{width:140px}}
     .songs{{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:20px 14px}}
+  }}
+  /* touch screens: no hover to reveal Analyze Again, and nothing to drop a file from */
+  @media (hover:none) {{
+    .reanalyze{{opacity:1}}
+    .new-form .drop-row .or{{display:none}}
   }}
 </style>
 </head><body>

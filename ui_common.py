@@ -31,7 +31,7 @@ _NAV_STYLE = """<style>
 .cx-nav a:hover,.cx-nav button:hover{color:#6a4fd8}
 .cx-nav .cx-back{flex:none}
 .cx-nav .cx-crumb{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;white-space:nowrap}
-.cx-nav .cx-crumb span{color:#16171d;overflow:hidden;text-overflow:ellipsis}
+.cx-nav .cx-crumb .cx-here{color:#16171d;overflow:hidden;text-overflow:ellipsis}
 /* the app's areas: a small segmented control, the same shape as a song page's section tabs */
 .cx-nav .cx-links{display:flex;gap:2px;padding:2px;margin-left:auto;flex:none;background:rgba(0,0,0,.06);border-radius:7px}
 .cx-nav .cx-links a{padding:4px 10px;border-radius:5px;line-height:14px}
@@ -40,9 +40,15 @@ _NAV_STYLE = """<style>
   .cx-nav{background-color:#24252c;color:#b0b3bf}
   .cx-nav a,.cx-nav button{color:#b0b3bf}
   .cx-nav a:hover,.cx-nav button:hover{color:#a99bff}
-  .cx-nav .cx-crumb span{color:#ececf1}
+  .cx-nav .cx-crumb .cx-here{color:#ececf1}
   .cx-nav .cx-links{background:rgba(255,255,255,.07)}
   .cx-nav .cx-links a[aria-current]{color:#ececf1;background:#5a5d6a;box-shadow:0 .5px 1.5px rgba(0,0,0,.45)}
+}
+/* phones: the links take less room and the crumb drops "library /", which the links already show */
+@media (max-width:600px){
+  .cx-nav{gap:8px;padding:0 8px 2px 10px}
+  .cx-nav .cx-links a{padding:4px 7px}
+  .cx-nav .cx-wide{display:none}
 }
 </style>"""
 
@@ -57,7 +63,7 @@ _NAV_SCRIPT = """<script>
   back.addEventListener('click', () => history.back());
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const GLYPHS = '░▒▓█/\\\\|<>=+*#%@0123456789ABCDEFXYZ';
-  for (const el of document.querySelectorAll('.cx-crumb span')) {
+  for (const el of document.querySelectorAll('.cx-crumb .cx-here')) {
     const text = el.textContent;
     let tick = 0;
     const id = setInterval(() => {
@@ -415,6 +421,12 @@ _KEYS_SCRIPT = """<script>
 </script>"""
 
 
+def _link_text(label: str) -> str:
+    """An area's link text; the words after the first ("packs") go on narrow screens."""
+    first, _, rest = label.lower().partition(" ")
+    return f'{first}<span class="cx-wide"> {rest}</span>' if rest else first
+
+
 def nav_bar(here: str, shell: str | None = None, recent: list[tuple[str, str]] | None = None,
             subtitle: str | None = None) -> str:
     """The shared chrome plus keyboard shortcuts. In a browser: back button, a breadcrumb
@@ -448,9 +460,10 @@ def nav_bar(here: str, shell: str | None = None, recent: list[tuple[str, str]] |
                 f'</nav>{_BAR_SCRIPT}{keys}')
     # the links already mark the app's areas, so the crumb only names pages below them
     areas = {label for label, _ in _NAV_LINKS}
-    crumb = f'<a href="/">library</a> / <span>{html.escape(here)}</span>' if here not in areas else ""
+    crumb = (f'<span class="cx-wide"><a href="/">library</a> /</span><span class="cx-here">{html.escape(here)}</span>'
+             if here not in areas else "")
     links = "".join(
-        f'<a href="{href}"{" aria-current=page" if label == here else ""}>{label.lower()}</a>'
+        f'<a href="{href}"{" aria-current=page" if label == here else ""}>{_link_text(label)}</a>'
         for label, href in _NAV_LINKS
     )
     return (f'{_NAV_STYLE}<nav class="cx-nav" aria-label="Site">'
