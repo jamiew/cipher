@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import time
 from pathlib import Path
 
@@ -49,18 +48,15 @@ def refresh(song_dir: Path) -> dict:
     stems = find_stem_dir(song_dir, analysis)
     beats = [float(value) for value in (song_dir / "beats.txt").read_text().split()]
     samples = song_dir / "samples"
-    evaluation = song_dir / "eval"
-    before = _tree_bytes(samples) + _tree_bytes(evaluation)
+    before = _tree_bytes(samples)
 
     index = lineage.rebuild(
         song_dir,
         lambda staging: chop_stems(stems, staging, beats, analysis=analysis),
         stems, beats, analysis,
     )
-    shutil.rmtree(evaluation, ignore_errors=True)
     manifest = json.loads(index.read_text())
-    # Reports embed their sample manifest. Rebuild them after replacing files so
-    # links and counts cannot point at deleted raw slices.
+    # reports embed their sample manifest, so rebuild them once the files are replaced
     from analyze import render_report_from_cache
     report_html = render_report_from_cache(song_dir)
     if report_html:
@@ -89,7 +85,7 @@ def main() -> int:
     )
     if args.dry_run:
         for song in targets:
-            size = _tree_bytes(song / "samples") + _tree_bytes(song / "eval")
+            size = _tree_bytes(song / "samples")
             print(f"{song.name}: {size / 1024**2:.1f} MiB")
         print(f"{len(targets)} songs")
         return 0
