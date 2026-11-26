@@ -319,6 +319,22 @@ def test_like_a_drum_hit_cuts_more_of_the_same_drum(curated_song):
     assert all(round(r["start_sec"] / 0.5) % 2 == 0 for r in rows)
 
 
+def test_like_a_loop_cuts_its_neighbours_and_other_lengths_on_the_bar_grid(curated_song):
+    from more_samples import add_samples
+
+    add_samples("my-song", "at", stem="guitar", at=4.0)  # 1- and 2-bar cuts from bar 3 (bars are 2 s)
+    two = next(r for r in _index(curated_song) if r["stem"] == "guitar" and r.get("bars") == 2
+               and abs(r["start_sec"] - 4.0) < 0.01)
+    before = {(round(r["start_sec"], 2), r.get("bars")) for r in _index(curated_song) if r["stem"] == "guitar"}
+    rows = add_samples("my-song", "like", file=two["file"])
+    got = {(round(r["start_sec"], 2), r.get("bars")) for r in rows}
+
+    # 2 bars either side and the 4-bar version; the 1-bar one was already cut, so not again
+    assert {(0.0, 2), (8.0, 2), (4.0, 4)} - before <= got
+    assert not got & before
+    assert {r["like_of"] for r in rows} == {two["file"]}
+
+
 def test_whole_stem_cuts_back_to_back_pieces_once(curated_song):
     from more_samples import add_samples
 

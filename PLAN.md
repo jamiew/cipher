@@ -30,7 +30,7 @@ More on demand: `more_samples.py` adds to a song's set without touching what's t
 
 - **+ samples** (stem): the next 4. Drums give a new groove and 3 different hits. Other stems give patterns the first pass skipped, then other bars.
 - **whole stem**: back-to-back 2-bar pieces over every part that isn't silent. Vocals give every phrase.
-- **+ similar** (sample): 4 other takes that sound closest. Hits compare tone; phrases and loops compare MFCCs.
+- **+ similar** (sample): on a loop or phrase, first its variations on the bar grid: the same length just before and after, then half and double length from the same bar line (a 2-bar loop gives 2 bars either side, 1 bar and 4 bars). Then 2 takes from elsewhere that sound closest (MFCCs). On a hit or a vocal phrase, 4 takes that sound closest.
 
 Re-running `chop.sh` or `refresh_samples.py` replaces these with a fresh curated set.
 

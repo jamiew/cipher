@@ -50,7 +50,8 @@ from refresh_samples import ANALYSIS_ROOT, find_stem_dir, refresh
 ACTIONS = ("default", "more", "whole", "like", "dig", "at")
 AT_HIT_BACK_SEC = 0.3  # "at": the drum hit you just heard can start this long before the playhead
 MORE_COUNT = 4         # samples per "more" click; drums give 1 groove + 3 hits
-LIKE_COUNT = 4         # samples per "like" click
+LIKE_COUNT = 4         # samples per "like" click on a hit or a vocal phrase
+LIKE_SOUNDALIKES = 2   # after a loop's or phrase's grid variations, this many that sound like it
 WHOLE_STEM_BARS = 2    # piece length when cutting a whole stem
 SAME_CUT_SEC = 0.05    # cuts whose start and end are both this close are the same cut
 DIG_BEATS = (4, 4, 8, 8, 16, 3, 5, 6, 7)  # mostly 1, 2 or 4 bars; now and then an odd length
@@ -216,12 +217,24 @@ class _Cutter:
                           key=lambda c: float(np.linalg.norm(c["feat"] - want)))
             return _take(hits, self.hits, self.write_hit, LIKE_COUNT)
         if mode in ("loop", "phrase"):
-            every = self.windows(int(target.get("bars") or 1))
-            if not every:
+            bars = int(target.get("bars") or 1)
+            downs = self.ctx.downbeats
+            if not downs:
                 return []
+            i = min(range(len(downs)), key=lambda k: abs(downs[k] - t0))
+            # variations on the bar grid first: the same length just before and after, then half and double
+            # length from the same bar line (a 2-bar loop gives 2 bars either side, 1 bar and 4 bars)
+            plan = [(i - bars, bars), (i + bars, bars), (i, max(1, bars // 2)), (i, bars * 2)]
+            by_len = {n: {round(c["start"], 4): c for c in self.windows(n)} for n in {n for _, n in plan}}
+            near = [c for j, n in plan if 0 <= j < len(downs) and (c := by_len[n].get(round(downs[j], 4)))]
+            entries = _take(near, self.spans, self.write_span, None, clash=_same_cut)
+            # then a couple that sound like it from elsewhere in the song
+            every = list(by_len[bars].values())
+            if not every:
+                return entries
             want = min(every, key=lambda c: abs(c["start"] - t0))["feat"]
             ranked = sorted((c for c in every if c["on_onset"]), key=lambda c: -float(c["feat"] @ want))
-            return _take(ranked, self.spans, self.write_span, LIKE_COUNT)
+            return entries + _take(ranked, self.spans, self.write_span, LIKE_SOUNDALIKES)
         if mode == "vocal_phrase":
             phrases = _vocal_candidates(self.y, self.sr, self.out_root, self.ctx)
             if not phrases:
