@@ -42,6 +42,18 @@ a.ctb-btn[aria-disabled=true] { opacity:0.5; pointer-events:none; }
 .ctb-btn:disabled { opacity:0.5; }
 .ctb-btn:focus-visible { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
 .ctb-probe { display:none; }
+/* narrow windows: the controls go under the wave in one row that scrolls sideways; the wave takes the
+   rest of the bar's height. Handles get a wider grab area for fingers */
+@media (max-width: 700px) {
+  .ctb { flex-direction:column; align-items:stretch; gap:6px; }
+  .ctb-wave { flex:1 1 auto; min-height:0; }
+  .ctb-ctl { flex-direction:row; align-items:center; gap:10px; overflow-x:auto; scrollbar-width:none; }
+  .ctb-btns { order:-1; }
+  .ctb-ctl::-webkit-scrollbar { display:none; }
+  .ctb-h { width:24px; margin-left:-12px; }
+  .ctb-h::before { left:11px; }
+  .ctb-h::after { left:7px; }
+}
 `;
   const HELP = 'Drag an edge to trim. Hold Option for free moves. Shift + left or right nudges the selected edge or cue by a 16th note, with Option by 1 ms.'
     + ' Chain: C adds a cue at the playhead, double-click adds one there, drag a cue to move it, Delete or Option-click removes it. Click a piece or press 1 to 9 to hear it.';

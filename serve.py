@@ -1278,7 +1278,7 @@ def render_samples_browser() -> str:
     --paper:#fcfcfe; --paper-2:#f5f6fa; --paper-3:#eceef5;
     --ink:#16171d; --ink-soft:#545866; --ink-faint:#6e7280;
     --rule:#d9dce6; --rule-soft:#e8eaf1;
-    --accent:#6a4fd8; --accent-2:#d6488a; --gold:#f2994a; --gold-soft:#fdf0e3;
+    --accent:#6a4fd8; --accent-2:#d6488a; --gold:#f2994a;
     --on-accent:#fff;
     /* same hex as analyze.stem_colors, so stems match the song page */
     --stem-drums:#6c757d; --stem-bass:#8b5cf6; --stem-vocals:#e35d6a; --stem-guitar:#f59e0b; --stem-piano:#10b981; --stem-other:#5b8def;
@@ -1291,7 +1291,7 @@ def render_samples_browser() -> str:
       --paper:#1c1d22; --paper-2:#24252c; --paper-3:#2c2e36;
       --ink:#ececf1; --ink-soft:#b0b3bf; --ink-faint:#8a8e9b;
       --rule:#3a3d48; --rule-soft:#2e3039;
-      --accent:#a99bff; --accent-2:#f08ab8; --gold:#ffb86b; --gold-soft:#4a3d24;
+      --accent:#a99bff; --accent-2:#f08ab8; --gold:#ffb86b;
       --on-accent:#16171d;
       --control-bg:#33353e; --control-border:rgba(255,255,255,0.1); --control-shadow:0 0.5px 1.5px rgba(0,0,0,0.45);
     }
@@ -1345,7 +1345,7 @@ def render_samples_browser() -> str:
   td.num, th.num { font-variant-numeric:tabular-nums; text-align:right; }
   tbody tr { user-select:none; }
   /* scrolling a row into view keeps it clear of the sticky header and the player and trim bars */
-  tbody tr { scroll-margin:calc(var(--filters-h, 40px) + var(--cx-bar, 0px) + 28px) 0 140px; }
+  tbody tr { scroll-margin:calc(var(--filters-h, 40px) + var(--cx-bar, 0px) + 28px) 0 var(--dock); }
   tbody tr:nth-child(even) td { background:color-mix(in srgb, var(--ink) 3.5%, var(--paper)); }
   tbody tr:hover td { background:color-mix(in srgb, var(--ink) 6%, var(--paper)); }
   tbody td:first-child { border-radius:5px 0 0 5px; } tbody td:last-child { border-radius:0 5px 5px 0; }
@@ -1355,11 +1355,12 @@ def render_samples_browser() -> str:
   @media (prefers-color-scheme: dark) {
     /* the browser fallback accent is light in dark mode, so selected text goes dark there */
     html:not([data-shell=desktop]) tbody tr.sel td, html:not([data-shell=desktop]) tbody tr.sel td.dim,
-    html:not([data-shell=desktop]) tbody tr.sel .icon-btn, html:not([data-shell=desktop]) tbody tr.sel .preview { color:var(--on-accent); }
+    html:not([data-shell=desktop]) tbody tr.sel .icon-btn, html:not([data-shell=desktop]) tbody tr.sel .preview,
+    html:not([data-shell=desktop]) tbody tr.sel .star, html:not([data-shell=desktop]) tbody tr.sel .star.on,
+    html:not([data-shell=desktop]) tbody tr.sel .tag, html:not([data-shell=desktop]) tbody tr.sel .rel-chip { color:var(--on-accent); }
   }
-  td.song { max-width:280px; overflow:hidden; text-overflow:ellipsis; font-weight:500; }
-  /* the song cell names how a row relates to the selected one; it keeps one width so rows don't jump */
-  table.has-rel td.song { min-width:260px; }
+  /* the song column takes the slack and ellipsizes, so the table fits and labels don't make rows jump */
+  td.song { width:24%; max-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:500; }
   td.song .song-in { display:flex; gap:6px; align-items:baseline; min-width:0; }
   td.song .song-t { min-width:0; overflow:hidden; text-overflow:ellipsis; }
   td.song .rel-label { display:none; min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:11px; font-weight:500; }
@@ -1378,7 +1379,7 @@ def render_samples_browser() -> str:
   td.dim { color:var(--ink-soft); }
   td.empty { height:64px; text-align:center; color:var(--ink-faint); background:none !important; }
   /* no song has folded duplicates yet: hide the empty Similar column */
-  table.no-dups th:nth-child(14), table.no-dups td:nth-child(14) { display:none; }
+  table.no-dups .c-sim { display:none; }
   /* small waveform per row, in the stem color */
   td.wave { padding:0 8px; width:120px; position:relative; }
   td.wave canvas { display:block; width:120px; height:20px; }
@@ -1399,6 +1400,9 @@ def render_samples_browser() -> str:
   tbody tr.sel .preview.playing { background:#fff; color:var(--accent); }
   .icon-btn { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; padding:0; border:0; border-radius:5px; background:none; color:var(--ink-faint); text-decoration:none; font-size:12px; vertical-align:middle; }
   .icon-btn:hover { background:color-mix(in srgb, var(--ink) 8%, transparent); }
+  .preview:focus-visible, .star:focus-visible, .icon-btn:focus-visible, .rel-chip:focus-visible, #note button:focus-visible, .info-pop .link:focus-visible {
+    outline:2px solid var(--accent); outline-offset:1px; }
+  tbody tr.sel :focus-visible { outline-color:currentColor; }
   .score-bar { display:inline-block; height:5px; background:linear-gradient(90deg, #ffb86b, #8fe3a1); border-radius:3px; vertical-align:middle; margin-right:6px; }
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:0; background:var(--c, var(--ink-faint)); }
   .stem-drums { --c:var(--stem-drums); } .stem-bass { --c:var(--stem-bass); } .stem-vocals { --c:var(--stem-vocals); }
@@ -1423,21 +1427,22 @@ def render_samples_browser() -> str:
   tbody tr.sel .tag { color:#fff; background:rgba(255,255,255,0.22); }
   .drop { font-size:11px; margin-left:0; }
   /* message above the player and trim bars, with an optional Undo */
-  #note { position:fixed; left:50%; bottom:64px; transform:translateX(-50%); z-index:40; display:flex; gap:12px; align-items:center; padding:7px 14px; border-radius:9px;
-    background:color-mix(in srgb, var(--ink) 90%, transparent); color:var(--paper); box-shadow:0 8px 30px rgba(0,0,0,0.25); font-size:13px; white-space:nowrap; transition:opacity .25s; }
+  #note { position:fixed; left:50%; bottom:calc(var(--dock) + 12px); transform:translateX(-50%); z-index:40; display:flex; gap:12px; align-items:center; padding:7px 14px; border-radius:9px;
+    max-width:calc(100vw - 24px); box-sizing:border-box; background:color-mix(in srgb, var(--ink) 90%, transparent); color:var(--paper); box-shadow:0 8px 30px rgba(0,0,0,0.25); font-size:13px; white-space:nowrap; transition:opacity .25s; }
   #note[hidden] { display:flex; opacity:0; pointer-events:none; }
-  body.trim-on #note { bottom:140px; }
   #note button { border:0; padding:0; background:none; color:inherit; font:600 13px var(--ui); text-decoration:underline; text-underline-offset:2px; }
 
-  /* trim bar (assets/trim-bar.js): the stem around the selected sample, with drag handles for its edges */
-  body.trim-on { padding-bottom:140px; }
+  /* trim bar (assets/trim-bar.js): the stem around the selected sample, with drag handles for its edges.
+     --dock is how much of the window bottom the player (and trim) bars cover */
+  body { --dock:52px; }
+  body.trim-on { --dock:128px; padding-bottom:calc(var(--dock) + 12px); }
   #trimbar { position:fixed; left:0; right:0; bottom:52px; z-index:30; height:76px; padding:8px 16px;
     background:color-mix(in srgb, var(--paper-2) 78%, transparent); -webkit-backdrop-filter:saturate(180%) blur(24px); backdrop-filter:saturate(180%) blur(24px);
     border-top:1px solid var(--rule); }
   html[data-shell=desktop] body #trimbar { left:var(--cx-side, 0px); }
   #trimbar[hidden] { display:none; }
 
-  .info-pop { position:fixed; z-index:50; max-width:460px; max-height:60vh; overflow:auto; background:var(--paper); color:var(--ink); border:1px solid var(--rule); border-radius:10px; padding:10px 12px;
+  .info-pop { position:fixed; z-index:50; max-width:min(460px, calc(100vw - 16px)); box-sizing:border-box; max-height:60vh; overflow:auto; background:var(--paper); color:var(--ink); border:1px solid var(--rule); border-radius:10px; padding:10px 12px;
     box-shadow:0 10px 30px rgba(0,0,0,0.22); font:11px/1.4 ui-monospace, Menlo, monospace; white-space:pre-wrap; }
   .info-pop h4 { margin:0 0 4px; font:600 12px/1.2 var(--ui); color:var(--ink); }
   .info-pop .kv { display:grid; grid-template-columns:max-content 1fr; gap:2px 10px; }
@@ -1447,23 +1452,55 @@ def render_samples_browser() -> str:
   .info-pop .link { grid-column:1 / -1; justify-self:start; padding:0; border:0; background:none; color:var(--accent); font:inherit; text-align:left; text-decoration:none; }
   .info-pop .link:hover { text-decoration:underline; }
   .info-pop button.link:disabled { color:var(--ink-faint); text-decoration:none; }
+
+  /* the list: analytic columns fold away as it narrows; below 720 px each row stacks into two lines */
+  .list { container:list / inline-size; }
+  @container list (max-width:1199px) { .c-sec, .c-nov, .c-sim { display:none; } }
+  @container list (max-width:1079px) { .c-att, .c-tail { display:none; } }
+  @container list (max-width:979px) { .c-score { display:none; } }
+  @container list (max-width:879px) { .c-wave { display:none; } }
+  @container list (max-width:719px) {
+    #t, #tb { display:block; }
+    #t thead { display:none; }
+    #tb td { display:block; height:auto; padding:0; background:none; }
+    #tb .c-wave, #tb .c-score, #tb .c-sec, #tb .c-att, #tb .c-tail, #tb .c-nov, #tb .c-sim { display:none; }
+    /* first line: song, star, drop; then stem, type, length, BPM, key and the links, wrapping as needed. Play sits at the left */
+    #tb tr[data-i] { position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:0 10px; min-height:56px; padding:4px 4px 4px 54px; border-radius:6px; }
+    #tb tr:nth-child(even) { background:color-mix(in srgb, var(--ink) 3.5%, var(--paper)); }
+    #tb tr.rel-ver { background:color-mix(in srgb, var(--gold) 15%, var(--paper)); box-shadow:inset 3px 0 0 var(--gold); }
+    #tb tr.rel-sim { background:color-mix(in srgb, var(--accent-2) 11%, var(--paper)); box-shadow:inset 3px 0 0 var(--accent-2); }
+    #tb tr.sel { background:var(--accent); }
+    #tb td.c-ctl { display:contents; }
+    #tb td.c-ctl::after { content:''; order:3; flex-basis:100%; }
+    #tb .preview { position:absolute; left:8px; top:50%; width:36px; height:36px; margin-top:-18px; line-height:36px; font-size:11px; }
+    #tb td.song { order:1; flex:1 1 0; width:auto; max-width:none; min-width:0; font-size:14px; }
+    #tb .star { order:2; width:32px; height:32px; margin:0; font-size:17px; line-height:32px; }
+    #tb .drop { font-size:13px; }
+    #tb td.c-stem, #tb td.c-type, #tb td.c-len, #tb td.c-bpm, #tb td.c-key { order:4; font-size:12px; line-height:24px; }
+    #tb td.c-len .tag { display:none; }
+    #tb td.c-bpm:not(:empty)::after { content:' BPM'; }
+    #tb td.c-act { order:5; margin-left:auto; display:flex; }
+    #tb .icon-btn { width:28px; height:28px; font-size:14px; }
+    #tb td.empty { padding:24px 0; }
+  }
   @media (max-width: 700px) {
     main { padding:10px 8px 0; }
+    /* two filters a line, then the buttons, then the search */
     .filters { position:static; gap:8px; padding:8px 0; }
-    .filters label { min-height:32px; min-width:0; }
-    .filters label:first-child { width:100%; }
-    .filters label:first-child select { width:calc(100% - 38px); max-width:none; }
-    .filters .search { margin-left:0; flex:1 1 100%; } .filters input[type=search] { width:100%; height:32px; }
-    table { table-layout:fixed; }
-    th,td { padding:0 4px; overflow:hidden; text-overflow:ellipsis; }
-    td { height:44px; }
-    th { top:var(--cx-bar, 0px); }
-    th:nth-child(n+8),td:nth-child(n+8) { display:none; }
-    th:nth-child(1),td:nth-child(1) { width:66px; }
-    th:nth-child(2),td:nth-child(2) { width:35%; }
-    .preview { width:36px; height:36px; line-height:36px; font-size:11px; }
-    .score-bar { display:none; }
-    #playerbar audio { width:56vw; }
+    .filters label { flex:1 1 40%; min-width:0; }
+    .filters label:first-child { flex-basis:100%; }
+    .filters select { flex:1; min-width:0; max-width:none; }
+    .filters select, .filters .pop-btn, .filters input[type=search] { height:32px; }
+    .filters > .pop-btn, .filters .more { flex:1 1 auto; }
+    .filters .more .pop-btn { width:100%; }
+    .more-pop { left:auto; right:0; }
+    .filters .search { margin-left:0; flex:1 1 100%; max-width:none; }
+    #note { white-space:normal; }
+    #playerbar { gap:8px; padding:0 8px; }
+    #playerbar audio { width:60vw; }
+    /* the trim bar stacks its controls under the wave here (see trim-bar.js) */
+    body.trim-on { --dock:164px; }
+    #trimbar { height:112px; padding:6px 8px; }
   }
 </style></head>
 <body>
@@ -1498,26 +1535,26 @@ def render_samples_browser() -> str:
   </div>
   <label class="search"><input id="f-q" type="search" data-toolbar-search data-shortcut="filter" placeholder="Search" aria-label="Search samples"></label>
 </div>
-<table id="t">
+<div class="list"><table id="t">
   <thead><tr>
-    <th scope="col" aria-label="Play"></th>
+    <th scope="col" class="c-ctl" aria-label="Play, star and drop"></th>
     <th scope="col">Song</th>
-    <th scope="col">Stem</th>
-    <th scope="col" aria-label="Waveform"></th>
-    <th scope="col">Type</th>
-    <th scope="col" class="num" title="Overall quality, from 0 to 1.">Score</th>
-    <th scope="col" class="num">Length</th>
-    <th scope="col" class="num">BPM</th>
-    <th scope="col">Key</th>
-    <th scope="col">Section</th>
-    <th scope="col" class="num" title="How sharp and clean the start is, from 0 to 1.">Attack</th>
-    <th scope="col" class="num" title="How cleanly the sound fades out, from 0 to 1.">Tail</th>
-    <th scope="col" class="num" title="How unlike the rest of this stem it sounds, from 0 to 1.">Novelty</th>
-    <th scope="col" class="num" title="Near-identical takes folded into this one.">Similar</th>
-    <th scope="col" aria-label="Download and details"></th>
+    <th scope="col" class="c-stem">Stem</th>
+    <th scope="col" class="c-wave" aria-label="Waveform"></th>
+    <th scope="col" class="c-type">Type</th>
+    <th scope="col" class="num c-score" title="Overall quality, from 0 to 1.">Score</th>
+    <th scope="col" class="num c-len">Length</th>
+    <th scope="col" class="num c-bpm">BPM</th>
+    <th scope="col" class="c-key">Key</th>
+    <th scope="col" class="c-sec">Section</th>
+    <th scope="col" class="num c-att" title="How sharp and clean the start is, from 0 to 1.">Attack</th>
+    <th scope="col" class="num c-tail" title="How cleanly the sound fades out, from 0 to 1.">Tail</th>
+    <th scope="col" class="num c-nov" title="How unlike the rest of this stem it sounds, from 0 to 1.">Novelty</th>
+    <th scope="col" class="num c-sim" title="Near-identical takes folded into this one.">Similar</th>
+    <th scope="col" class="c-act" aria-label="Open, download and details"></th>
   </tr></thead>
   <tbody id="tb"></tbody>
-</table>
+</table></div>
 <div id="info-pop" class="info-pop" style="display:none"></div>
 </main>
 <div id="trimbar" hidden></div>
@@ -1589,7 +1626,6 @@ function lineage() {
   NEWER = new Set(DATA.samples.filter(r => r.recut_of).map(r => r.song_slug + '|' + r.recut_of));
   BYKEY = new Map(DATA.samples.map(r => [rowKey(r), r]));
 }
-const hasRel = r => BYKEY.has(r.song_slug + '|' + r.recut_of) || BYKEY.has(r.song_slug + '|' + r.like_of) || NEWER.has(rowKey(r));
 // rows related to row i: 'ver' (another version, any number of cuts away), 'origin' (where its
 // Similar search started) or 'result' (a Similar result started from it)
 function relatedOf(i) {
@@ -1611,7 +1647,7 @@ function relatedOf(i) {
 }
 const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 // trim edges, live from the trim bar while it shows the row
-const edgesOf = r => TB.edges ? TB.edges(r) : r.trim ? { a: r.trim.start, b: r.trim.end } : { a: 0, b: r.dur_sec };
+const edgesOf = r => TB.edges(r);
 // how row j differs from row i: "starts 12 ms earlier · 0.3 s shorter", trims included
 function diffOf(i, j) {
   const ri = DATA.samples[i], rj = DATA.samples[j], ei = edgesOf(ri), ej = edgesOf(rj), parts = [];
@@ -1725,7 +1761,6 @@ function refresh() {
   rows.sort((a,b) => (val(b)||0) - (val(a)||0));
   setCount(rows.length, pool.length, f.dropped);
   const tb = $('tb');
-  $('t').classList.toggle('has-rel', rows.some(hasRel));
   if (!rows.length) {
     const why = f.dropped && !pool.length ? 'Nothing dropped yet.' : DATA.samples.length ? 'No samples match these filters.' : 'No samples yet. Analyze a song from the library first.';
     tb.innerHTML = `<tr><td class="empty" colspan="15">${why}</td></tr>`;
@@ -1737,27 +1772,27 @@ function refresh() {
 }
 function rowHtml(r) {
   const widthScore = Math.max(2, Math.round((r.score||0) * 40));
-  const title = esc(songTitle(r.song_slug)), stemName = esc(human(r.stem));
+  const title = esc(songTitle(r.song_slug)), stemName = esc(human(r.stem)), name = `${title} ${stemName}`, on = isPlaying(r._i);
   // download filename: <song>_<stem>_<mode>_<basename> keeps it identifiable on disk
   const base = (r.file||'').split('/').pop();
   const dlName = esc(`${r.song_slug}_${r.stem||'x'}_${r.mode||'x'}_${base}`);
   const trimmed = r.trim ? `<span class="tag" title="Trimmed. The original is ${num(r.dur_sec)} s.">trimmed</span>` : '';
-  return `<tr data-i="${r._i}"${SEL === r._i ? ' class="sel" aria-selected="true"' : ''}>
-    <td><button class="preview${isPlaying(r._i) ? ' playing' : ''}" data-play="${r._i}" aria-label="Play ${title} ${stemName}">▶</button><button class="star${r.star ? ' on' : ''}" data-star="${r._i}" aria-pressed="${!!r.star}" title="Star (S)" aria-label="Star ${title} ${stemName}">${r.star ? '★' : '☆'}</button><button class="star drop" data-drop="${r._i}" title="${r.dropped ? 'Restore (X)' : 'Drop (X)'}" aria-label="${r.dropped ? 'Restore' : 'Drop'} ${title} ${stemName}">${r.dropped ? '↺' : '✕'}</button></td>
+  return `<tr data-i="${r._i}"${SEL === r._i ? ' class="sel" aria-current="true"' : ''}>
+    <td class="c-ctl"><button type="button" class="preview${on ? ' playing' : ''}" data-play="${r._i}" aria-pressed="${on}" aria-label="Play ${name}">▶</button><button type="button" class="star${r.star ? ' on' : ''}" data-star="${r._i}" aria-pressed="${!!r.star}" title="Star (S)" aria-label="Star ${name}">${r.star ? '★' : '☆'}</button><button type="button" class="star drop" data-drop="${r._i}" title="${r.dropped ? 'Restore (X)' : 'Drop (X)'}" aria-label="${r.dropped ? 'Restore' : 'Drop'} ${name}">${r.dropped ? '↺' : '✕'}</button></td>
     <td class="song" title="${title}"><span class="song-in"><span class="song-t">${title}</span><span class="rel-label"></span><button type="button" class="rel-chip" title="Show them" hidden></button></span></td>
-    <td class="stem-${esc(r.stem||'')}"><i class="dot"></i>${stemName}</td>
-    <td class="wave"><canvas data-wave="${r._i}" aria-hidden="true"></canvas><button type="button" class="wave-play${isPlaying(r._i) ? ' playing' : ''}" data-play="${r._i}" tabindex="-1" aria-label="Play or pause ${title} ${stemName}"></button></td>
-    <td class="dim">${esc(typeCell(r))}${MULTI.has(r.song_slug) ? `<span class="tag gen" title="Which cut of this song it comes from">v${r.generation || 1}</span>` : ''}</td>
-    <td class="num"><span class="score-bar" style="width:${widthScore}px"></span>${num(r.score)}</td>
-    <td class="num">${trimmed}${num(lenOf(r))} s</td>
-    <td class="num">${num(r.bpm,0)}</td>
-    <td>${esc(r.key||'')}</td>
-    <td class="dim">${esc(r.section||'')}</td>
-    <td class="num">${num(r.transient_quality)}</td>
-    <td class="num">${num(r.tail_quality)}</td>
-    <td class="num">${num(r.novelty)}</td>
-    <td class="num">${r.dup_cluster_size||''}</td>
-    <td><a class="icon-btn" href="${esc(songLink(r))}" title="Open in song" aria-label="Open in song">↗</a><a class="icon-btn" href="${esc(r.audio_url)}" download="${dlName}" title="Download" aria-label="Download">⬇</a><button class="icon-btn" data-info="${r._i}" title="Details" aria-label="Details">ⓘ</button></td>
+    <td class="c-stem stem-${esc(r.stem||'')}"><i class="dot"></i>${stemName}</td>
+    <td class="c-wave wave"><canvas data-wave="${r._i}" aria-hidden="true"></canvas><button type="button" class="wave-play${on ? ' playing' : ''}" data-play="${r._i}" tabindex="-1" aria-hidden="true"></button></td>
+    <td class="c-type dim">${esc(typeCell(r))}${MULTI.has(r.song_slug) ? `<span class="tag gen" title="Which cut of this song it comes from">v${r.generation || 1}</span>` : ''}</td>
+    <td class="num c-score"><span class="score-bar" style="width:${widthScore}px"></span>${num(r.score)}</td>
+    <td class="num c-len">${trimmed}${num(lenOf(r))} s</td>
+    <td class="num c-bpm">${num(r.bpm,0)}</td>
+    <td class="c-key">${esc(r.key||'')}</td>
+    <td class="c-sec dim">${esc(r.section||'')}</td>
+    <td class="num c-att">${num(r.transient_quality)}</td>
+    <td class="num c-tail">${num(r.tail_quality)}</td>
+    <td class="num c-nov">${num(r.novelty)}</td>
+    <td class="num c-sim">${r.dup_cluster_size||''}</td>
+    <td class="c-act"><a class="icon-btn" href="${esc(songLink(r))}" title="Open in song" aria-label="Open ${name} in its song">↗</a><a class="icon-btn" href="${esc(r.audio_url)}" download="${dlName}" title="Download" aria-label="Download ${name}">⬇</a><button type="button" class="icon-btn" data-info="${r._i}" title="Details" aria-label="Details for ${name}" aria-haspopup="dialog">ⓘ</button></td>
   </tr>`;
 }
 const rowEl = i => $('tb').querySelector(`tr[data-i="${i}"]`);
@@ -1816,9 +1851,8 @@ function drawWave(i) {
   g.fillStyle = color;
   if (!p) { g.globalAlpha = 0.35; g.fillRect(0, h / 2, w, 1); g.globalAlpha = 1; return; }
   // live edges from the trim bar while dragging, else the saved trim
-  const e = typeof TB !== 'undefined' && TB.edges ? TB.edges(r) : r.trim ? { a: r.trim.start, b: r.trim.end } : { a: 0, b: r.dur_sec };
-  const d = r.dur_sec || 1, a = e.a / d, b = e.b / d;
-  const pos = typeof playPos === 'function' ? playPos(i) : null, played = pos == null ? -1 : pos / d;
+  const e = edgesOf(r), d = r.dur_sec || 1, a = e.a / d, b = e.b / d;
+  const pos = playPos(i), played = pos == null ? -1 : pos / d;
   const dark = matchMedia('(prefers-color-scheme: dark)').matches, bars = Math.floor(w / 3);
   for (let k = 0; k < bars; k++) {
     const f = k / bars, bh = Math.max(1, p[Math.floor(f * p.length)] * (h - 2));
@@ -1987,21 +2021,24 @@ function showInfo(idx, anchor) {
     if (rows) html += `<h4>${g}</h4><div class="kv">${rows}</div>`;
   }
   pop.innerHTML = html + `<h4 style="margin-top:8px">Raw data</h4><div class="raw">${esc(JSON.stringify(r, (k,v) => k.startsWith('_')?undefined:v, 2))}</div>`;
-  const rect = anchor.getBoundingClientRect();
+  // below the button, or above it when there is more room there; never under the player and trim bars
+  const rect = anchor.getBoundingClientRect(), dock = $('playerbar').offsetHeight + ($('trimbar').hidden ? 0 : $('trimbar').offsetHeight);
   pop.style.display = 'block';
-  pop.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 480)) + 'px';
-  pop.style.top = Math.min(rect.bottom + 4, window.innerHeight - 100) + 'px';
+  pop.style.maxHeight = '';
+  const below = innerHeight - dock - rect.bottom - 12, above = rect.top - 12, down = below >= pop.offsetHeight || below >= above;
+  pop.style.maxHeight = Math.min(down ? below : above, innerHeight * 0.6) + 'px';
+  pop.style.left = Math.max(8, Math.min(rect.left, innerWidth - pop.offsetWidth - 8)) + 'px';
+  pop.style.top = (down ? rect.bottom + 4 : rect.top - 4 - pop.offsetHeight) + 'px';
 }
 
 // playback: Web Audio through the trim bar when the stem window loads (so the trim can change live), else the <audio> element
 const player = $('player');
-const frame = i => { if (typeof onPlayFrame === 'function') onPlayFrame(i); };
 const TB = CipherTrimBar.create($('trimbar'), {
   buttonClass: 'pop-btn',
   onToggle: open => document.body.classList.toggle('trim-on', open),
   onSaved: r => updateRow(r._i),
-  onFrame: r => frame(r._i),
-  onEnd: r => { clearPlaying(); frame(r._i); },
+  onFrame: r => onPlayFrame(r._i),
+  onEnd: r => { clearPlaying(); onPlayFrame(r._i); },
   // bars in the trim bar's grid come from the sample's first downbeat, when it has one
   downbeat: r => r.downbeats_in_sample && r.downbeats_in_sample.length ? r.downbeats_in_sample[0].offset_sec : null,
 });
@@ -2012,7 +2049,7 @@ function playPos(i) {
   return player.dataset.i === String(i) && !player.paused ? player.currentTime : null;
 }
 const clearPlaying = () => {
-  document.querySelectorAll('.preview.playing, .wave-play.playing').forEach(b => b.classList.remove('playing'));
+  document.querySelectorAll('.preview.playing, .wave-play.playing').forEach(b => { b.classList.remove('playing'); if (b.classList.contains('preview')) b.setAttribute('aria-pressed', 'false'); });
   if (PLAY_I === null) return;
   PLAY_I = null;
   if (SEL === null) paintRel();
@@ -2022,7 +2059,7 @@ function stopAll() {
   player.pause();
   TB.stop();
   clearPlaying();
-  if (was) frame(was._i);
+  if (was) onPlayFrame(was._i);
 }
 async function play(i) {
   if (isPlaying(i)) { stopAll(); return; }
@@ -2032,7 +2069,7 @@ async function play(i) {
   const r = DATA.samples[i];
   $('now').textContent = `${songTitle(r.song_slug)} · ${human(r.stem)}`;
   $('now').classList.remove('idle');
-  $('tb').querySelectorAll(`button[data-play="${i}"]`).forEach(b => b.classList.add('playing'));
+  $('tb').querySelectorAll(`button[data-play="${i}"]`).forEach(b => { b.classList.add('playing'); if (b.classList.contains('preview')) b.setAttribute('aria-pressed', 'true'); });
   if (await TB.play(r) !== false) return;  // playing, or stopped or replaced meanwhile
   player.src = r.audio_url;
   player.dataset.i = i;
@@ -2042,9 +2079,9 @@ async function play(i) {
 const showTrim = i => TB.show(i == null ? null : DATA.samples[i]);
 
 function select(tr) {
-  document.querySelectorAll('#tb tr.sel').forEach(t => { t.classList.remove('sel'); t.removeAttribute('aria-selected'); });
+  document.querySelectorAll('#tb tr.sel').forEach(t => { t.classList.remove('sel'); t.removeAttribute('aria-current'); });
   SEL = tr ? Number(tr.dataset.i) : null;
-  if (tr) { tr.classList.add('sel'); tr.setAttribute('aria-selected', 'true'); tr.scrollIntoView({ block: 'nearest' }); }
+  if (tr) { tr.classList.add('sel'); tr.setAttribute('aria-current', 'true'); tr.scrollIntoView({ block: 'nearest' }); }
   showTrim(SEL);
   paintRel();
 }
@@ -2082,6 +2119,12 @@ $('tb').addEventListener('mouseleave', () => { HOVER = null; });
 // Delete and Shift + arrows first); capture so Esc closes the pop-up before ui_common stops audio
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !morePop.hidden) { showMore(false); moreBtn.focus(); e.preventDefault(); return; }
+  if (e.key === 'Escape' && pop.style.display === 'block') {
+    pop.style.display = 'none';
+    const back = SEL !== null && rowEl(SEL) && rowEl(SEL).querySelector('button[data-info]');
+    if (back) back.focus();
+    e.preventDefault(); e.stopPropagation(); return;
+  }
   if (TB.key(e)) { e.preventDefault(); e.stopPropagation(); return; }
   if (e.key === ' ' && HOVER !== null && rowEl(HOVER) && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.closest('input,select,textarea')) {
     if (!e.repeat) play(HOVER);
