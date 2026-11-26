@@ -208,9 +208,11 @@ def _fingerprint(chunk: np.ndarray, sr: int) -> np.ndarray:
 
 def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Path,
                  ctx: ChopCtx | None = None, stem: str = "", trim: bool = True,
-                 want_fingerprint: bool = True) -> dict | None:
+                 want_fingerprint: bool = True, grid_shift: float = 0.0) -> dict | None:
     """Write a slice if it passes the silence gate. Returns manifest entry or None.
-    Entry carries full provenance + audio stats; fingerprint stashed in `_fp` (not serialized)."""
+    Entry carries full provenance + audio stats; fingerprint stashed in `_fp` (not serialized).
+    `grid_shift`: how far the cut was moved off the beat grid (see write_on_grid); its
+    downbeats still count from the grid, so a bar that starts the cut sits at offset 0."""
     s0 = max(0, int(start_s * sr))
     s1 = min(y.shape[0], int(end_s * sr))
     if s1 - s0 < int(sr * 0.02):  # < 20ms — too short
@@ -263,7 +265,8 @@ def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pat
         sec = ctx.section_at(start_sec)
         if sec is not None:
             entry["section"] = sec
-        dbs = ctx.downbeats_in(start_sec, start_sec + dur_sec)
+        grid_start = start_sec - grid_shift
+        dbs = ctx.downbeats_in(grid_start, grid_start + dur_sec)
         if dbs:
             entry["downbeats_in_sample"] = [
                 {"offset_sec": round(o, 4), "offset_sample": int(round(o * sr)), "downbeat_idx": idx}
@@ -273,6 +276,23 @@ def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pat
     if want_fingerprint:
         entry["_fp"] = _fingerprint(chunk, sr)
     return entry
+
+
+GRID_SEARCH_SEC = 0.025  # a cut on the beat grid looks this far either side of its start for the hit there
+GRID_LEAD_SEC = 0.002    # and starts this much before the hit (on top of attack_start's 1 ms): early beats late
+
+
+def write_on_grid(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Path,
+                  ctx: ChopCtx | None = None, stem: str = "", want_fingerprint: bool = True) -> dict | None:
+    """Write a cut whose edges sit on the beat grid, moved as a whole so it starts just before
+    the attack of the hit at its start. The grid can land a few ms off the hits, and a loop
+    that starts late loses the front of its first hit. The length stays whole bars, and the
+    downbeats still count from the bar line, so Digitakt stretching lines up."""
+    from attacks import attack_start
+    mono = y if y.ndim == 1 else y.mean(axis=1)
+    shift = attack_start(mono, sr, start_s, back=GRID_SEARCH_SEC, ahead=GRID_SEARCH_SEC) - GRID_LEAD_SEC - start_s
+    return _write_slice(y, sr, start_s + shift, end_s + shift, path, ctx=ctx, stem=stem, trim=False,
+                        want_fingerprint=want_fingerprint, grid_shift=shift)
 
 
 def _extend_tail(y_mono: np.ndarray, sr: int, start_sample: int, nominal_end: int,

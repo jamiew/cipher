@@ -19,6 +19,7 @@ from chop import (
     _clamped_backtrack,
     _extend_tail,
     _write_slice,
+    write_on_grid,
 )
 
 
@@ -262,7 +263,7 @@ def _drum_loop(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx: Ch
         if dist > ONSET_ALIGN_WINDOW_MS / 1000.0 or _rms_db(y_mono, sr, start, end) < MIN_RMS_DBFS:
             continue
         path = out_root / "loops" / f"{bars}bar" / f"{i+1:04d}_bar{i+1:04d}_{start:.3f}.wav"
-        entry = _write_slice(y, sr, start, end, path, ctx=ctx, stem="drums", trim=False)
+        entry = write_on_grid(y, sr, start, end, path, ctx=ctx, stem="drums")
         if entry is None:
             continue
         entry.update({
@@ -365,7 +366,12 @@ def _vocal_candidates(y: np.ndarray, sr: int, out_root) -> list[dict]:
 
 
 def _write_candidate(c: dict, y: np.ndarray, sr: int, ctx: ChopCtx) -> dict | None:
-    entry = _write_slice(y, sr, c["start"], c["end"], c["path"], ctx=ctx, stem=c["stem"], trim=c["trim"])
+    # loops and phrases start on the beat grid, so they move onto the hit there; vocal phrases
+    # start where the singing does
+    if c["extra"].get("mode") in ("loop", "phrase"):
+        entry = write_on_grid(y, sr, c["start"], c["end"], c["path"], ctx=ctx, stem=c["stem"])
+    else:
+        entry = _write_slice(y, sr, c["start"], c["end"], c["path"], ctx=ctx, stem=c["stem"], trim=c["trim"])
     if entry is None:
         return None
     if entry.get("rms_dbfs", -120) < MIN_RMS_DBFS:

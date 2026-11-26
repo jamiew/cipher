@@ -6,6 +6,7 @@
 - A better beat grid, from phrase-dj's benchmark: beatgrid for steady music, Beat This! for bands that drift. Against djay Pro's grids, 77% of beats now land within 15 ms (46% before), and bars start on the real bar 1 on 3 songs in 5 (1 in 10 before). The step that snapped beats onto drum hits is gone, along with `beatgrid.py --all`; use Analyze Again for older songs.
 - Analyze Again with new stems now redoes lyrics and per-stem MIDI. Before, it kept the ones made from the old stems.
 - **+ similar** on a loop or phrase now cuts its neighbours on the bar grid first: the bars just before and after, and a half- and double-length version from the same bar line. Then two sound-alikes from elsewhere in the song.
+- Loops and phrases start just before their first hit. A cut on the bar line now moves onto the attack there, a couple of ms early, keeping its length. Drum loops that clipped the front of their first hit went from 60% to 5%.
 - Works on a phone: the library, job page, song report, samples list and Digitakt packs fit a narrow screen with no sideways scroll. The samples list stacks each sample, and Digitakt packs keep Build Pack pinned to the bottom.
 - Easier with a keyboard and a screen reader: visible focus rings, named icon buttons, chords and lyric lines you can tab to, and play buttons that say whether they're playing.
 - Failed jobs drop off the library once their song has been analysed since.
