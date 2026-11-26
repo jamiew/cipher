@@ -40,12 +40,12 @@ def main(job_file: str) -> int:
             log.write(f"# job {job['id']}\n")
             log.write(f"# started {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
             log.write(f"# source {job['src']}\n")
-            log.write(f"# mode curated · profile {profile}\n\n")
+            log.write(f"# profile {profile}\n\n")
             # same interpreter, not ./analyze.sh: no bash on Windows, and the
             # desktop app's code folder isn't where analysis/ should land
             command = [
                 sys.executable, str(CODE_ROOT / "analyze.py"), job["src"],
-                "--chop-mode", "curated", "--profile", profile,
+                "--profile", profile,
             ]
             retried_native_crash = False
             for attempt in (1, 2):

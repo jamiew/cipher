@@ -1298,7 +1298,7 @@ def _ensure_cover(src: Path, out_dir: Path, key: str, bpm: float) -> Path | None
     return target_svg
 
 
-def main(input_path: str, chop_mode: str = "curated", profile: str = "standard"):
+def main(input_path: str, profile: str = "standard"):
     if profile not in {"quick", "standard", "full"}:
         raise ValueError(f"Unknown analysis profile: {profile}")
     emit("starting", 1, "Preparing analysis", source=input_path, profile=profile)
@@ -1415,44 +1415,27 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
 
     sections = None
     # auto-chop samples from stems
-    if chop_mode != "none":
-        emit("samples", 84, "Extracting a small set of clear samples", mode=chop_mode)
-        print(f"\n[+] chopping samples from stems (mode={chop_mode})…")
-        from chop import chop_stems  # lazy: pulls in pyloudnorm/scipy, which serve.py never needs
+    emit("samples", 84, "Extracting a small set of clear samples")
+    print("\n[+] chopping samples from stems…")
+    from chop import chop_stems  # lazy: pulls in pyloudnorm/scipy, which serve.py never needs
+    try:
+        # provenance: thread sections through so each sample carries its section label
         try:
-            # provenance: thread sections through so each sample carries its section label
-            try:
-                sections = _detect_song_sections(y, sr, n_sections=8)
-            except Exception:
-                sections = []
-            chop_analysis = {**summary, "sections": sections}
-            samples_dir = out / "samples"
-            if chop_mode == "curated":
-                # The old default generated thousands of raw grid slices. Curated mode
-                # keeps repeating musical phrases, strong drum hits and vocal phrases.
-                # the next generation; starred, trimmed and chained samples carry over
-                # (see lineage.py) and each starred one gets a new version on the new grid
-                import lineage
-                idx = lineage.rebuild(
-                    out,
-                    lambda staging: chop_stems(
-                        stem_dir, staging, tempo_info["beats"], set(),
-                        analysis=chop_analysis, strategy="musical",
-                    ),
-                    stem_dir, tempo_info["beats"], chop_analysis,
-                )
-            else:
-                all_modes = {"grid", "oneshots", "loops", "highlights"}
-                modes = all_modes if chop_mode in ("all", "highlights") else {chop_mode}
-                idx = chop_stems(
-                    stem_dir, samples_dir, tempo_info["beats"], modes,
-                    analysis=chop_analysis,
-                )
-            print(f"  index: {idx}")
-        except Exception as e:
-            if chop_mode == "curated":
-                raise RuntimeError(f"curated sample extraction failed: {e}") from e
-            print(f"  [warn] chop_stems failed: {e}")
+            sections = _detect_song_sections(y, sr, n_sections=8)
+        except Exception:
+            sections = []
+        chop_analysis = {**summary, "sections": sections}
+        # the next generation; starred, trimmed and chained samples carry over
+        # (see lineage.py) and each starred one gets a new version on the new grid
+        import lineage
+        idx = lineage.rebuild(
+            out,
+            lambda staging: chop_stems(stem_dir, staging, tempo_info["beats"], analysis=chop_analysis),
+            stem_dir, tempo_info["beats"], chop_analysis,
+        )
+        print(f"  index: {idx}")
+    except Exception as e:
+        raise RuntimeError(f"curated sample extraction failed: {e}") from e
 
     emit("lyrics", 90, "Finishing the lyrics transcription")
     print("\n[+] vocals → lyrics (whisperkit)…")
@@ -1505,15 +1488,13 @@ def main(input_path: str, chop_mode: str = "curated", profile: str = "standard")
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("input", help="audio file or youtube URL")
-    ap.add_argument("--chop-mode", default="curated",
-                    choices=["curated", "all", "grid", "oneshots", "loops", "highlights", "none"])
     ap.add_argument(
         "--profile", default="standard", choices=["quick", "standard", "full"],
         help="quick skips lyrics and polyphonic MIDI; full also runs MuScriptor",
     )
     args = ap.parse_args()
     try:
-        main(args.input, args.chop_mode, args.profile)
+        main(args.input, args.profile)
     except BaseException as exc:
         emit("failed", 100, "Analysis failed", error=str(exc), error_type=type(exc).__name__)
         raise

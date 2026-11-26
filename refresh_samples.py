@@ -54,7 +54,7 @@ def refresh(song_dir: Path) -> dict:
 
     index = lineage.rebuild(
         song_dir,
-        lambda staging: chop_stems(stems, staging, beats, set(), analysis=analysis, strategy="musical"),
+        lambda staging: chop_stems(stems, staging, beats, analysis=analysis),
         stems, beats, analysis,
     )
     shutil.rmtree(evaluation, ignore_errors=True)

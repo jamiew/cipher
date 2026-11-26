@@ -1,19 +1,10 @@
-"""Sample-slicing strategies — alternatives to the raw grid/oneshots/loops emission in chop.py.
+"""The `musical` cut: one small curated set per song (see curate_song). Each distinct drum hit
+once, the main drum grooves, and the best handful of repeating bar phrases / vocal phrases
+across all other stems. more_samples.py reuses the candidate finders for its on-demand cuts.
 
-Three strategies, all aiming for *way fewer, much higher quality* samples than the raw pipeline:
-
-  musical     — the curated default, chosen per song rather than per stem (see curate_song):
-                each distinct drum hit once, the main drum groove, and the best handful of
-                repeating bar phrases / vocal phrases across all other stems.
-  phrase      — strict downbeat-aligned bar phrases (non-drums) + strongest oneshots (drums).
-                requires an actual onset at the cut point so we "cut to the one."
-  onset-snap  — like phrase, but snaps bar starts to the nearest onset within ±half-beat.
-                catches songs where librosa's beat grid is slightly drifted.
-
-phrase and onset-snap exist for A/B comparison in evaluate_chops.py. Shared rules:
   - bass/guitar/piano/other emit 1/2/4-bar phrases. NO sub-bar slices.
-  - vocals emit short phrases (≤1 bar usually) gated by vocal activity / silence.
-  - every cut at a bar boundary is validated to fall within ±40ms of a real onset.
+  - vocals emit phrases bounded by silences.
+  - every cut at a bar boundary must fall near a real onset.
 """
 
 from __future__ import annotations
@@ -25,19 +16,18 @@ import librosa
 
 from chop import (
     ChopCtx,
+    _clamped_backtrack,
+    _extend_tail,
     _write_slice,
 )
 
 
-# --- caps per strategy ---------------------------------------------------------------------------
+# --- caps ----------------------------------------------------------------------------------------
 
-DRUM_ONESHOT_CAP = 16         # phrase/onset-snap: strongest drum hits across the song
-NONDRUM_PHRASE_CAP_PER_LEN = 2  # phrase/onset-snap: clearest 1/2/4-bar phrases per length
-VOCAL_PHRASE_CAP = 8          # phrase/onset-snap: strongest complete vocal phrases
-
-# musical (curated): ~20–30 samples per song, from every stem that really plays
+# ~20–30 samples per song, from every stem that really plays
 DRUM_HIT_CAP = 10             # at most this many different-sounding drum hits
 DRUM_HIT_MIN_DISTANCE = 1.5   # _drum_hit_features distance that counts as "a different drum"
+DRUM_HIT_MAX_SEC = 0.5        # nominal hit length before its tail is extended
 DRUM_LOOP_BARS = 2            # groove length
 DRUM_LOOP_CAP = 2             # main groove, plus a second one that sounds different
 CURATED_PER_STEM_CAP = 4      # phrases from each non-drum stem
@@ -46,9 +36,8 @@ SIMILAR_BARS = 0.85           # cosine similarity of bar MFCC means that counts 
 
 # acceptance gates
 MIN_RMS_DBFS = -32.0          # phrases quieter than this are silent-room-tone, drop
-ONSET_ALIGN_WINDOW_MS = 40    # cut-to-onset tolerance (phrase strategy, percussive)
+ONSET_ALIGN_WINDOW_MS = 40    # cut-to-onset tolerance, percussive stems
 ONSET_ALIGN_WINDOW_MS_SUSTAINED = 150  # sustained stems (bass/piano) — weaker transients
-ONSET_SNAP_WINDOW_MS = 100    # how far we'll move a bar start to find an onset (onset-snap)
 SUSTAINED_STEMS = {"bass", "piano"}  # accept softer onsets for these
 MIN_DRUM_TRANSIENT_DB = 6.0   # attack_db - rms_db floor for drum oneshots
 VOCAL_SILENCE_DBFS = -38.0    # below this is "silence between phrases"
@@ -165,12 +154,10 @@ def _drum_hit_features(seg: np.ndarray, sr: int) -> np.ndarray:
     return np.array([np.log2(centroid + 20.0), 2.0 * low, 3.0 * high])
 
 
-def _drum_hit_candidates(stem: str, y_mono: np.ndarray, sr: int) -> list[dict]:
+def _drum_hit_candidates(y_mono: np.ndarray, sr: int) -> list[dict]:
     """Every onset in a drum stem, strongest first, unwritten. Each carries its cut time,
     nominal end, tail guard and, when the body is long enough, its transient level and
     _drum_hit_features vector (`feat`)."""
-    from chop import _clamped_backtrack, ONESHOT_MAX
-
     hop = 512
     env = librosa.onset.onset_strength(y=y_mono, sr=sr, hop_length=hop)
     frames = librosa.onset.onset_detect(onset_envelope=env, sr=sr, hop_length=hop, backtrack=False)
@@ -179,7 +166,7 @@ def _drum_hit_candidates(stem: str, y_mono: np.ndarray, sr: int) -> list[dict]:
     strengths = env[np.clip(frames, 0, env.shape[0] - 1)]
     onset_times = librosa.frames_to_time(frames, sr=sr, hop_length=hop)
     cut_times = librosa.frames_to_time(_clamped_backtrack(y_mono, sr, frames), sr=sr, hop_length=hop)
-    max_len = ONESHOT_MAX.get(stem, 0.5)
+    max_len = DRUM_HIT_MAX_SEC
     duration = y_mono.shape[0] / sr
     cands: list[dict] = []
     for i in np.argsort(-strengths, kind="stable"):
@@ -208,8 +195,6 @@ def _drum_hit_candidates(stem: str, y_mono: np.ndarray, sr: int) -> list[dict]:
 def _write_drum_hit(c: dict, stem: str, y: np.ndarray, y_mono: np.ndarray, sr: int, path: Path,
                     ctx: ChopCtx) -> dict | None:
     """Extend a hit candidate's tail, write it, and drop it unless the attack is a real transient."""
-    from chop import _extend_tail
-
     end = _extend_tail(y_mono, sr, int(c["start"] * sr), int(c["end"] * sr),
                        int(c["tail_guard"] * sr), c["attack_peak"]) / sr
     path = path.with_name(path.name.format(ms=int((end - c["start"]) * 1000)))
@@ -228,30 +213,25 @@ def _write_drum_hit(c: dict, stem: str, y: np.ndarray, y_mono: np.ndarray, sr: i
     return e
 
 
-def _drum_oneshots(stem: str, y: np.ndarray, sr: int, out_root, ctx: ChopCtx,
-                   distinct: bool = False) -> list[dict]:
-    """Drum oneshots, strongest first, with a transient gate. `distinct` keeps only the
-    strongest example of each different-sounding hit (kick/snare/hat…), up to DRUM_HIT_CAP;
-    otherwise the DRUM_ONESHOT_CAP strongest hits."""
+def _drum_oneshots(y: np.ndarray, sr: int, out_root, ctx: ChopCtx) -> list[dict]:
+    """The strongest example of each different-sounding drum hit (kick/snare/hat…), up to
+    DRUM_HIT_CAP, each passing the transient gate."""
     y_mono = y if y.ndim == 1 else y.mean(axis=1)
-    cap = DRUM_HIT_CAP if distinct else DRUM_ONESHOT_CAP
     entries: list[dict] = []
     picked_feats: list[np.ndarray] = []
-    for c in _drum_hit_candidates(stem, y_mono, sr):
-        if len(entries) >= cap:
+    for c in _drum_hit_candidates(y_mono, sr):
+        if len(entries) >= DRUM_HIT_CAP:
             break
-        if distinct:
-            # gate and compare in memory so only kept hits get written
-            if c["feat"] is None or c["transient_db"] < MIN_DRUM_TRANSIENT_DB:
-                continue
-            if any(np.linalg.norm(c["feat"] - f) < DRUM_HIT_MIN_DISTANCE for f in picked_feats):
-                continue
+        # gate and compare in memory so only kept hits get written
+        if c["feat"] is None or c["transient_db"] < MIN_DRUM_TRANSIENT_DB:
+            continue
+        if any(np.linalg.norm(c["feat"] - f) < DRUM_HIT_MIN_DISTANCE for f in picked_feats):
+            continue
         path = out_root / "oneshots" / f"{len(entries)+1:03d}_t{c['start']:.3f}_{{ms}}ms.wav"
-        e = _write_drum_hit(c, stem, y, y_mono, sr, path, ctx)
+        e = _write_drum_hit(c, "drums", y, y_mono, sr, path, ctx)
         if e is None:
             continue
-        if distinct:
-            picked_feats.append(c["feat"])
+        picked_feats.append(c["feat"])
         entries.append(e)
     return entries
 
@@ -297,67 +277,6 @@ def _drum_loop(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx: Ch
 
 
 # --- NON-DRUMS: bar phrases ---------------------------------------------------------------------
-
-
-def _phrase_chops_strict(stem: str, y: np.ndarray, sr: int, downbeats: list[float],
-                          out_root, ctx: ChopCtx, snap: bool = False) -> list[dict]:
-    """1/2/4-bar phrases starting on downbeats. Phrase only kept if start lands within
-    ±ONSET_ALIGN_WINDOW_MS of a real onset (so we "cut to the one")."""
-    if len(downbeats) < 3:
-        return []
-    onsets = _detect_onsets(y, sr)
-    sustained = stem in SUSTAINED_STEMS
-    align_window = (ONSET_ALIGN_WINDOW_MS_SUSTAINED if sustained else ONSET_ALIGN_WINDOW_MS) / 1000.0
-    snap_window = ONSET_SNAP_WINDOW_MS / 1000.0
-
-    entries: list[dict] = []
-    for bars in (1, 2, 4):
-        n = len(downbeats)
-        if n < bars + 1:
-            continue
-        candidates: list[tuple[float, float, float, int]] = []  # (start, end, align_err, idx)
-        for i in range(n - bars):
-            start = downbeats[i]
-            end = downbeats[i + bars]
-            nearest_t, dist = _nearest_onset(start, onsets)
-            if snap and dist <= snap_window:
-                # snap start to onset, but keep phrase length consistent (recompute end too if needed)
-                start = nearest_t
-                # keep end at original downbeat to preserve bar grid for downstream timing
-            elif dist > align_window:
-                continue  # no onset near the start — phrase doesn't begin musically
-            candidates.append((start, end, dist, i))
-
-        # rank candidates: align_err is one signal; we also want loud content
-        # quick RMS check at slice level (avoid I/O — just sample-window mean)
-        scored = [(_rms_db(y, sr, s, e) - dist * 100, s, e, dist, i) for (s, e, dist, i) in candidates]
-        scored = [x for x in scored if x[0] > MIN_RMS_DBFS - 5]  # keep some headroom
-        scored.sort(key=lambda x: -x[0])
-
-        kept = 0
-        for sc, s, e, dist, i in scored:
-            if kept >= NONDRUM_PHRASE_CAP_PER_LEN:
-                break
-            sub = f"{bars}bar"
-            path = out_root / "phrases" / sub / f"{i+1:04d}_bar{i+1:04d}_{s:.3f}.wav"
-            entry = _write_slice(y, sr, s, e, path, ctx=ctx, stem=stem, trim=False)
-            if entry is None:
-                continue
-            if entry.get("rms_dbfs", -120) < MIN_RMS_DBFS:
-                try:
-                    path.unlink()
-                except FileNotFoundError:
-                    pass
-                continue
-            entry.update({
-                "mode": "phrase",
-                "bars": bars,
-                "onset_align_ms": round(dist * 1000.0, 1),
-                "snapped": bool(snap and dist <= snap_window),
-            })
-            entries.append(entry)
-            kept += 1
-    return entries
 
 
 def _bar_windows(stem: str, y_mono: np.ndarray, sr: int, downbeats: list[float],
@@ -415,13 +334,11 @@ def _musical_candidates(stem: str, y: np.ndarray, sr: int, downbeats: list[float
 # --- VOCALS: phrases between silences -----------------------------------------------------------
 
 
-def _vocal_candidates(y: np.ndarray, sr: int, out_root, ctx: ChopCtx, snap_to_beat: bool = False) -> list[dict]:
-    """Unwritten vocal phrases bounded by silences, longest×loudest first. Optionally snap
-    start to the nearest beat if close."""
+def _vocal_candidates(y: np.ndarray, sr: int, out_root) -> list[dict]:
+    """Unwritten vocal phrases bounded by silences, longest×loudest first."""
     segs = _activity_segments(y, sr, VOCAL_SILENCE_DBFS, VOCAL_MIN_PHRASE_MS, VOCAL_MAX_PHRASE_MS)
     if not segs:
         return []
-    beats = np.array(ctx.beats) if ctx.beats else np.array([])
     # RMS-gate crossings are frame-quantized and systematically late vs. real onsets
     # (breaths, soft consonants) — snap to the spectral-flux onset when one is near
     onsets = _detect_onsets(y, sr)
@@ -430,10 +347,6 @@ def _vocal_candidates(y: np.ndarray, sr: int, out_root, ctx: ChopCtx, snap_to_be
         onset_t, onset_dist = _nearest_onset(t0, onsets)
         if onset_dist < 0.25 and onset_t < t1:
             t0 = onset_t
-        if snap_to_beat and beats.size:
-            _, dist = _nearest_onset(t0, beats)
-            if dist < 0.08:  # snap if very close
-                t0 = float(beats[np.argmin(np.abs(beats - t0))])
         rms_db = _rms_db(y, sr, t0, t1)
         if rms_db < MIN_RMS_DBFS:
             continue
@@ -462,17 +375,7 @@ def _write_candidate(c: dict, y: np.ndarray, sr: int, ctx: ChopCtx) -> dict | No
     return entry
 
 
-def _vocal_phrases(y: np.ndarray, sr: int, out_root, ctx: ChopCtx, snap_to_beat: bool = False) -> list[dict]:
-    entries: list[dict] = []
-    for c in _vocal_candidates(y, sr, out_root, ctx, snap_to_beat):
-        if len(entries) >= VOCAL_PHRASE_CAP:
-            break
-        if (entry := _write_candidate(c, y, sr, ctx)) is not None:
-            entries.append(entry)
-    return entries
-
-
-# --- top-level dispatch -------------------------------------------------------------------------
+# --- song-level selection -----------------------------------------------------------------------
 
 
 def bleed_stems(stems: dict[str, np.ndarray]) -> set[str]:
@@ -497,13 +400,13 @@ def curate_song(stems: dict[str, np.ndarray], sr: int, downbeats: list[float], o
     for stem, y in stems.items():
         stem_out = out_root / stem
         if stem == "drums":
-            entries += _drum_oneshots(stem, y, sr, stem_out, ctx, distinct=True)
+            entries += _drum_oneshots(y, sr, stem_out, ctx)
             entries += _drum_loop(y, sr, downbeats, stem_out, ctx)
             continue
         if stem in bleed:
             continue
         if stem == "vocals":
-            stem_cands = _vocal_candidates(y, sr, stem_out, ctx)
+            stem_cands = _vocal_candidates(y, sr, stem_out)
         else:
             stem_cands = _musical_candidates(stem, y, sr, downbeats, stem_out)
         ranks = np.argsort(np.argsort([c["own_score"] for c in stem_cands], kind="stable"))
@@ -525,16 +428,3 @@ def curate_song(stems: dict[str, np.ndarray], sr: int, downbeats: list[float], o
             entries.append(entry)
             picked.append(c)
     return entries
-
-
-def run_strategy(strategy: str, stem: str, y: np.ndarray, sr: int, downbeats: list[float],
-                 out_root, ctx: ChopCtx) -> list[dict]:
-    """Run the `phrase` or `onset-snap` comparison strategy on one stem (`musical` is
-    song-level: see curate_song)."""
-    if stem == "drums":
-        return _drum_oneshots(stem, y, sr, out_root, ctx)
-    if stem == "vocals":
-        return _vocal_phrases(y, sr, out_root, ctx, snap_to_beat=(strategy == "onset-snap"))
-    # bass, guitar, piano, other
-    return _phrase_chops_strict(stem, y, sr, downbeats, out_root, ctx,
-                                 snap=(strategy == "onset-snap"))

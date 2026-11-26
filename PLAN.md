@@ -34,8 +34,6 @@ More on demand: `more_samples.py` adds to a song's set without touching what's t
 
 Re-running `chop.sh` or `refresh_samples.py` replaces these with a fresh curated set.
 
-`chop.py --mode` still has the old raw modes (`grid`, `oneshots`, `loops`, `highlights`). They write thousands of slices per song. `evaluate_chops.py` compares the `phrase`, `onset-snap` and `musical` strategies with `mir_eval` onset scores and writes `eval/review.html`.
-
 ## Digitakt packs
 
 `digitakt.py` re-cuts each picked sample from its full stereo stem, so packs never inherit the mono slice.

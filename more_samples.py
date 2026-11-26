@@ -127,7 +127,7 @@ def _windows(stem: str, y: np.ndarray, sr: int, downbeats: list[float], out_root
 
 def _hits(y: np.ndarray, sr: int, out_root: Path) -> list[dict]:
     """Drum hits with a real transient, strongest first."""
-    cands = [c for c in _drum_hit_candidates("drums", y, sr)
+    cands = [c for c in _drum_hit_candidates(y, sr)
              if c["feat"] is not None and c["transient_db"] >= MIN_DRUM_TRANSIENT_DB]
     for c in cands:
         c["path"] = out_root / "oneshots" / f"more_t{c['start']:.3f}_{{ms}}ms.wav"
@@ -183,7 +183,7 @@ class _Cutter:
             return entries + _take(_hits(self.y, self.sr, self.out_root), self.hits, self.write_hit,
                                    MORE_COUNT - len(entries), keep=distinct)
         if self.stem == "vocals":
-            return _take(_vocal_candidates(self.y, self.sr, self.out_root, self.ctx), self.spans,
+            return _take(_vocal_candidates(self.y, self.sr, self.out_root), self.spans,
                          self.write_span, MORE_COUNT)
 
         def ranked() -> Iterator[dict]:
@@ -197,7 +197,7 @@ class _Cutter:
 
     def whole(self) -> list[dict]:
         if self.stem == "vocals":
-            phrases = sorted(_vocal_candidates(self.y, self.sr, self.out_root, self.ctx), key=lambda c: c["start"])
+            phrases = sorted(_vocal_candidates(self.y, self.sr, self.out_root), key=lambda c: c["start"])
             return _take(phrases, self.spans, self.write_span, None)
         # back to back on the bar grid, restarting after silent stretches. Only an identical
         # cut already there is skipped, so a 1- or 4-bar sample doesn't leave a hole.
@@ -236,7 +236,7 @@ class _Cutter:
             ranked = sorted((c for c in every if c["on_onset"]), key=lambda c: -float(c["feat"] @ want))
             return entries + _take(ranked, self.spans, self.write_span, LIKE_SOUNDALIKES)
         if mode == "vocal_phrase":
-            phrases = _vocal_candidates(self.y, self.sr, self.out_root, self.ctx)
+            phrases = _vocal_candidates(self.y, self.sr, self.out_root)
             if not phrases:
                 return []
             F = _span_feats(self.y, self.sr, [(c["start"], c["end"]) for c in phrases] + [(t0, t1)])
@@ -280,7 +280,7 @@ class _Cutter:
                 latest = max(hits, key=lambda c: c["start"])
                 entries += _take([latest], self.hits, self.write_hit, 1, clash=_same_cut)
         if self.stem == "vocals":
-            around = [c for c in _vocal_candidates(self.y, self.sr, self.out_root, self.ctx)
+            around = [c for c in _vocal_candidates(self.y, self.sr, self.out_root)
                       if c["start"] <= t + SAME_CUT_SEC and c["end"] >= t]
             entries += _take(around[:1], self.spans, self.write_span, 1, clash=_same_cut)
         bar = max((d for d in self.ctx.downbeats if d <= t + SAME_CUT_SEC), default=None)

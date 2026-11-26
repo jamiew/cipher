@@ -257,7 +257,7 @@ def test_curated_chop_samples_every_playing_stem():
         _synthetic_stems(stems)
         target = Path(value) / "my-song" / "samples"
         index = atomic_build_directory(
-            target, lambda staging: chop_stems(stems, staging, beats, set(), strategy="musical"))
+            target, lambda staging: chop_stems(stems, staging, beats))
         samples = json.loads(index.read_text())["samples"]
 
         assert {s["source_song"] for s in samples} == {"my-song"}
@@ -282,7 +282,7 @@ def curated_song(tmp_path, monkeypatch):
     song.mkdir(parents=True)
     (song / "analysis.json").write_text(json.dumps({"stems_dir": str(stems)}))
     (song / "beats.txt").write_text("\n".join(map(str, BEATS)))
-    chop_stems(stems, song / "samples", BEATS, set(), strategy="musical")
+    chop_stems(stems, song / "samples", BEATS)
     monkeypatch.setattr(more_samples, "ANALYSIS_ROOT", tmp_path / "analysis")
     return song
 
@@ -394,8 +394,7 @@ def test_a_new_generation_keeps_marked_samples_and_recuts_the_starred_ones(curat
     marks.update(root, song, hit["file"], {"trim": {"start": 0.0, "end": 0.1}})
 
     analysis = json.loads((curated_song / "analysis.json").read_text())
-    lineage.rebuild(curated_song, lambda staging: chop_stems(Path(analysis["stems_dir"]), staging, BEATS, set(),
-                                                             strategy="musical"),
+    lineage.rebuild(curated_song, lambda staging: chop_stems(Path(analysis["stems_dir"]), staging, BEATS),
                     Path(analysis["stems_dir"]), BEATS, analysis)
     rows = {r["file"]: r for r in _index(curated_song)}
     saved = marks.load(root)
