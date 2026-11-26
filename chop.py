@@ -520,7 +520,6 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float],
     index_path = out_dir / "index.json"
     index_path.write_text(json.dumps({
         "n_samples": len(clean),
-        "strategy": "musical",  # serve.py treats an index without it as a legacy raw-mode set
         "samples": clean,
         "timings": timings,
     }, indent=2))

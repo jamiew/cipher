@@ -409,23 +409,13 @@ def test_samples_api_skips_malformed_rows(server):
     good = server.root / "analysis/good/samples"
     good.mkdir(parents=True)
     (good / "index.json").write_text(json.dumps({
-        "strategy": "curated",
         "samples": [{"file": "a.wav", "stem": "drums"}, {"stem": "bass"}, "junk"],
-    }))
-    legacy = server.root / "analysis/legacy/samples"
-    (legacy / "highlights").mkdir(parents=True)
-    (legacy / "index.json").write_text(json.dumps({"samples": []}))
-    (legacy / "highlights/highlights.json").write_text(json.dumps({
-        "picks": [{"stem": "vocals", "mode": "loop"}, {"file": "h.wav", "stem": "vocals"}],
     }))
 
     status, _, body = request(server, "GET", "/api/samples")
     assert status == 200
     data = json.loads(body)
-    assert data["n"] == 2
-    assert sorted(r["audio_url"] for r in data["samples"]) == [
-        "/analysis/good/samples/a.wav", "/analysis/legacy/samples/h.wav",
-    ]
+    assert [r["audio_url"] for r in data["samples"]] == ["/analysis/good/samples/a.wav"]
 
 
 def test_digitakt_pack_route_builds_a_downloadable_zip_and_rejects_bad_input(server, monkeypatch):

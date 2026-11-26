@@ -1231,17 +1231,8 @@ def _aggregate_samples() -> dict:
         except Exception:
             continue
         samples = data.get("samples", [])
-        # Old analyses retain their large raw corpus on disk. Show only their
-        # curated highlights here. New analyses already have a small strategy set.
-        if not data.get("strategy"):
-            highlights_path = idx_path.parent / "highlights" / "highlights.json"
-            if highlights_path.exists():
-                try:
-                    samples = json.loads(highlights_path.read_text()).get("picks", samples)
-                except (OSError, json.JSONDecodeError):
-                    pass
         for e in samples:
-            # one malformed row (e.g. a highlights pick without `file`) must not 500 the whole list
+            # one malformed row must not 500 the whole list
             if not isinstance(e, dict) or not isinstance(e.get("file"), str):
                 continue
             row = dict(e)
@@ -2007,11 +1998,10 @@ function showInfo(idx, anchor) {
   }
   // group keys by category for legibility
   const groups = {
-    'Source': ['song_slug','stem','mode','bars','grid','file','source_file','source_song','section'],
+    'Source': ['song_slug','stem','mode','bars','file','source_file','source_song','section'],
     'Timing': ['start_sec','dur_sec','start_sample','end_sample','sr','bpm','bar_count_float','key','key_confidence'],
     'Audio': ['peak_dbfs','rms_dbfs','attack_db','tail_db','seam_delta_db','dc_offset','strength'],
-    'Score': ['score','transient_quality','tail_quality','loudness','length_fit','novelty','loop_repeat_score','loop_distinctiveness','loop_contrast','n_repeats'],
-    'Similar takes': ['dup_cluster_size','representative_of','loopable_variant'],
+    'Score': ['score','transient_quality','tail_quality','loudness','length_fit','novelty','n_repeats'],
     'Downbeats': ['downbeats_in_sample'],
   };
   found += `<a class="link" href="${esc(songLink(r))}">Open in song</a>`;
