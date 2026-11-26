@@ -44,11 +44,11 @@ _NAV_STYLE = """<style>
   .cx-nav .cx-links{background:rgba(255,255,255,.07)}
   .cx-nav .cx-links a[aria-current]{color:#ececf1;background:#5a5d6a;box-shadow:0 .5px 1.5px rgba(0,0,0,.45)}
 }
-/* phones: the links take less room and the crumb drops "library /", which the links already show */
+/* phones: shorter links, no "library /" in the crumb (the links show it), and no back button (phones have their own) */
 @media (max-width:600px){
   .cx-nav{gap:8px;padding:0 8px 2px 10px}
   .cx-nav .cx-links a{padding:4px 7px}
-  .cx-nav .cx-wide{display:none}
+  .cx-nav .cx-wide,.cx-nav .cx-back{display:none}
 }
 </style>"""
 
