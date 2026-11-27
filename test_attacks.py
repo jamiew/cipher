@@ -1,4 +1,5 @@
-"""Cuts land just before their attack: one-hits, and loops whose beat grid sits off the hits."""
+"""Cuts land just before their attack: one-hits, and loops whose beat grid sits off the hits.
+One-hits also end before the next hit's attack."""
 
 from __future__ import annotations
 
@@ -19,6 +20,24 @@ def test_a_hit_on_a_ringing_kit_is_cut_just_before_its_attack():
     y[int(attack * sr):int(attack * sr) + len(n)] += hit.astype(np.float32)
     for guess in (attack - 0.01, attack + 0.005):  # cut 10 ms early, or 5 ms into the hit
         assert abs(attacks.attack_start(y, sr, guess) - (attack - attacks.PREROLL_SEC)) < 0.0015
+
+
+@pytest.mark.parametrize("next_hit", [0.65, None])  # the next hit 150 ms later, or none
+def test_a_one_hit_ends_before_the_next_hits_attack_and_keeps_its_tail_otherwise(next_hit):
+    sr = 44100
+    rng = np.random.default_rng(3)
+    y = (0.002 * rng.standard_normal(sr)).astype(np.float32)
+    n = np.arange(int(0.3 * sr))
+    hit = (rng.standard_normal(len(n)) * np.minimum(1, n / (0.001 * sr)) * np.exp(-n / (0.04 * sr))).astype(np.float32)
+    for t in [0.5] + ([next_hit] if next_hit else []):
+        y[int(t * sr):int(t * sr) + len(n)] += hit
+
+    end = attacks.clean_end(y, sr, 0.499, 0.66)  # the tail guard let it run 10 ms into the next hit
+
+    if next_hit:
+        assert next_hit - 0.025 <= end <= next_hit - 0.005
+    else:
+        assert end == 0.66
 
 
 @pytest.mark.parametrize("grid_off", [0.008, -0.018])  # the bar line 8 ms after the hit, or 18 ms before it

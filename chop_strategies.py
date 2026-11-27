@@ -222,13 +222,15 @@ def _drum_hit_candidates(y_mono: np.ndarray, sr: int) -> list[dict]:
 
 def _write_drum_hit(c: dict, stem: str, y: np.ndarray, y_mono: np.ndarray, sr: int, path: Path,
                     ctx: ChopCtx) -> dict | None:
-    """Extend a hit candidate's tail, write it, and drop it unless the attack is a real transient."""
+    """Extend a hit candidate's tail, write it, and drop it unless the attack is a real transient.
+    The hit ends before the next one's attack (attacks.clean_end), so it holds one sound."""
+    from attacks import attack_start, clean_end
     end = _extend_tail(y_mono, sr, int(c["start"] * sr), int(c["end"] * sr),
                        int(c["tail_guard"] * sr), c["attack_peak"]) / sr
-    path = path.with_name(path.name.format(ms=int((end - c["start"]) * 1000)))
     # start 1 ms before the attack; the level-threshold pre-roll trim misfires on a busy kit
-    from attacks import attack_start
     start = attack_start(y_mono, sr, c["start"])
+    end = clean_end(y_mono, sr, start, end)
+    path = path.with_name(path.name.format(ms=int((end - c["start"]) * 1000)))
     e = _write_slice(y, sr, start, end, path, ctx=ctx, stem=stem, trim=False)
     if e is None:
         return None

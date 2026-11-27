@@ -101,7 +101,7 @@ def _recut(song_dir: Path, staging: Path, starred: list[dict], fresh: list[dict]
     import numpy as np
 
     import notes
-    from attacks import attack_start
+    from attacks import attack_start, clean_end
     from chop import _finalize_wavs, _write_slice, load_song_stems, write_on_grid
 
     stems: dict = {}
@@ -131,8 +131,8 @@ def _recut(song_dir: Path, staging: Path, starred: list[dict], fresh: list[dict]
         rel = f"{old['stem']}/recut/t{s:.3f}_{int((e - s) * 1000)}ms.wav"
         if old.get("mode") == "oneshot":
             ns = attack_start(y, sr, s)
-            entry = _write_slice(y, sr, ns, e + (ns - s), staging / rel, ctx=ctx, stem=old["stem"], trim=False,
-                                 want_fingerprint=False)
+            entry = _write_slice(y, sr, ns, clean_end(y, sr, ns, e + (ns - s)), staging / rel, ctx=ctx,
+                                 stem=old["stem"], trim=False, want_fingerprint=False)
         elif old.get("mode") in ("loop", "phrase"):
             # onto the new grid, then onto the hit there, like a fresh cut
             ns = on_beat(s) or s

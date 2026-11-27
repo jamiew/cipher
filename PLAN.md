@@ -19,7 +19,7 @@ YouTube link or audio file
 
 `curate_song` in `chop_strategies.py` picks one set per song, from every stem that really plays:
 
-- **Drums:** up to 10 distinct hits, plus up to 2 grooves that sound different (say, verse and chorus).
+- **Drums:** up to 10 distinct hits, plus up to 2 grooves that sound different (say, verse and chorus). Each hit starts just before its attack and ends 15 ms before the next hit's (`attacks.clean_end`), so it holds one sound.
 - **Every other stem:** up to 4 phrases each. Repeating patterns come first. One-off bars fill the rest, so a part that never repeats still gets samples.
 - **Loops:** loops and phrases on the beat grid start just before their first hit and end just before the next bar's hit, so each lasts the real hit-to-hit time. Their last 10 ms (drums) or 30 ms (other stems) blend into the audio just before the start, so the end flows into the start the way the song did. Digitakt packs stretch that audio along with the loop and blend after stretching, since Rubber Band rebuilds the waveform. Takes the song plays twice in a row come first: they loop the way the song does, at the pattern's real length.
 - **Bleed:** stems more than 20 dB below the loudest one are skipped, like the "vocals" of an instrumental.
