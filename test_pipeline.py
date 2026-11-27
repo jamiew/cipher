@@ -349,6 +349,13 @@ def test_whole_stem_cuts_back_to_back_pieces_once(curated_song):
     assert add_samples("my-song", "whole", stem="guitar") == []
 
 
+def test_curated_phrases_prefer_takes_the_song_loops(curated_song):
+    # the guitar plays bar A then bar B over and over: a 2-bar take loops like the song, a 1-bar one doesn't
+    rows = [r for r in _index(curated_song) if r["stem"] == "guitar" and r["mode"] == "phrase"]
+    assert any(r.get("seamless") for r in rows)
+    assert all(r["bars"] % 2 == 0 for r in rows if r.get("seamless"))
+
+
 def test_dig_cuts_fresh_beat_aligned_windows_until_the_stem_runs_out(curated_song):
     from more_samples import add_samples
 

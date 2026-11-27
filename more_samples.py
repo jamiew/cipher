@@ -27,7 +27,7 @@ from pathlib import Path
 import librosa
 import numpy as np
 
-from chop import STEMS, ChopCtx, _compute_unified_score, _finalize_wavs, load_song_stems
+from chop import GRID_LEAD_SEC, GRID_SEARCH_SEC, STEMS, ChopCtx, _compute_unified_score, _finalize_wavs, load_song_stems
 from chop_strategies import (
     DRUM_HIT_MIN_DISTANCE,
     MIN_DRUM_TRANSIENT_DB,
@@ -73,7 +73,10 @@ def song_dir_for(slug: str, need_index: bool = True) -> Path:
 
 
 def _overlaps(a: Span, b: Span) -> bool:
-    return a[0] < b[1] and b[0] < a[1]
+    """Whether two cuts share audio. Cuts on the grid sit a few ms off it (chop.write_on_grid), so
+    neighbouring bars may touch by that much without counting."""
+    slack = GRID_SEARCH_SEC + GRID_LEAD_SEC
+    return a[0] < b[1] - slack and b[0] < a[1] - slack
 
 
 def _same_cut(a: Span, b: Span) -> bool:

@@ -31,6 +31,7 @@ import soundfile as sf
 
 import marks
 import notes
+from chop import loop_wrap, loop_wrap_ms
 from fs_utils import DATA_ROOT, atomic_build_directory
 
 SR = 48_000
@@ -101,27 +102,32 @@ def song_title(analysis_root: Path, slug: str, for_files: bool = True) -> str:
     return safe_name(title) or slug
 
 
-def _source_audio(sample: dict, analysis_root: Path) -> tuple[np.ndarray, int]:
-    """The sample's span cut from its full-quality (stereo) stem, shape (frames, channels).
-    Falls back to the sample's own WAV when the stem is gone."""
+def _source_audio(sample: dict, analysis_root: Path, pre_sec: float = 0.0) -> tuple[np.ndarray, np.ndarray, int]:
+    """The sample's span cut from its full-quality (stereo) stem, shape (frames, channels), plus
+    up to `pre_sec` of the audio just before it (empty when there is none). Falls back to the
+    sample's own WAV when the stem is gone."""
     src = marks.stem_path(sample, analysis_root)
     if src is not None and "start_sample" in sample and "end_sample" in sample:
         sr = sf.info(str(src)).samplerate
         scale = sr / float(sample.get("sr") or sr)
         start, stop = max(0, int(sample["start_sample"] * scale)), int(sample["end_sample"] * scale)
-        y, sr = sf.read(str(src), start=start, stop=stop, always_2d=True, dtype="float32")
-        if len(y):
-            return y, sr
+        first = max(0, start - int(pre_sec * sr))
+        y, sr = sf.read(str(src), start=first, stop=stop, always_2d=True, dtype="float32")
+        if len(y) > start - first:
+            return y[:start - first], y[start - first:], sr
     y, sr = sf.read(str(analysis_root / sample["song"] / "samples" / sample["file"]),
                     always_2d=True, dtype="float32")
-    return y, sr
+    return y[:0], y, sr
 
 
-def _stretch_loop(y: np.ndarray, sr: int, loop: dict) -> np.ndarray:
+def _stretch_loop(y: np.ndarray, sr: int, loop: dict, lead: int = 0) -> tuple[np.ndarray, np.ndarray]:
     """Stretch so each downbeat lands on the BPM grid. Rubber Band (if installed) moves every
-    bar line to its exact spot and keeps drum hits crisp; otherwise one uniform stretch."""
+    bar line to its exact spot and keeps drum hits crisp; otherwise one uniform stretch.
+    `y` starts with `lead` frames of the audio before the loop. They go through the stretch
+    too, since Rubber Band rebuilds the waveform and its loop start wouldn't join up with the
+    raw audio before it. Returns (lead, loop)."""
     if abs(loop["ratio"] - 1) < 0.001:
-        return y
+        return y[:lead], y[lead:]
     bar = 240.0 / loop["bpm"]
     target = loop["bars"] * bar
     rubberband = shutil.which("rubberband")
@@ -129,15 +135,20 @@ def _stretch_loop(y: np.ndarray, sr: int, loop: dict) -> np.ndarray:
         with tempfile.TemporaryDirectory() as tmp:
             src, out, keys = Path(tmp) / "in.wav", Path(tmp) / "out.wav", Path(tmp) / "map.txt"
             sf.write(str(src), y, sr, subtype="FLOAT")
-            # key frames: source frame of each later downbeat → its frame on the grid
-            keys.write_text("".join(f"{round(o * sr)} {round(i * bar * sr)}\n"
-                                    for i, o in enumerate(loop["offsets"]) if i))
-            subprocess.run([rubberband, "-q", "--fine", "-M", str(keys), "-D", f"{target:.6f}", str(src), str(out)],
-                           check=True, capture_output=True)
-            return sf.read(str(out), always_2d=True, dtype="float32")[0]
-    rate = len(y) / (target * sr)
-    return np.stack([librosa.effects.time_stretch(np.ascontiguousarray(y[:, c]), rate=rate)
-                     for c in range(y.shape[1])], axis=1)
+            # key frames: source frame of each later downbeat → its frame on the grid; the lead
+            # keeps its length, so the loop starts right after it
+            keys.write_text((f"{lead} {lead}\n" if lead else "")
+                            + "".join(f"{lead + round(o * sr)} {lead + round(i * bar * sr)}\n"
+                                      for i, o in enumerate(loop["offsets"]) if i))
+            subprocess.run([rubberband, "-q", "--fine", "-M", str(keys), "-D", f"{target + lead / sr:.6f}",
+                            str(src), str(out)], check=True, capture_output=True)
+            stretched = sf.read(str(out), always_2d=True, dtype="float32")[0]
+            return stretched[:lead], stretched[lead:]
+    rate = (len(y) - lead) / (target * sr)
+    stretched = np.stack([librosa.effects.time_stretch(np.ascontiguousarray(y[:, c]), rate=rate)
+                          for c in range(y.shape[1])], axis=1)
+    cut = round(lead / rate)
+    return stretched[:cut], stretched[cut:]
 
 
 def _fade(y: np.ndarray, in_ms: float, out_ms: float) -> np.ndarray:
@@ -151,18 +162,25 @@ def _fade(y: np.ndarray, in_ms: float, out_ms: float) -> np.ndarray:
 
 def render(sample: dict, channels: int, analysis_root: Path) -> tuple[np.ndarray, dict | None]:
     """Device-ready audio at 48 kHz, shape (frames, channels), plus the loop plan it used."""
-    y, sr = _source_audio(sample, analysis_root)
     loop = loop_plan(sample)
+    pre_sec = loop_wrap_ms(sample.get("stem", "")) / 1000.0 if loop else 0.0
+    pre, y, sr = _source_audio(sample, analysis_root, pre_sec)
     if loop:
-        y = _stretch_loop(y, sr, loop)
+        pre, y = _stretch_loop(np.concatenate([pre, y]), sr, loop, len(pre))
     if sr != SR:
-        y = librosa.resample(np.ascontiguousarray(y.T), orig_sr=sr, target_sr=SR, res_type="soxr_hq").T
+        # together, so the resampler sees no edge where they meet
+        both = librosa.resample(np.ascontiguousarray(np.concatenate([pre, y]).T), orig_sr=sr, target_sr=SR,
+                                res_type="soxr_hq").T
+        cut = round(len(pre) * SR / sr)
+        pre, y = both[:cut], both[cut:]
     y = np.array(y, dtype=np.float32)
     if loop:
         # exact length, so the loop stays in sync at that BPM
         n = round(loop["bars"] * 240.0 / loop["bpm"] * SR)
         y = y[:n] if len(y) >= n else np.pad(y, ((0, n - len(y)), (0, 0)))
-        y = _fade(y, 0.5, 3)  # starts on the downbeat; only soften the seam
+        # its end blends into the audio before its start, so it loops seamlessly. Last, after the
+        # stretch and trim, which would move the end off the blend; a few ms of `pre` needn't stretch.
+        y = loop_wrap(y, np.asarray(pre, dtype=np.float32)) if len(pre) else _fade(y, 0.5, 3)
     else:
         y = _fade(y, 1, 8)
     if channels == 1:

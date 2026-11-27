@@ -21,6 +21,7 @@ YouTube link or audio file
 
 - **Drums:** up to 10 distinct hits, plus up to 2 grooves that sound different (say, verse and chorus).
 - **Every other stem:** up to 4 phrases each. Repeating patterns come first. One-off bars fill the rest, so a part that never repeats still gets samples.
+- **Loops:** loops and phrases on the beat grid start just before their first hit and end just before the next bar's hit, so each lasts the real hit-to-hit time. Their last 10 ms (drums) or 30 ms (other stems) blend into the audio just before the start, so the end flows into the start the way the song did. Digitakt packs stretch that audio along with the loop and blend after stretching, since Rubber Band rebuilds the waveform. Takes the song plays twice in a row come first: they loop the way the song does, at the pattern's real length.
 - **Bleed:** stems more than 20 dB below the loudest one are skipped, like the "vocals" of an instrumental.
 - **Clean edges:** vocal phrases end at the quietest point, so they don't cut mid-word. Clipping slices are turned down to -1 dBFS.
 

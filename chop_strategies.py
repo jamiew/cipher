@@ -97,6 +97,33 @@ def _bar_group_feats(y_mono: np.ndarray, sr: int, downbeats: list[float], bars: 
     return F / (np.linalg.norm(F, axis=1, keepdims=True) + 1e-9)
 
 
+SEAMLESS_CORR = 0.8  # how alike, frame by frame, a take and the bars after it must be for it to count as seamless
+
+
+def _repeat_feats(stem: str, y_mono: np.ndarray, sr: int) -> np.ndarray:
+    """Per-frame features (hop 512) to judge whether a take plays again: the rhythm for drums
+    (onset strength, smoothed so a hit a few ms off still lines up), the notes for the rest."""
+    if stem == "drums":
+        from scipy.ndimage import uniform_filter1d
+        return uniform_filter1d(librosa.onset.onset_strength(y=y_mono, sr=sr, hop_length=512), 3)[None]
+    return librosa.feature.chroma_stft(y=y_mono, sr=sr, hop_length=512)
+
+
+def _plays_again(feats: np.ndarray, sr: int, start: float, end: float) -> bool:
+    """Whether the bars right after [start, end) play the same thing, frame by frame: the take
+    loops the way the song does. Order matters here, unlike _bar_group_feats' averages, so a
+    2-bar take of a 4-bar phrase doesn't pass."""
+    f0, f1, f2 = (int(t * sr) // 512 for t in (start, end, 2 * end - start))
+    if f2 > feats.shape[1] or f1 - f0 < 8:
+        return False
+    n = min(f1 - f0, f2 - f1)
+    a, b = feats[:, f0:f0 + n], feats[:, f1:f1 + n]
+    a = a - a.mean(axis=1, keepdims=True)
+    b = b - b.mean(axis=1, keepdims=True)
+    den = float(np.linalg.norm(a) * np.linalg.norm(b))
+    return den > 1e-9 and float((a * b).sum()) / den > SEAMLESS_CORR
+
+
 def _activity_segments(y: np.ndarray, sr: int, silence_dbfs: float, min_ms: int, max_ms: int) -> list[tuple[float, float]]:
     """RMS-gated speech/note segments. Coalesces near-by segments and clips to max length."""
     mono = y if y.ndim == 1 else y.mean(axis=1)
@@ -240,7 +267,8 @@ def _drum_oneshots(y: np.ndarray, sr: int, out_root, ctx: ChopCtx) -> list[dict]
 def _drum_loop(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx: ChopCtx) -> list[dict]:
     """Up to DRUM_LOOP_CAP grooves, cut on downbeats: the DRUM_LOOP_BARS window most similar to
     all others (the medoid of the bar-pattern self-similarity), then the most central window
-    that doesn't sound like any groove already kept (verse vs. chorus beat)."""
+    that doesn't sound like any groove already kept (verse vs. chorus beat). Takes the song
+    plays again straight after (`seamless`) come first: they loop the way the song does."""
     y_mono = y if y.ndim == 1 else y.mean(axis=1)
     mfcc_frames = librosa.feature.mfcc(y=y_mono, sr=sr, n_mfcc=13, hop_length=512)
     for bars in (DRUM_LOOP_BARS, 1):
@@ -250,10 +278,13 @@ def _drum_loop(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx: Ch
     else:
         return []
     sim = Fn @ Fn.T
+    n = len(Fn)
+    feats = _repeat_feats("drums", y_mono, sr)
+    seamless = np.array([_plays_again(feats, sr, downbeats[i], downbeats[i + bars]) for i in range(n)])
     onsets = _detect_onsets(y_mono, sr)
     entries: list[dict] = []
     kept: list[int] = []
-    for i in np.argsort(-sim.mean(axis=1), kind="stable"):
+    for i in np.argsort(-(sim.mean(axis=1) + seamless), kind="stable"):
         if len(entries) >= DRUM_LOOP_CAP:
             break
         if any(sim[i, k] > SIMILAR_BARS for k in kept):
@@ -271,6 +302,7 @@ def _drum_loop(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx: Ch
             "bars": bars,
             "onset_align_ms": round(dist * 1000.0, 1),
             "n_repeats_in_song": int((sim[i] > SIMILAR_BARS).sum()),
+            "seamless": bool(seamless[i]),
         })
         entries.append(entry)
         kept.append(int(i))
@@ -299,9 +331,12 @@ def _bar_windows(stem: str, y_mono: np.ndarray, sr: int, downbeats: list[float],
 
 def _musical_candidates(stem: str, y: np.ndarray, sr: int, downbeats: list[float], out_root) -> list[dict]:
     """Unwritten 1/2/4-bar phrases, gated on a downbeat onset. Repeating patterns come first
-    (MFCC self-similarity over bar groups, one loudest exemplar per cluster of similar bars);
-    one-off bars follow, loudest first, so a stem that never repeats still gets samples."""
+    (MFCC self-similarity over bar groups, one exemplar per cluster of similar bars); one-off
+    bars follow, loudest first, so a stem that never repeats still gets samples. A pattern's
+    exemplar is the loudest take the song plays again straight after (`seamless`): it loops
+    the way the song does, and it's the pattern's real length, not part of a longer phrase."""
     y_mono = y if y.ndim == 1 else y.mean(axis=1)
+    feats = _repeat_feats(stem, y_mono, sr)
     cands: list[dict] = []
     for bars, Fn, rms, dist, ok in _bar_windows(stem, y_mono, sr, downbeats):
         sim = Fn @ Fn.T
@@ -315,10 +350,12 @@ def _musical_candidates(stem: str, y: np.ndarray, sr: int, downbeats: list[float
             repeats = len(similar) >= 2
             if repeats:
                 used[similar] = True
-            best = max(similar, key=lambda j: rms[j]) if repeats else i
-            n_repeats = len(similar) if repeats else 1
-            if not ok[best]:
+            fits = [j for j in (similar if repeats else [i]) if ok[j]]
+            if not fits:
                 continue
+            seamless = [j for j in fits if _plays_again(feats, sr, downbeats[j], downbeats[j + bars])]
+            best = max(seamless or fits, key=lambda j: rms[j])
+            n_repeats = len(similar) if repeats else 1
             start, end = downbeats[best], downbeats[best + bars]
             cands.append({
                 "stem": stem, "start": start, "end": end, "rms_db": float(rms[best]), "trim": False,
@@ -327,7 +364,7 @@ def _musical_candidates(stem: str, y: np.ndarray, sr: int, downbeats: list[float
                 "own_score": n_repeats * bars if repeats else (rms[best] + 120.0) / 1000.0,
                 "path": out_root / "phrases" / f"{bars}bar" / f"{best+1:04d}_bar{best+1:04d}_{start:.3f}_rep{n_repeats}.wav",
                 "extra": {"mode": "phrase", "bars": bars, "onset_align_ms": round(float(dist[best]) * 1000.0, 1),
-                          "n_repeats_in_song": n_repeats},
+                          "n_repeats_in_song": n_repeats, "seamless": bool(seamless)},
             })
     return cands
 
@@ -421,8 +458,9 @@ def curate_song(stems: dict[str, np.ndarray], sr: int, downbeats: list[float], o
         cands += stem_cands
 
     picked: list[dict] = []
-    # one-off bars only fill slots that repeating patterns left open
-    for c in sorted(cands, key=lambda c: (c.get("one_off", False), -c["score"])):
+    # phrases the song loops (seamless) first, then other repeating patterns; one-off bars only
+    # fill slots those left open
+    for c in sorted(cands, key=lambda c: (c.get("one_off", False), not c["extra"].get("seamless"), -c["score"])):
         same_stem = [p for p in picked if p["stem"] == c["stem"]]
         if len(same_stem) >= CURATED_PER_STEM_CAP:
             continue

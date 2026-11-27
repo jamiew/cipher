@@ -7,6 +7,7 @@
 - Analyze Again with new stems now redoes lyrics and per-stem MIDI. Before, it kept the ones made from the old stems.
 - **+ similar** on a loop or phrase now cuts its neighbours on the bar grid first: the bars just before and after, and a half- and double-length version from the same bar line. Then two sound-alikes from elsewhere in the song.
 - Loops and phrases start just before their first hit. A cut on the bar line now moves onto the attack there, a couple of ms early, keeping its length. Drum loops that clipped the front of their first hit went from 60% to 5%.
+- Loops repeat seamlessly. Each one ends just before the next bar's hit, and its last few ms blend into the audio before its start, in Digitakt packs too. Drum loops whose length was off by more than 3 ms went from 67% to 12%, and flams at the loop point from 40% to 14%. Takes the song plays twice in a row now come first, which also picks the pattern's real length: 44% of loops and phrases are followed by the same pattern, up from about a third.
 - Works on a phone: the library, job page, song report, samples list and Digitakt packs fit a narrow screen with no sideways scroll. The samples list stacks each sample, and Digitakt packs keep Build Pack pinned to the bottom.
 - Easier with a keyboard and a screen reader: visible focus rings, named icon buttons, chords and lyric lines you can tab to, and play buttons that say whether they're playing.
 - Failed jobs drop off the library once their song has been analysed since.

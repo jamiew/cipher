@@ -118,8 +118,8 @@ def _compute_song_gain(stems: dict[str, np.ndarray], sr: int) -> tuple[float, fl
     return float(10 ** (gain_db / 20.0)), measured, gain_db, clamped
 
 
-def _apply_fade(y: np.ndarray, sr: int) -> np.ndarray:
-    n = int(sr * FADE_MS / 1000.0)
+def _apply_fade(y: np.ndarray, sr: int, fade_ms: float = FADE_MS) -> np.ndarray:
+    n = int(sr * fade_ms / 1000.0)
     if n <= 0 or y.shape[0] < 2 * n:
         return y
     ramp = np.linspace(0.0, 1.0, n, dtype=y.dtype)
@@ -208,11 +208,13 @@ def _fingerprint(chunk: np.ndarray, sr: int) -> np.ndarray:
 
 def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Path,
                  ctx: ChopCtx | None = None, stem: str = "", trim: bool = True,
-                 want_fingerprint: bool = True, grid_shift: float = 0.0) -> dict | None:
+                 want_fingerprint: bool = True, grid_shift: float = 0.0, fade_ms: float = FADE_MS,
+                 wrap_ms: float = 0.0, grid_len: float | None = None) -> dict | None:
     """Write a slice if it passes the silence gate. Returns manifest entry or None.
     Entry carries full provenance + audio stats; fingerprint stashed in `_fp` (not serialized).
-    `grid_shift`: how far the cut was moved off the beat grid (see write_on_grid); its
-    downbeats still count from the grid, so a bar that starts the cut sits at offset 0."""
+    For a cut moved off the beat grid (see write_on_grid), `grid_shift` and `grid_len` give its
+    span on the grid, and its downbeats count from there: a bar that starts the cut sits at
+    offset 0, and the bar line after its end isn't one of them."""
     s0 = max(0, int(start_s * sr))
     s1 = min(y.shape[0], int(end_s * sr))
     if s1 - s0 < int(sr * 0.02):  # < 20ms — too short
@@ -224,7 +226,11 @@ def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pat
     if trim:
         # short slices in any stem should be tightly trimmed too
         chunk, trimmed = _trim_preroll(chunk, sr, stem=stem, tight=(end_s - start_s) < SHORT_ONESHOT_SEC)
-    chunk = _apply_fade(chunk, sr)
+    n_wrap = int(sr * wrap_ms / 1000.0)
+    if n_wrap and s0 >= n_wrap and not trimmed:
+        chunk = loop_wrap(chunk, y[s0 - n_wrap:s0])  # it wraps seamlessly, so no edge fades
+    else:
+        chunk = _apply_fade(chunk, sr, fade_ms)
     # song-level loudness gain can push loud slices past full scale, and the
     # 16-bit write would hard-clip them; turn those down to -1 dBFS instead
     peak = float(np.max(np.abs(chunk))) if chunk.size else 0.0
@@ -266,7 +272,7 @@ def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pat
         if sec is not None:
             entry["section"] = sec
         grid_start = start_sec - grid_shift
-        dbs = ctx.downbeats_in(grid_start, grid_start + dur_sec)
+        dbs = ctx.downbeats_in(grid_start, grid_start + (dur_sec if grid_len is None else grid_len))
         if dbs:
             entry["downbeats_in_sample"] = [
                 {"offset_sec": round(o, 4), "offset_sample": int(round(o * sr)), "downbeat_idx": idx}
@@ -278,21 +284,52 @@ def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pat
     return entry
 
 
-GRID_SEARCH_SEC = 0.025  # a cut on the beat grid looks this far either side of its start for the hit there
-GRID_LEAD_SEC = 0.002    # and starts this much before the hit (on top of attack_start's 1 ms): early beats late
+GRID_SEARCH_SEC = 0.025  # a cut on the beat grid looks this far either side of each edge for the hit there
+GRID_LEAD_SEC = 0.002    # and starts this much before the hit (on top of the attack's 1 ms): early beats late
+GRID_FADE_MS = 1.0       # edge fades on a grid cut with no audio before it to wrap into: its edges sit just
+                         # before hits, so a long fade would eat the first hit and leave a dip at the loop point
+LOOP_WRAP_MS = 30.0      # a loop's last this-many ms blend into the audio just before its start (loop_wrap)
+DRUM_LOOP_WRAP_MS = 10.0  # shorter on drums: the blend sits between hits and keeps the kit dry
+
+
+def loop_wrap_ms(stem: str) -> float:
+    return DRUM_LOOP_WRAP_MS if stem == "drums" else LOOP_WRAP_MS
+
+
+def loop_wrap(span: np.ndarray, pre: np.ndarray) -> np.ndarray:
+    """`span` with its end blended into `pre`, the audio just before it starts, so played on a
+    loop the end flows into the start the way the song did: no dip and no click. A linear
+    blend: both sides are the same groove, so they add up like one signal."""
+    n = len(pre)
+    if n == 0 or len(span) <= 2 * n:
+        return span
+    ramp = np.linspace(0.0, 1.0, n, dtype=np.float32)
+    if span.ndim > 1:
+        ramp = ramp[:, None]
+    out = span.copy()
+    out[-n:] = span[-n:] * (1 - ramp) + pre * ramp
+    return out
 
 
 def write_on_grid(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Path,
                   ctx: ChopCtx | None = None, stem: str = "", want_fingerprint: bool = True) -> dict | None:
-    """Write a cut whose edges sit on the beat grid, moved as a whole so it starts just before
-    the attack of the hit at its start. The grid can land a few ms off the hits, and a loop
-    that starts late loses the front of its first hit. The length stays whole bars, and the
-    downbeats still count from the bar line, so Digitakt stretching lines up."""
-    from attacks import attack_start
+    """Write a cut whose edges sit on the beat grid, each moved to just before the attack of
+    the hit on that line. The grid can land a few ms off the hits: a cut that starts late
+    loses the front of its first hit, and one whose length isn't the real hit-to-hit time
+    drifts or flams when it loops. Ending just before the next bar's hit makes the loop
+    seamless. With no hit there (or one implausibly far off) the cut keeps the grid's length.
+    Downbeats still count from the bar line, so Digitakt stretching lines up."""
+    from attacks import find_attack
     mono = y if y.ndim == 1 else y.mean(axis=1)
-    shift = attack_start(mono, sr, start_s, back=GRID_SEARCH_SEC, ahead=GRID_SEARCH_SEC) - GRID_LEAD_SEC - start_s
-    return _write_slice(y, sr, start_s + shift, end_s + shift, path, ctx=ctx, stem=stem, trim=False,
-                        want_fingerprint=want_fingerprint, grid_shift=shift)
+    first = find_attack(mono, sr, start_s, back=GRID_SEARCH_SEC, ahead=GRID_SEARCH_SEC)
+    start = (start_s if first is None else first) - GRID_LEAD_SEC
+    length = end_s - start_s
+    nxt = find_attack(mono, sr, end_s, back=GRID_SEARCH_SEC, ahead=GRID_SEARCH_SEC)
+    if nxt is not None and abs(nxt - GRID_LEAD_SEC - start - length) <= GRID_SEARCH_SEC:
+        length = nxt - GRID_LEAD_SEC - start
+    return _write_slice(y, sr, start, start + length, path, ctx=ctx, stem=stem, trim=False,
+                        want_fingerprint=want_fingerprint, grid_shift=start - start_s, fade_ms=GRID_FADE_MS,
+                        wrap_ms=loop_wrap_ms(stem), grid_len=end_s - start_s)
 
 
 def _extend_tail(y_mono: np.ndarray, sr: int, start_sample: int, nominal_end: int,
