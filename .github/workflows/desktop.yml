@@ -3,6 +3,8 @@ name: Desktop
 # Builds the desktop app on each OS, runs the tests there, and launches the
 # built app once (--smoke) to check its first-run install and window.
 # Pushing a v* tag also attaches the builds to a draft GitHub release.
+# Builds are only uploaded as artifacts for tags and manual runs, and expire
+# after 7 days, so ordinary pushes don't fill the account's artifact storage.
 
 on:
   push:
@@ -50,12 +52,14 @@ jobs:
           cat "$CIPHER_HOME/cipher.log" 2>/dev/null || true
           exit $status
       - uses: actions/upload-artifact@v7
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
           name: cipher-${{ matrix.os }}
           path: |
             dist/*.zip
             dist/*.tar.gz
           if-no-files-found: error
+          retention-days: 7
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
