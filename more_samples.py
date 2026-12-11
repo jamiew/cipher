@@ -21,6 +21,7 @@ import json
 import os
 import random
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
@@ -55,7 +56,7 @@ LIKE_SOUNDALIKES = 2   # after a loop's or phrase's grid variations, this many t
 WHOLE_STEM_BARS = 2    # piece length when cutting a whole stem
 SAME_CUT_SEC = 0.05    # cuts whose start and end are both this close are the same cut
 DIG_BEATS = (4, 4, 8, 8, 16, 3, 5, 6, 7)  # mostly 1, 2 or 4 bars; now and then an odd length
-DIG_TRIES = 300       # random windows to try before a stem counts as fully dug
+DIG_TRIES = 300       # free windows to try before the rest of a stem counts as silent
 
 Span = tuple[float, float]
 
@@ -252,15 +253,16 @@ class _Cutter:
         count, so dead ends stay dug) and isn't silent. Whole bars start on a downbeat, so they
         can loop; odd lengths start on any beat, for weirder loops."""
         beats, downbeats = self.ctx.beats, set(self.ctx.downbeats)
-        for _ in range(DIG_TRIES):
-            n = rng.choice(DIG_BEATS)
-            if len(beats) <= n:
-                continue
-            i = rng.randrange(len(beats) - n)
+        # Every window that's still free, in a random order weighted like one draw of a length from
+        # DIG_BEATS and then a start beat, so a nearly dug stem still finds its last gaps.
+        share: Counter[int] = Counter(DIG_BEATS)
+        free = [(n, i) for n in share for i in range(len(beats) - n)
+                if not (n % 4 == 0 and beats[i] not in downbeats)
+                and not any(_overlaps((beats[i], beats[i + n]), t) for t in self.spans)]
+        free.sort(key=lambda w: rng.random() ** ((len(beats) - w[0]) / share[w[0]]), reverse=True)
+        for n, i in free[:DIG_TRIES]:
             start, end = beats[i], beats[i + n]
             bars = n // 4 if n % 4 == 0 else None
-            if (bars and start not in downbeats) or any(_overlaps((start, end), t) for t in self.spans):
-                continue
             rms = _rms_db(self.y, self.sr, start, end)
             if rms < MIN_RMS_DBFS:
                 continue
