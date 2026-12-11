@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Dig no longer says a stem is used up while it still has unsampled windows. It used to give up after 300 random tries, which missed the last few gaps in a well-dug stem.
+
 ## 2026-11-26
 
 - Cleaner stems. A Mel-Band RoFormer model now takes the vocals, and Demucs splits the rest. On the MUSDB18 test songs vocals are 2.9 dB cleaner, and drums, bass and other are cleaner too. Horn- or organ-led instrumentals can now leak into the vocal stem. Separation takes a few minutes per song instead of under one. Report: [docs/stems-and-grids.md](docs/stems-and-grids.md).
