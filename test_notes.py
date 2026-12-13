@@ -30,6 +30,15 @@ def test_noise_and_a_pitch_slide_get_no_note():
     assert notes.note_of(_tone(110.0, glide=2.0), SR) is None  # slides up an octave
 
 
+def test_a_long_one_shot_still_gets_a_note():
+    assert notes.wants_note({"mode": "oneshot", "stem": "drums", "dur_sec": 3.0})
+
+
+@pytest.mark.parametrize("trimmed, expected", [(1.0, True), (1.001, False), (0.0, False)])
+def test_the_trim_decides_whether_a_phrase_is_a_stab(trimmed, expected):
+    assert notes.wants_note({"mode": "phrase", "dur_sec": 3.0}, trimmed) is expected
+
+
 def test_only_hits_and_short_stabs_are_named():
     assert notes.wants_note({"mode": "oneshot", "stem": "drums", "dur_sec": 0.2})
     assert notes.wants_note({"mode": "phrase", "stem": "bass", "dur_sec": 0.6})
