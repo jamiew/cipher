@@ -141,7 +141,7 @@ phrase-dj benchmarked 12 grid methods against djay Pro on 1,171 songs. librosa, 
 - **Speed:** a song takes 2-4 minutes, up from about a minute. Separation went from about 3 s to 40 s per minute of song, almost all of it the RoFormer vocal pass (two overlapping passes on the GPU). The grid adds about 3 s.
 - **Downloads:** the vocal model is 913 MB (MIT, from Hugging Face) and Beat This! 81 MB. Both cache in `~/.cache/torch/hub/checkpoints`.
 - **Build:** beatgrid compiles from source, so the desktop app's first-launch install needs a Rust toolchain on every OS. That's the biggest packaging risk.
-- **Pins:** `bs-roformer==0.3.10` (later versions changed the layers and the weights don't load), and `setuptools<81`, because basic-pitch holds resampy at a version that imports `pkg_resources`.
+- **Pins:** `bs-roformer==0.3.10` (later versions changed the layers and the weights don't load). This report also pinned `setuptools<81` for basic-pitch's old resampy; that pin is gone now that Cipher overrides resampy to 0.4.3.
 - **Disk:** about the same per song as before. The old Demucs stems and the before-snapshot were deleted once this report was done.
 
 ## 4. Open questions

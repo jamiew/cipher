@@ -12,9 +12,11 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
+import pretty_midi
 import pytest
 import soundfile as sf
 
+import analyze
 import job_runner
 from chop import chop_stems
 from chop_strategies import CURATED_PER_STEM_CAP, DRUM_LOOP_CAP
@@ -183,6 +185,23 @@ def test_runner_retries_one_segmentation_fault(tmp_path, monkeypatch, retry_outc
     assert "retrying once with cached work" in log_file.read_text()
     if status == "error":
         assert job["error"] == "Analysis crashed with SIGSEGV after one automatic retry."
+
+
+def test_basic_pitch_transcribes_a_pitched_stem(tmp_path):
+    """Runs basic-pitch's ONNX model, the only one installed, on a held A3."""
+    sr = 44100
+    t = np.arange(3 * sr) / sr
+    harmonics = np.array([[1], [2], [3]])
+    tone = (np.sin(2 * np.pi * 220.0 * harmonics * t) / harmonics).sum(axis=0)
+    stem_dir = tmp_path / "stems"
+    stem_dir.mkdir()
+    sf.write(stem_dir / "piano.wav", (0.3 * tone).astype(np.float32), sr)
+
+    written = analyze.run_basic_pitch(stem_dir, tmp_path / "midi", bpm=120.0)
+
+    assert written == [tmp_path / "midi" / "piano_basic_pitch.mid"]
+    pitches = {note.pitch for inst in pretty_midi.PrettyMIDI(str(written[0])).instruments for note in inst.notes}
+    assert 57 in pitches
 
 
 def test_failed_directory_build_keeps_previous_output():

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Per-stem MIDI now uses basic-pitch's ONNX model on every OS. It writes the same notes as before, so Windows and Linux no longer install TensorFlow and macOS no longer installs coremltools. The first-launch download is smaller, and the security alerts for the old keras and protobuf are gone.
 - Dig no longer says a stem is used up while it still has unsampled windows. It used to give up after 300 random tries, which missed the last few gaps in a well-dug stem.
 
 ## 2026-11-26

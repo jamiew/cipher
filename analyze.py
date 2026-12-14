@@ -318,8 +318,6 @@ def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
         missing.append((stem, wav, midi_path))
 
     executable = Path(sys.executable).with_name("basic-pitch")
-    # pyproject pulls coremltools on macOS and tensorflow everywhere else
-    serialization = "coreml" if sys.platform == "darwin" else "tf"
     groups = [
         ([item for item in missing if item[0] == "bass"], ["--minimum-frequency", "30", "--maximum-frequency", "400"]),
         ([item for item in missing if item[0] != "bass"], []),
@@ -330,7 +328,8 @@ def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
     for group, extra in groups:
         if not group:
             continue
-        cmd = [str(executable), "--model-serialization", serialization, "--midi-tempo", f"{bpm:.2f}", *extra,
+        # onnxruntime is the only model runtime pyproject installs
+        cmd = [str(executable), "--model-serialization", "onnx", "--midi-tempo", f"{bpm:.2f}", *extra,
                str(out_dir), *(str(item[1]) for item in group)]
         running.append((subprocess.Popen(cmd), group))
     for proc, group in running:

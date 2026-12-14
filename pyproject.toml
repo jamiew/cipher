@@ -2,10 +2,9 @@
 name = "cipher"
 version = "0.1.1"
 description = "Songs → stems → key, chords, lyrics, MIDI and curated samples"
-# 3.11 pin is load-bearing: on macOS, basic-pitch on >=3.12 pulls tensorflow-macos,
-# which only ships cp311 wheels; on 3.11 it uses coremltools and needs no tensorflow
 requires-python = ">=3.11,<3.12"
 dependencies = [
+    # MIDI (analyze.py) runs basic-pitch's ONNX model; its tensorflow and coremltools requirements are overridden below
     "basic-pitch>=0.4.0",
     # beat grid (beats.py): Beat This! and beatgrid, pinned to the commits phrase-dj benchmarked; beatgrid builds with Rust
     "beat-this",
@@ -20,10 +19,9 @@ dependencies = [
     "matplotlib>=3.10.9",
     "mir-eval>=0.8",
     "muscriptor>=0.2.1",
+    "onnxruntime>=1.32.0",
     "pretty-midi>=0.2.11",
     "pyloudnorm>=0.2.0",
-    # resampy 0.4.2 (basic-pitch caps it) imports pkg_resources, which setuptools 81 dropped; torch can trigger that import
-    "setuptools<81",
     "soundfile>=0.13.1",
     "yt-dlp>=2026.3.17",
 ]
@@ -48,12 +46,16 @@ required-environments = [
     "sys_platform == 'win32' and platform_machine == 'AMD64'",
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
-# basic-pitch's tensorflow on Windows needs this; 0.31 is the last with Windows wheels
-# tensorflow>=2.15 keeps the resolver from trading tf down to 2.14 (built for numpy 1) to get numpy 2;
-# basic-pitch caps tensorflow <2.15.1, which holds keras at 2.15 and protobuf at 4.x
-constraint-dependencies = [
-    "tensorflow-io-gcs-filesystem<0.32 ; sys_platform == 'win32'",
-    "tensorflow>=2.15",
+# basic-pitch requires tensorflow (tensorflow-macos or coremltools on macOS) for its other model formats.
+# Its tensorflow caps keras at 2.15 and protobuf at 4.x. Cipher runs only the ONNX model, which writes the
+# same notes as the TensorFlow one, so the impossible marker keeps these out of the lock.
+# basic-pitch also caps resampy below 0.4.3, the first release that doesn't import pkg_resources;
+# it only uses resampy for sonification, which Cipher never calls.
+override-dependencies = [
+    "coremltools ; python_version < '3'",
+    "tensorflow ; python_version < '3'",
+    "tensorflow-macos ; python_version < '3'",
+    "resampy>=0.4.3",
 ]
 
 [tool.uv.sources]
