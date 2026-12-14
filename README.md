@@ -80,4 +80,4 @@ The project `.mcp.json` also loads the optional Digitakt and Digitone servers in
 - `exports/<pack>/` holds Digitakt packs and their zips.
 - The desktop app keeps all three in its own folder (see above).
 
-[PLAN.md](PLAN.md) covers how the pipeline works and what's next.
+[What's next](PLAN.md)
