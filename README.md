@@ -32,7 +32,7 @@ uv run python more_samples.py <song> more --stem bass  # cut a few more from one
 uv run python more_samples.py <song> dig             # cut one random unexplored window
 uv run python notes.py --all                         # name the note of every drum hit and stab
 uv run python refresh_samples.py --all               # re-cut every song
-make check                                           # lint and tests
+make check                                           # lint, format, type and test checks
 ```
 
 Both take a profile: pick it next to the link box, or pass `--profile`.
