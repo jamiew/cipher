@@ -50,13 +50,13 @@ from refresh_samples import ANALYSIS_ROOT, find_stem_dir, refresh
 
 ACTIONS = ("default", "more", "whole", "like", "dig", "at")
 AT_HIT_BACK_SEC = 0.3  # "at": the drum hit you just heard can start this long before the playhead
-MORE_COUNT = 4         # samples per "more" click; drums give 1 groove + 3 hits
-LIKE_COUNT = 4         # samples per "like" click on a hit or a vocal phrase
-LIKE_SOUNDALIKES = 2   # after a loop's or phrase's grid variations, this many that sound like it
-WHOLE_STEM_BARS = 2    # piece length when cutting a whole stem
-SAME_CUT_SEC = 0.05    # cuts whose start and end are both this close are the same cut
+MORE_COUNT = 4  # samples per "more" click; drums give 1 groove + 3 hits
+LIKE_COUNT = 4  # samples per "like" click on a hit or a vocal phrase
+LIKE_SOUNDALIKES = 2  # after a loop's or phrase's grid variations, this many that sound like it
+WHOLE_STEM_BARS = 2  # piece length when cutting a whole stem
+SAME_CUT_SEC = 0.05  # cuts whose start and end are both this close are the same cut
 DIG_BEATS = (4, 4, 8, 8, 16, 3, 5, 6, 7)  # mostly 1, 2 or 4 bars; now and then an odd length
-DIG_TRIES = 300       # free windows to try before the rest of a stem counts as silent
+DIG_TRIES = 300  # free windows to try before the rest of a stem counts as silent
 
 Span = tuple[float, float]
 
@@ -84,9 +84,14 @@ def _same_cut(a: Span, b: Span) -> bool:
     return abs(a[0] - b[0]) < SAME_CUT_SEC and abs(a[1] - b[1]) < SAME_CUT_SEC
 
 
-def _take(cands: Iterable[dict], taken: list[Span], write: Callable[[dict], dict | None],
-          limit: int | None, clash: Callable[[Span, Span], bool] = _overlaps,
-          keep: Callable[[dict, list[dict]], bool] | None = None) -> list[dict]:
+def _take(
+    cands: Iterable[dict],
+    taken: list[Span],
+    write: Callable[[dict], dict | None],
+    limit: int | None,
+    clash: Callable[[Span, Span], bool] = _overlaps,
+    keep: Callable[[dict, list[dict]], bool] | None = None,
+) -> list[dict]:
     """Write candidates in order until `limit` are written, skipping any that clash with a
     span in `taken` (which grows as samples are written) or that `keep` rejects."""
     entries: list[dict] = []
@@ -105,8 +110,7 @@ def _take(cands: Iterable[dict], taken: list[Span], write: Callable[[dict], dict
     return entries
 
 
-def _windows(stem: str, y: np.ndarray, sr: int, downbeats: list[float], out_root: Path,
-             bars: int) -> list[dict]:
+def _windows(stem: str, y: np.ndarray, sr: int, downbeats: list[float], out_root: Path, bars: int) -> list[dict]:
     """Every `bars`-long window that isn't silent, in song order, with its feature row
     (`feat`), how typical it is of the stem (`centrality`) and whether its start lands on
     an onset (`on_onset`)."""
@@ -118,21 +122,35 @@ def _windows(stem: str, y: np.ndarray, sr: int, downbeats: list[float], out_root
             if rms[i] < MIN_RMS_DBFS:
                 continue
             start, end = downbeats[i], downbeats[i + bars]
-            cands.append({
-                "stem": stem, "start": start, "end": end, "rms_db": float(rms[i]), "trim": False,
-                "feat": Fn[i], "centrality": float(centrality[i]), "on_onset": bool(ok[i]),
-                "path": out_root / ("loops" if drums else "phrases") / f"{bars}bar"
-                        / f"{i+1:04d}_bar{i+1:04d}_{start:.3f}.wav",
-                "extra": {"mode": "loop" if drums else "phrase", "bars": bars,
-                          "onset_align_ms": round(float(dist[i]) * 1000.0, 1) if np.isfinite(dist[i]) else None},
-            })
+            cands.append(
+                {
+                    "stem": stem,
+                    "start": start,
+                    "end": end,
+                    "rms_db": float(rms[i]),
+                    "trim": False,
+                    "feat": Fn[i],
+                    "centrality": float(centrality[i]),
+                    "on_onset": bool(ok[i]),
+                    "path": out_root
+                    / ("loops" if drums else "phrases")
+                    / f"{bars}bar"
+                    / f"{i + 1:04d}_bar{i + 1:04d}_{start:.3f}.wav",
+                    "extra": {
+                        "mode": "loop" if drums else "phrase",
+                        "bars": bars,
+                        "onset_align_ms": round(float(dist[i]) * 1000.0, 1) if np.isfinite(dist[i]) else None,
+                    },
+                }
+            )
     return cands
 
 
 def _hits(y: np.ndarray, sr: int, out_root: Path) -> list[dict]:
     """Drum hits with a real transient, strongest first."""
-    cands = [c for c in _drum_hit_candidates(y, sr)
-             if c["feat"] is not None and c["transient_db"] >= MIN_DRUM_TRANSIENT_DB]
+    cands = [
+        c for c in _drum_hit_candidates(y, sr) if c["feat"] is not None and c["transient_db"] >= MIN_DRUM_TRANSIENT_DB
+    ]
     for c in cands:
         c["path"] = out_root / "oneshots" / f"more_t{c['start']:.3f}_{{ms}}ms.wav"
     return cands
@@ -146,7 +164,7 @@ def _span_feats(y: np.ndarray, sr: int, spans: list[Span]) -> np.ndarray:
     F = np.zeros((len(spans), mfcc.shape[0]), dtype=np.float32)
     for k, (a, b) in enumerate(spans):
         f0 = int(a * sr) // hop
-        F[k] = mfcc[:, f0:max(f0 + 1, int(b * sr) // hop)].mean(axis=1)
+        F[k] = mfcc[:, f0 : max(f0 + 1, int(b * sr) // hop)].mean(axis=1)
     F -= F.mean(axis=0)
     return F / (np.linalg.norm(F, axis=1, keepdims=True) + 1e-9)
 
@@ -184,18 +202,23 @@ class _Cutter:
             def distinct(c: dict, picked: list[dict]) -> bool:
                 return all(np.linalg.norm(c["feat"] - p["feat"]) >= DRUM_HIT_MIN_DISTANCE for p in picked)
 
-            return entries + _take(_hits(self.y, self.sr, self.out_root), self.hits, self.write_hit,
-                                   MORE_COUNT - len(entries), keep=distinct)
+            return entries + _take(
+                _hits(self.y, self.sr, self.out_root),
+                self.hits,
+                self.write_hit,
+                MORE_COUNT - len(entries),
+                keep=distinct,
+            )
         if self.stem == "vocals":
-            return _take(_vocal_candidates(self.y, self.sr, self.out_root), self.spans,
-                         self.write_span, MORE_COUNT)
+            return _take(_vocal_candidates(self.y, self.sr, self.out_root), self.spans, self.write_span, MORE_COUNT)
 
         def ranked() -> Iterator[dict]:
             # the patterns curate_song ranks, then any other bar, loudest first (built only if needed)
-            yield from sorted(_musical_candidates(self.stem, self.y, self.sr, self.ctx.downbeats, self.out_root),
-                              key=lambda c: (c["one_off"], -c["own_score"]))
-            yield from sorted((c for c in self.windows(WHOLE_STEM_BARS) if c["on_onset"]),
-                              key=lambda c: -c["rms_db"])
+            yield from sorted(
+                _musical_candidates(self.stem, self.y, self.sr, self.ctx.downbeats, self.out_root),
+                key=lambda c: (c["one_off"], -c["own_score"]),
+            )
+            yield from sorted((c for c in self.windows(WHOLE_STEM_BARS) if c["on_onset"]), key=lambda c: -c["rms_db"])
 
         return _take(ranked(), self.spans, self.write_span, MORE_COUNT)
 
@@ -216,9 +239,8 @@ class _Cutter:
         t0 = float(target["start_sec"])
         t1 = t0 + float(target["dur_sec"])
         if mode == "oneshot" and self.stem == "drums":
-            want = _drum_hit_features(self.y[int(t0 * self.sr):int(t1 * self.sr)], self.sr)
-            hits = sorted(_hits(self.y, self.sr, self.out_root),
-                          key=lambda c: float(np.linalg.norm(c["feat"] - want)))
+            want = _drum_hit_features(self.y[int(t0 * self.sr) : int(t1 * self.sr)], self.sr)
+            hits = sorted(_hits(self.y, self.sr, self.out_root), key=lambda c: float(np.linalg.norm(c["feat"] - want)))
             return _take(hits, self.hits, self.write_hit, LIKE_COUNT)
         if mode in ("loop", "phrase"):
             bars = int(target.get("bars") or 1)
@@ -256,9 +278,13 @@ class _Cutter:
         # Every window that's still free, in a random order weighted like one draw of a length from
         # DIG_BEATS and then a start beat, so a nearly dug stem still finds its last gaps.
         share: Counter[int] = Counter(DIG_BEATS)
-        free = [(n, i) for n in share for i in range(len(beats) - n)
-                if not (n % 4 == 0 and beats[i] not in downbeats)
-                and not any(_overlaps((beats[i], beats[i + n]), t) for t in self.spans)]
+        free = [
+            (n, i)
+            for n in share
+            for i in range(len(beats) - n)
+            if not (n % 4 == 0 and beats[i] not in downbeats)
+            and not any(_overlaps((beats[i], beats[i + n]), t) for t in self.spans)
+        ]
         free.sort(key=lambda w: rng.random() ** ((len(beats) - w[0]) / share[w[0]]), reverse=True)
         for n, i in free[:DIG_TRIES]:
             start, end = beats[i], beats[i + n]
@@ -266,9 +292,15 @@ class _Cutter:
             rms = _rms_db(self.y, self.sr, start, end)
             if rms < MIN_RMS_DBFS:
                 continue
-            c = {"stem": self.stem, "start": start, "end": end, "rms_db": rms, "trim": False,
-                 "path": self.out_root / "dug" / f"t{start:.3f}_{n}beats.wav",
-                 "extra": {"mode": "loop" if bars and self.stem == "drums" else "phrase", "bars": bars, "beats": n}}
+            c = {
+                "stem": self.stem,
+                "start": start,
+                "end": end,
+                "rms_db": rms,
+                "trim": False,
+                "path": self.out_root / "dug" / f"t{start:.3f}_{n}beats.wav",
+                "extra": {"mode": "loop" if bars and self.stem == "drums" else "phrase", "bars": bars, "beats": n},
+            }
             if (entry := self.write_span(c)) is not None:
                 return [entry]
         return []
@@ -279,14 +311,20 @@ class _Cutter:
         around t (vocals). Overlapping what's already there is fine; the very same cut isn't."""
         entries: list[dict] = []
         if self.stem == "drums":
-            hits = [c for c in _hits(self.y, self.sr, self.out_root)
-                    if t - AT_HIT_BACK_SEC <= c["start"] <= t + SAME_CUT_SEC]
+            hits = [
+                c
+                for c in _hits(self.y, self.sr, self.out_root)
+                if t - AT_HIT_BACK_SEC <= c["start"] <= t + SAME_CUT_SEC
+            ]
             if hits:
                 latest = max(hits, key=lambda c: c["start"])
                 entries += _take([latest], self.hits, self.write_hit, 1, clash=_same_cut)
         if self.stem == "vocals":
-            around = [c for c in _vocal_candidates(self.y, self.sr, self.out_root)
-                      if c["start"] <= t + SAME_CUT_SEC and c["end"] >= t]
+            around = [
+                c
+                for c in _vocal_candidates(self.y, self.sr, self.out_root)
+                if c["start"] <= t + SAME_CUT_SEC and c["end"] >= t
+            ]
             entries += _take(around[:1], self.spans, self.write_span, 1, clash=_same_cut)
         bar = max((d for d in self.ctx.downbeats if d <= t + SAME_CUT_SEC), default=None)
         if bar is not None:
@@ -296,8 +334,9 @@ class _Cutter:
         return entries
 
 
-def add_samples(slug: str, action: str, stem: str | None = None, file: str | None = None,
-                at: float | None = None) -> list[dict]:
+def add_samples(
+    slug: str, action: str, stem: str | None = None, file: str | None = None, at: float | None = None
+) -> list[dict]:
     """Run one action on one song and append what it cuts to the song's sample index.
     `default` replaces the samples with the usual curated set from every stem (for songs
     whose first chop never ran); `more` and `whole` need a stem; `like` needs a sample file;

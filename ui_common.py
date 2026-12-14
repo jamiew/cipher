@@ -148,7 +148,7 @@ html.cx-inactive .cx-bar,html.cx-inactive .cx-side{--ink:#a3a6b0;--tint:#a3a6b0}
 # 16px line glyphs in the spirit of SF Symbols
 _ICONS = {
     "Library": '<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/>'
-               '<rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>',
+    '<rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>',
     "Samples": '<path d="M2 8h1M5 5v6M8 2v12M11 5v6M14 8h-1"/>',
     "Digitakt Packs": '<path d="M8 1.8 14 5v6l-6 3.2L2 11V5z"/><path d="M2 5l6 3.2L14 5M8 8.2V14"/>',
     "song": '<path d="M6 12.5V3.5l7-1.5v9"/><circle cx="4.5" cy="12.5" r="1.8"/><circle cx="11.5" cy="11" r="1.8"/>',
@@ -427,8 +427,9 @@ def _link_text(label: str) -> str:
     return f'{first}<span class="cx-wide"> {rest}</span>' if rest else first
 
 
-def nav_bar(here: str, shell: str | None = None, recent: list[tuple[str, str]] | None = None,
-            subtitle: str | None = None) -> str:
+def nav_bar(
+    here: str, shell: str | None = None, recent: list[tuple[str, str]] | None = None, subtitle: str | None = None
+) -> str:
     """The shared chrome plus keyboard shortcuts. In a browser: back button, a breadcrumb
     on sub-pages, and links. In the desktop app (`shell` names the OS: mac, windows or
     linux) a macOS-style sidebar with the app's areas and `recent` songs (title, url),
@@ -436,40 +437,54 @@ def nav_bar(here: str, shell: str | None = None, recent: list[tuple[str, str]] |
     The subtitle element is always there (empty hides it) so pages can update it live."""
     keys = _KEYS_STYLE + _KEYS_SCRIPT
     if shell:
+
         def row(label: str, href: str, icon: str, current: bool, cls: str = "") -> str:
-            return (f'<a class="{cls}" href="{html.escape(href, quote=True)}"{" aria-current=page" if current else ""}>'
-                    f'{_icon(icon)}<span>{html.escape(label)}</span></a>')
+            return (
+                f'<a class="{cls}" href="{html.escape(href, quote=True)}"{" aria-current=page" if current else ""}>'
+                f"{_icon(icon)}<span>{html.escape(label)}</span></a>"
+            )
+
         areas = "".join(row(label, href, label, label == here) for label, href in _NAV_LINKS)
         songs = "".join(row(title, url, "song", title == here, "cx-song") for title, url in recent or [])
         drag = "pywebview-drag-region" if shell == "mac" else ""
         # a div, not <aside>: pages style their own <aside> (the Digitakt pack panel)
         # no header over the areas, like Music and Finder's top items
-        side = (f'<div class="cx-side {drag}" role="navigation" aria-label="Sidebar">{areas}'
-                + (f'<h3>Recent</h3>{songs}' if songs else "") + '</div>')
+        side = (
+            f'<div class="cx-side {drag}" role="navigation" aria-label="Sidebar">{areas}'
+            + (f"<h3>Recent</h3>{songs}" if songs else "")
+            + "</div>"
+        )
         mod = "⌘" if shell == "mac" else "Ctrl+"
         # pywebview drags the window from elements with this class (see desktop.py); only
         # the macOS window lacks a normal title bar to drag
-        return (f'{_BAR_STYLE}{side}<nav class="cx-bar {drag}" aria-label="Toolbar">'
-                f'<button class="cx-toggle" type="button" title="Hide Sidebar" aria-label="Sidebar">{_icon("sidebar")}</button>'
-                f'<button class="cx-back" type="button" title="Back ({mod}[)" aria-label="Back">{_icon("back")}</button>'
-                f'<button class="cx-fwd" type="button" title="Forward ({mod}])" aria-label="Forward">{_icon("forward")}</button>'
-                f'<div class="cx-title {drag}"><span class="cx-name">{html.escape(here)}</span>'
-                f'<span class="cx-subtitle">{html.escape(subtitle or "")}</span></div>'
-                '<div class="cx-search"></div>'
-                f'<a class="cx-add" href="/" title="Analyze a song ({mod}O for a file)" aria-label="Analyze a song">{_icon("add")}</a>'
-                f'</nav>{_BAR_SCRIPT}{keys}')
+        return (
+            f'{_BAR_STYLE}{side}<nav class="cx-bar {drag}" aria-label="Toolbar">'
+            f'<button class="cx-toggle" type="button" title="Hide Sidebar" aria-label="Sidebar">{_icon("sidebar")}</button>'
+            f'<button class="cx-back" type="button" title="Back ({mod}[)" aria-label="Back">{_icon("back")}</button>'
+            f'<button class="cx-fwd" type="button" title="Forward ({mod}])" aria-label="Forward">{_icon("forward")}</button>'
+            f'<div class="cx-title {drag}"><span class="cx-name">{html.escape(here)}</span>'
+            f'<span class="cx-subtitle">{html.escape(subtitle or "")}</span></div>'
+            '<div class="cx-search"></div>'
+            f'<a class="cx-add" href="/" title="Analyze a song ({mod}O for a file)" aria-label="Analyze a song">{_icon("add")}</a>'
+            f"</nav>{_BAR_SCRIPT}{keys}"
+        )
     # the links already mark the app's areas, so the crumb only names pages below them
     areas = {label for label, _ in _NAV_LINKS}
-    crumb = (f'<span class="cx-wide"><a href="/">library</a> /</span><span class="cx-here">{html.escape(here)}</span>'
-             if here not in areas else "")
+    crumb = (
+        f'<span class="cx-wide"><a href="/">library</a> /</span><span class="cx-here">{html.escape(here)}</span>'
+        if here not in areas
+        else ""
+    )
     links = "".join(
         f'<a href="{href}"{" aria-current=page" if label == here else ""}>{_link_text(label)}</a>'
         for label, href in _NAV_LINKS
     )
-    return (f'{_NAV_STYLE}<nav class="cx-nav" aria-label="Site">'
-            f'<button class="cx-back" type="button" title="Back (⌘[)" hidden>‹ back</button>'
-            f'<div class="cx-crumb">{crumb}</div><div class="cx-links">{links}</div></nav>'
-            f'{_NAV_SCRIPT}{keys}')
+    return (
+        f'{_NAV_STYLE}<nav class="cx-nav" aria-label="Site">'
+        f'<button class="cx-back" type="button" title="Back (⌘[)" hidden>‹ back</button>'
+        f'<div class="cx-crumb">{crumb}</div><div class="cx-links">{links}</div></nav>'
+        f"{_NAV_SCRIPT}{keys}"
+    )
 
 
 # Upload labels that say nothing about the song: "(Official Audio)", "[HD]" and so on.

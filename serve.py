@@ -141,12 +141,21 @@ def _queue_job(src: str, is_url: bool, profile: str) -> str:
     # store a short label for the jobs table — file basename for local analyses
     label = src if is_url else Path(src).name
     job = {
-        "id": jid, "url": label, "src": src, "is_url": is_url,
+        "id": jid,
+        "url": label,
+        "src": src,
+        "is_url": is_url,
         "profile": profile,
         "source_key": source_key,
-        "status": "queued", "log": str(log_path), "events": str(events_path),
-        "stage": "queued", "progress": 0,
-        "started": time.time(), "pid": None, "child_pid": None, "rc": None,
+        "status": "queued",
+        "log": str(log_path),
+        "events": str(events_path),
+        "stage": "queued",
+        "progress": 0,
+        "started": time.time(),
+        "pid": None,
+        "child_pid": None,
+        "rc": None,
     }
     _persist_job(job)
     print(f"  [job {jid}] queued · {label} · log → {log_path.relative_to(ROOT)}")
@@ -165,12 +174,16 @@ def _queue_job(src: str, is_url: bool, profile: str) -> str:
         def reap() -> None:
             proc.wait()
             RUNNER_PIDS.pop(jid, None)
+
         threading.Thread(target=reap, daemon=True).start()
     except Exception as e:
-        job.update({
-            "status": "error", "error": f"Could not start the job runner: {e}",
-            "ended": time.time(),
-        })
+        job.update(
+            {
+                "status": "error",
+                "error": f"Could not start the job runner: {e}",
+                "ended": time.time(),
+            }
+        )
         _persist_job(job)
     return jid
 
@@ -193,7 +206,7 @@ def cancel_job(jid: str) -> dict | None:
     # reread: the runner may have saved a final status before it stopped
     try:
         job = json.loads(job_path(JOBS_DIR, jid).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         pass
     if job.get("status") != "done":
         job.pop("error", None)
@@ -238,7 +251,6 @@ def import_audio_file(src: Path, profile: str = "standard") -> str:
     return _queue_job(str(src), False, profile)
 
 
-
 def _tail(path: Path, n: int = 12) -> str:
     """Return the last n lines of a log file. Empty string if the file is missing."""
     if not path.exists():
@@ -256,11 +268,15 @@ def _tail(path: Path, n: int = 12) -> str:
     except Exception:
         return ""
 
+
 # hot-reload a sibling module when its source changes, so edits to
 # analyze.py show up without restarting the server
 _module_mtimes: dict[str, float] = {}
+
+
 def _fresh_module(name: str):
     import importlib
+
     mod = importlib.import_module(name)
     try:
         mt = (CODE_ROOT / f"{name}.py").stat().st_mtime
@@ -396,12 +412,24 @@ JOB_BANNER = r"""  ___ ___ ___ _  _ ___ ___
 
 # pipeline stages in order, as analyze.py reports them, with the label the job page shows
 JOB_STAGES = (
-    ("download", "Download audio"), ("stems", "Split into stems"), ("audio", "Measure loudness"),
-    ("music", "Find key and beat grid"), ("chords", "Detect chords"), ("midi", "Transcribe MIDI"),
-    ("samples", "Cut samples"), ("lyrics", "Transcribe lyrics"), ("report", "Build report"),
+    ("download", "Download audio"),
+    ("stems", "Split into stems"),
+    ("audio", "Measure loudness"),
+    ("music", "Find key and beat grid"),
+    ("chords", "Detect chords"),
+    ("midi", "Transcribe MIDI"),
+    ("samples", "Cut samples"),
+    ("lyrics", "Transcribe lyrics"),
+    ("report", "Build report"),
 )
-JOB_SUBTITLES = {"queued": "Analyzing…", "running": "Analyzing…", "done": "Finished",
-                 "error": "Failed", "interrupted": "Failed", "canceled": "Canceled"}
+JOB_SUBTITLES = {
+    "queued": "Analyzing…",
+    "running": "Analyzing…",
+    "done": "Finished",
+    "error": "Failed",
+    "interrupted": "Failed",
+    "canceled": "Canceled",
+}
 
 
 def _job_title(job: dict) -> str:
@@ -415,7 +443,7 @@ def _job_title(job: dict) -> str:
     try:
         with open(job["log"], encoding="utf-8", errors="replace") as log:
             head = log.read(65536)
-    except (OSError, KeyError):
+    except OSError, KeyError:
         head = ""
     m = re.search(r"^→ (?:saved|analyzing): (.+)$", head, re.M)
     return display_title(Path(m.group(1).strip()).stem) if m else "YouTube link"
@@ -541,7 +569,7 @@ def render_job_log(job: dict) -> str:
 <header class="head">
   <div>
     <h1 class="page-title"><span id="name">{html.escape(title)}</span><span class="badge" id="badge"></span></h1>
-    <div class="dev">Job <code>{job['id']}</code> · PID <span id="pid">–</span> · Log <code>{html.escape(str(log_label))}</code></div>
+    <div class="dev">Job <code>{job["id"]}</code> · PID <span id="pid">–</span> · Log <code>{html.escape(str(log_label))}</code></div>
   </div>
   <pre class="banner" aria-hidden="true">{html.escape(JOB_BANNER)}</pre>
 </header>
@@ -556,7 +584,7 @@ def render_job_log(job: dict) -> str:
 <details id="logbox"><summary>Show Log</summary><pre id="log">Loading…</pre></details>
 </main>
 <script>
-const jid = {json.dumps(job['id'])};
+const jid = {json.dumps(job["id"])};
 const STAGES = {json.dumps(JOB_STAGES)};
 const SUBTITLES = {json.dumps(JOB_SUBTITLES)};
 const $ = (id) => document.getElementById(id);
@@ -693,9 +721,10 @@ def _git_sha() -> str:
     if not (CODE_ROOT / ".git").exists():
         return ""
     try:
-        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=CODE_ROOT, capture_output=True,
-                              text=True, timeout=2).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
+        return subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=CODE_ROOT, capture_output=True, text=True, timeout=2
+        ).stdout.strip()
+    except OSError, subprocess.SubprocessError:
         return ""
 
 
@@ -736,7 +765,7 @@ def _mast_info(port: int, n_songs: int) -> str:
     files, size = _library_files()
     home = str(Path.home())
     data = str(ROOT)
-    data = "~" + data[len(home):] if data.startswith(home) else data
+    data = "~" + data[len(home) :] if data.startswith(home) else data
     lines = [
         f"cipher {APP_VERSION}" + (f" · {GIT_SHA}" if GIT_SHA else ""),
         f"python {platform.python_version()} · {sys.platform} {platform.machine()}",
@@ -752,9 +781,11 @@ def _songs_label(n: int) -> str:
 
 
 # "Analyze again" glyph over a song's artwork: a clockwise arrow
-_REANALYZE_ICON = ('<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" '
-                   'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
-                   '<path d="M13 8a5 5 0 1 1-1.46-3.54"/><path d="M12 1.8v3h-3"/></svg>')
+_REANALYZE_ICON = (
+    '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" '
+    'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M13 8a5 5 0 1 1-1.46-3.54"/><path d="M12 1.8v3h-3"/></svg>'
+)
 
 
 def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
@@ -763,10 +794,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
     active_jobs = [j for j in jobs if j.get("status") in ACTIVE_STATUSES]
     # Finished songs are in the library, so the jobs row shows only running jobs and the
     # latest failure per source. A retry that worked or was canceled hides older failures.
-    seen_sources = {
-        j.get("source_key") or _source_key(j.get("src", j.get("url", "")))
-        for j in active_jobs
-    }
+    seen_sources = {j.get("source_key") or _source_key(j.get("src", j.get("url", ""))) for j in active_jobs}
     # when each source was last analysed, so a failure fixed since (by a later run or the CLI) drops off
     analysed: dict[str, float] = {}
     for s in songs:
@@ -803,14 +831,14 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
                 f'are kept as the older version, and each starred one gets a new version too." data-confirm-ok="Analyze">'
                 f'<input type="hidden" name="src" value="{html.escape(s["input"], quote=True)}">'
                 f'<button type="submit" title="Analyze Again" aria-label="Analyze again">{_REANALYZE_ICON}</button>'
-                f'</form>'
+                f"</form>"
             )
         sub = f"{_sharp(s['key'])} · {s['bpm']:.0f} BPM · {_fmt_mss(s['duration'])}"
         song_cards += f"""
-    <div class="song-card" data-title="{html.escape(s['title'].lower(), quote=True)}">
-      <a class="song-link" href="{html.escape(s['report'], quote=True)}">
+    <div class="song-card" data-title="{html.escape(s["title"].lower(), quote=True)}">
+      <a class="song-link" href="{html.escape(s["report"], quote=True)}">
         <div class="cover">{cover_html}</div>
-        <div class="title">{html.escape(s['title'])}</div>
+        <div class="title">{html.escape(s["title"])}</div>
         <div class="song-sub">{html.escape(sub)}</div>
       </a>
       {reanalyze_html}
@@ -829,15 +857,22 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
                 meta = stage_labels.get(j.get("stage") or "", "Starting") + "…"
             else:
                 meta = "Failed"
-            progress = (f'<div class="job-progress"><span style="width:{int(j.get("progress", 0) or 0)}%"></span></div>'
-                        if live else "")
-            return (f'<a class="job-card {"running" if live else "err"}" href="/jobs/{j["id"]}" title="{html.escape(name, quote=True)}">'
-                    f'<span class="job-name"><i class="job-dot"></i>{html.escape(name)}</span>'
-                    f'<span class="job-meta">{html.escape(meta)}</span>{progress}</a>')
+            progress = (
+                f'<div class="job-progress"><span style="width:{int(j.get("progress", 0) or 0)}%"></span></div>'
+                if live
+                else ""
+            )
+            return (
+                f'<a class="job-card {"running" if live else "err"}" href="/jobs/{j["id"]}" title="{html.escape(name, quote=True)}">'
+                f'<span class="job-name"><i class="job-dot"></i>{html.escape(name)}</span>'
+                f'<span class="job-meta">{html.escape(meta)}</span>{progress}</a>'
+            )
 
         cards = "".join(render_card(j) for j in [*active_jobs, *failed_recent])
-        jobs_html = (f'<section class="jobs"><div class="sec-head"><h2 class="small">Recent Jobs</h2></div>'
-                     f'<div class="job-row">{cards}</div></section>')
+        jobs_html = (
+            f'<section class="jobs"><div class="sec-head"><h2 class="small">Recent Jobs</h2></div>'
+            f'<div class="job-row">{cards}</div></section>'
+        )
 
     suggestion_cards = "".join(
         f'<form method="POST" action="/analyze">'
@@ -847,14 +882,24 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
         for genre, title, url in SUGGESTIONS
     )
     empty = (
-        '<p class="empty">No songs yet. Paste a YouTube link, choose an audio file, or try one of these.</p>'
-        f'<div class="suggestions">{suggestion_cards}</div>'
-    ) if not songs else ""
+        (
+            '<p class="empty">No songs yet. Paste a YouTube link, choose an audio file, or try one of these.</p>'
+            f'<div class="suggestions">{suggestion_cards}</div>'
+        )
+        if not songs
+        else ""
+    )
     n_label = _songs_label(len(songs))
     # the app's toolbar names the page, so the developer readout only shows in a browser
     mast_info = "" if _shell_os() else f'<pre class="mast-info">{_mast_info(port, len(songs))}</pre>'
-    search = ('<input type="search" class="lib-search" data-toolbar-search data-shortcut="filter" '
-              'placeholder="Search" aria-label="Search the library">') if songs else ""
+    search = (
+        (
+            '<input type="search" class="lib-search" data-toolbar-search data-shortcut="filter" '
+            'placeholder="Search" aria-label="Search the library">'
+        )
+        if songs
+        else ""
+    )
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cipher · music analysis library</title>
@@ -1026,7 +1071,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
 
 {jobs_html}
 
-<div class="sec-head lib-head{'' if songs else ' none'}">
+<div class="sec-head lib-head{"" if songs else " none"}">
   <h2 class="page-title">Library</h2>
   <span class="count page-title">{n_label}</span>
   <h2 class="small app-only">Recently Added</h2>
@@ -1041,7 +1086,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
 </div>
 <script>
   // refresh while jobs run so they show progress, but never over a URL or search being typed, or an upload
-  if ({('true' if active_jobs else 'false')}) setInterval(() => {{
+  if ({("true" if active_jobs else "false")}) setInterval(() => {{
     const search = document.querySelector('[data-toolbar-search]');
     if (!document.querySelector('.new-form input[type=url]').value && !document.querySelector('.new-form.busy')
         && !(search && search.value)) location.reload();
@@ -2225,7 +2270,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def _read_json(self, length: int) -> dict | None:
         try:
             data = json.loads(self.rfile.read(length).decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except UnicodeDecodeError, json.JSONDecodeError:
             return None
         return data if isinstance(data, dict) else None
 
@@ -2244,18 +2289,31 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if "trim" in changes:  # a new trim may make a stab: name its note, or clear the old one
             import notes  # lazy: pulls in librosa
+
             mark["note"] = notes.label_trim(ROOT / "analysis", str(data["song"]), str(data["file"]))
         # the note the sample shows now: its trim's, or the one the chop found
-        note = mark.get("note") if mark.get("trim") else marks.load_sample(
-            ROOT / "analysis", str(data["song"]), str(data["file"])).get("note")
-        self._send_json(200, {"star": bool(mark.get("star")), "dropped": bool(mark.get("drop")),
-                              "trim": mark.get("trim"), "chain": mark.get("chain"), "note": note})
+        note = (
+            mark.get("note")
+            if mark.get("trim")
+            else marks.load_sample(ROOT / "analysis", str(data["song"]), str(data["file"])).get("note")
+        )
+        self._send_json(
+            200,
+            {
+                "star": bool(mark.get("star")),
+                "dropped": bool(mark.get("drop")),
+                "trim": mark.get("trim"),
+                "chain": mark.get("chain"),
+                "note": note,
+            },
+        )
 
     def _get_chain_wav(self) -> None:
         """?song=&file=&model=: the sample as a Digitakt Slice machine file, from its saved
         trim and chain, as a download named like "drum loop 1bar 129bpm chain 16 slices.wav"."""
         import digitakt  # lazy: pulls in librosa
         import soundfile as sf
+
         q = parse_qs(urlsplit(self.path).query)
         model = q.get("model", ["digitakt2"])[0]
         try:
@@ -2276,7 +2334,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         name = f"{digitakt.label(sample, digitakt.loop_plan(sample))} chain {n} slices.wav"
         self.send_response(200)
         self.send_header("Content-Type", "audio/wav")
-        self.send_header("Content-Disposition", f"attachment; filename=\"{name}\"")
+        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -2296,6 +2354,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self._send_json(404, {"error": "The stem for this sample is gone"})
             return None
         import soundfile as sf
+
         info = sf.info(str(stem))
         t0 = float(sample.get("start_sec") or 0)
         trim = marks.load(ROOT / "analysis").get(marks.key(sample["song"], sample["file"]), {}).get("trim")
@@ -2309,12 +2368,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         sample, stem, a, b = region
         import soundfile as sf
+
         if not wav:
             t0 = float(sample.get("start_sec") or 0)
             beats = [round(t - t0, 4) for t in marks.song_beats(ROOT / "analysis", sample["song"]) if a <= t <= b]
             q = urlsplit(self.path).query
-            self._send_json(200, {"wav_url": f"/api/samples/region.wav?{q}", "start": round(a - t0, 4),
-                                  "end": round(b - t0, 4), "dur": float(sample.get("dur_sec") or 0), "beats": beats})
+            self._send_json(
+                200,
+                {
+                    "wav_url": f"/api/samples/region.wav?{q}",
+                    "start": round(a - t0, 4),
+                    "end": round(b - t0, 4),
+                    "dur": float(sample.get("dur_sec") or 0),
+                    "beats": beats,
+                },
+            )
             return
         sr = sf.info(str(stem)).samplerate
         y, _ = sf.read(str(stem), start=int(a * sr), stop=int(b * sr), dtype="int16", always_2d=True)
@@ -2330,6 +2398,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def _digitakt_post(self, length: int) -> None:
         import digitakt  # lazy: pulls in librosa
+
         data = self._read_json(length)
         if data is None:
             self._send_json(400, {"error": "Request body must be a JSON object"})
@@ -2342,9 +2411,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 slices = data.get("slices_per_bar", 0)
                 if not isinstance(slices, int) or isinstance(slices, bool):
                     raise ValueError("slices_per_bar must be a number")
-                pack = digitakt.build_pack(str(data.get("name") or ""), items, str(data.get("model") or ""),
-                                           ROOT / "analysis", ROOT / "exports",
-                                           chain_hits=data.get("chain_hits") is True, slices_per_bar=slices)
+                pack = digitakt.build_pack(
+                    str(data.get("name") or ""),
+                    items,
+                    str(data.get("model") or ""),
+                    ROOT / "analysis",
+                    ROOT / "exports",
+                    chain_hits=data.get("chain_hits") is True,
+                    slices_per_bar=slices,
+                )
                 pack["zip_url"] = "/exports/" + quote(pack["zip"])
                 self._send_json(200, pack)
                 return
@@ -2353,11 +2428,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._send_json(409, {"error": "No Digitakt found. Connect it over USB and close Elektron Transfer."})
                 return
             if self.path == "/api/digitakt/send-sample":
-                self._send_json(200, digitakt.send_sample(str(data.get("song") or ""), str(data.get("file") or ""),
-                                                          device, ROOT / "analysis", ROOT / "exports"))
+                self._send_json(
+                    200,
+                    digitakt.send_sample(
+                        str(data.get("song") or ""),
+                        str(data.get("file") or ""),
+                        device,
+                        ROOT / "analysis",
+                        ROOT / "exports",
+                    ),
+                )
                 return
-            self._send_json(200, digitakt.send_pack(str(data.get("pack") or ""), device, ROOT / "exports",
-                                                    force=data.get("force") is True))
+            self._send_json(
+                200,
+                digitakt.send_pack(
+                    str(data.get("pack") or ""), device, ROOT / "exports", force=data.get("force") is True
+                ),
+            )
         except ValueError as e:
             self._send_json(400, {"error": str(e)})
         except Exception as e:  # show audio or elektroid failures on the page, not a bare 500
@@ -2375,7 +2462,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # surface as broken-pipe / connection-reset; harmless but spams the traceback log otherwise
         try:
             super().handle_one_request()
-        except (BrokenPipeError, ConnectionResetError):
+        except BrokenPipeError, ConnectionResetError:
             self.close_connection = True
 
     def do_GET(self):
@@ -2395,8 +2482,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path.split("?", 1)[0] == "/api/status":
             jobs = _refresh_jobs()
             public_jobs = [
-                {key: value for key, value in job.items()
-                 if key not in {"src", "log", "events", "traceback"}}
+                {key: value for key, value in job.items() if key not in {"src", "log", "events", "traceback"}}
                 | {"report_url": _job_report_url(job)}
                 # a link's song name shows up once it's downloaded, so the job page asks again
                 | ({"title": _job_title(job)} if job.get("status") in ACTIVE_STATUSES else {})
@@ -2453,8 +2539,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path.startswith("/api/mtime"):
             # poor-man HMR: report mtimes of every file that can affect rendered
             # output so the browser can reload when any of them changes
-            paths = [CODE_ROOT / "analyze.py", CODE_ROOT / "serve.py", CODE_ROOT / "chop.py",
-                     CODE_ROOT / "report_template.html", CODE_ROOT / "digitakt.html"]
+            paths = [
+                CODE_ROOT / "analyze.py",
+                CODE_ROOT / "serve.py",
+                CODE_ROOT / "chop.py",
+                CODE_ROOT / "report_template.html",
+                CODE_ROOT / "digitakt.html",
+            ]
             mt = max((p.stat().st_mtime for p in paths if p.exists()), default=0)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -2499,6 +2590,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/api/digitakt/samples":
             import digitakt  # lazy: pulls in librosa
+
             rows, titles, beats = [], {}, {}
             for row in _aggregate_samples()["samples"]:
                 slug = row["song_slug"]
@@ -2508,11 +2600,34 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 # label and length as the pack will cut it, trim included
                 cut = marks.trimmed(row, row["trim"], beats[slug]) if row["trim"] else row
                 loop = digitakt.loop_plan(cut)
-                rows.append({k: row.get(k) for k in ("song_slug", "file", "audio_url", "stem", "mode", "bpm", "key",
-                                                     "section", "star", "dropped", "trim", "chain", "origin",
-                                                     "like_of", "note")}
-                            | {"dur_sec": cut.get("dur_sec"), "song_title": titles[slug],
-                               "label": digitakt.label(cut, loop), "loop": bool(loop)})
+                rows.append(
+                    {
+                        k: row.get(k)
+                        for k in (
+                            "song_slug",
+                            "file",
+                            "audio_url",
+                            "stem",
+                            "mode",
+                            "bpm",
+                            "key",
+                            "section",
+                            "star",
+                            "dropped",
+                            "trim",
+                            "chain",
+                            "origin",
+                            "like_of",
+                            "note",
+                        )
+                    }
+                    | {
+                        "dur_sec": cut.get("dur_sec"),
+                        "song_title": titles[slug],
+                        "label": digitakt.label(cut, loop),
+                        "loop": bool(loop),
+                    }
+                )
             self._send_json(200, {"samples": rows})
             return
         if self.path.startswith("/api/samples/region?"):
@@ -2526,6 +2641,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/api/digitakt/status":
             import digitakt
+
             self._send_json(200, digitakt.find_device())
             return
         if self.path.startswith("/assets/"):
@@ -2607,7 +2723,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             info = json.loads((report_path.parent / "analysis.json").read_text())
             title = display_title(Path(info["input"]).stem)
             subtitle = f"{_sharp(info['key']['key'])} · {info['bpm']:.0f} BPM · {_fmt_mss(info['duration_sec'])}"
-        except (OSError, ValueError, KeyError, TypeError):
+        except OSError, ValueError, KeyError, TypeError:
             title = report_path.parent.name
         html = _with_chrome(html, title, subtitle)
         data = html.encode("utf-8")
@@ -2641,7 +2757,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if html:
                     report_path.write_text(html)
                     os.utime(report_path, None)
-                    print(f"  [hmr] {rel} regenerated in {time.perf_counter()-t_total:.2f}s (reload={t_reload*1000:.0f}ms, render={t_render*1000:.0f}ms)")
+                    print(
+                        f"  [hmr] {rel} regenerated in {time.perf_counter() - t_total:.2f}s (reload={t_reload * 1000:.0f}ms, render={t_render * 1000:.0f}ms)"
+                    )
         except Exception as e:
             print(f"  [hmr] regenerate failed: {e}")
 
@@ -2767,9 +2885,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not isinstance(params, dict):
                 raise ValueError("Expected a JSON object")
             from more_samples import add_samples  # lazy: pulls in librosa
+
             with MORE_SAMPLES_LOCK:
-                rows = add_samples(str(params.get("song", "")), str(params.get("action", "")),
-                                   stem=params.get("stem"), file=params.get("file"), at=params.get("at"))
+                rows = add_samples(
+                    str(params.get("song", "")),
+                    str(params.get("action", "")),
+                    stem=params.get("stem"),
+                    file=params.get("file"),
+                    at=params.get("at"),
+                )
         except (ValueError, FileNotFoundError) as exc:
             self._send_json(400, {"error": str(exc)})
             return
@@ -2794,8 +2918,7 @@ def _refresh_stale_reports():
     or the report template. Mirrors the per-request HMR path but eagerly,
     so reports aren't served stale just because nobody happened to visit them yet."""
     try:
-        stale = [p for p in ROOT.glob("analysis/*/report.html")
-                 if p.stat().st_mtime < _report_sources_mtime(p.parent)]
+        stale = [p for p in ROOT.glob("analysis/*/report.html") if p.stat().st_mtime < _report_sources_mtime(p.parent)]
     except FileNotFoundError:
         return
     if not stale:
@@ -2813,7 +2936,7 @@ def _refresh_stale_reports():
                 os.utime(p, None)
         except Exception as e:
             print(f"  [refresh] {p.parent.name}: {e}")
-    print(f"  [refresh] done in {time.perf_counter()-t0:.1f}s")
+    print(f"  [refresh] done in {time.perf_counter() - t0:.1f}s")
 
 
 def start_server(port: int) -> ThreadedServer:

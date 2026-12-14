@@ -52,6 +52,7 @@ def process_exists(pid: int | None) -> bool:
     if sys.platform == "win32":
         # os.kill(pid, 0) sends Ctrl+C on Windows, so ask the kernel instead
         import ctypes
+
         kernel32 = ctypes.windll.kernel32
         handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not handle:
@@ -74,6 +75,7 @@ def stop_process_group(pid: int, timeout: float = 5.0) -> None:
     SIGKILL if anything is still there after `timeout` seconds."""
     if sys.platform == "win32":
         import subprocess
+
         # no process groups: taskkill /T takes the runner's process tree down
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, check=False)
         return
@@ -125,7 +127,7 @@ def _latest_event(path: Path, skip: frozenset[str] = frozenset()) -> dict | None
 def _load_one(path: Path) -> dict | None:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         return None
     return value if isinstance(value, dict) and value.get("id") else None
 

@@ -30,11 +30,19 @@ def _song(tmp_path: Path, lyric: str) -> Path:
     out = tmp_path / "analysis" / "test-song-abc123"
     out.mkdir(parents=True)
     alts = [{"key": k, "score": c} for k, c in (("A minor", 0.6), ("C major", 0.5), ("E minor", 0.4), ("D minor", 0.3))]
-    (out / "analysis.json").write_text(json.dumps({
-        "input": str(src), "duration_sec": 4.0, "bpm": 120.0, "n_beats": 8, "n_chord_segments": 0,
-        "key": {"key": "A minor", "confidence": 0.6, "alternatives": alts},
-        "stems_dir": str(stems),
-    }))
+    (out / "analysis.json").write_text(
+        json.dumps(
+            {
+                "input": str(src),
+                "duration_sec": 4.0,
+                "bpm": 120.0,
+                "n_beats": 8,
+                "n_chord_segments": 0,
+                "key": {"key": "A minor", "confidence": 0.6, "alternatives": alts},
+                "stems_dir": str(stems),
+            }
+        )
+    )
     (out / "beats.txt").write_text("\n".join(f"{i * 0.5:.3f}" for i in range(8)))
     (out / "lyrics.json").write_text(json.dumps([{"start": 0.5, "end": 2.0, "text": lyric}]))
     return out
@@ -57,13 +65,23 @@ def test_report_fills_every_placeholder_and_keeps_its_data_script_intact(tmp_pat
 
 def test_chords_sit_over_the_word_sung_when_they_start(tmp_path):
     out = _song(tmp_path, "hello there world")
-    words = [{"w": "hello", "start": 0.5, "end": 0.9}, {"w": "there", "start": 0.9, "end": 1.4},
-             {"w": "world", "start": 1.4, "end": 2.0}]
-    (out / "lyrics.json").write_text(json.dumps([{"start": 0.5, "end": 2.0, "text": "hello there world", "words": words}]))
-    (out / "chords.json").write_text(json.dumps([
-        {"start": 0.0, "end": 0.9, "chord": "C"}, {"start": 0.9, "end": 1.9, "chord": "G"},
-        {"start": 1.9, "end": 4.0, "chord": "C"},
-    ]))
+    words = [
+        {"w": "hello", "start": 0.5, "end": 0.9},
+        {"w": "there", "start": 0.9, "end": 1.4},
+        {"w": "world", "start": 1.4, "end": 2.0},
+    ]
+    (out / "lyrics.json").write_text(
+        json.dumps([{"start": 0.5, "end": 2.0, "text": "hello there world", "words": words}])
+    )
+    (out / "chords.json").write_text(
+        json.dumps(
+            [
+                {"start": 0.0, "end": 0.9, "chord": "C"},
+                {"start": 0.9, "end": 1.9, "chord": "G"},
+                {"start": 1.9, "end": 4.0, "chord": "C"},
+            ]
+        )
+    )
     html = analyze.render_report_from_cache(out)
     assert html is not None
     over_there = re.search(r'<span class="ls-w"[^>]*><span class="ls-over">(.*?)</span>there</span>', html)
@@ -83,8 +101,11 @@ def test_sections_playing_the_same_loop_group_even_rotated_and_with_flicker():
     a = _chords([("Am", 2), ("F", 2), ("C", 2), ("Dm", 0.3), ("G", 2)] * 3)
     b = _chords([("F", 2), ("C", 2), ("G", 2), ("Am", 2)] * 3, t=30.0)
     c = _chords([("E", 4), ("B", 4), ("E", 4)], t=60.0)
-    sections = [{"label": "A", "start": 0, "end": 25}, {"label": "B", "start": 30, "end": 54},
-                {"label": "C", "start": 60, "end": 72}]
+    sections = [
+        {"label": "A", "start": 0, "end": 25},
+        {"label": "B", "start": 30, "end": 54},
+        {"label": "C", "start": 60, "end": 72},
+    ]
     groups = analyze._section_progressions(sections, a + b + c, 72.0)
     assert [(g["sections"], g["chords"], g["loops"]) for g in groups] == [
         ([0, 1], ["Am", "F", "C", "G"], True),

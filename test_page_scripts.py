@@ -41,8 +41,17 @@ def test_page_scripts_parse(server, path, tmp_path):  # noqa: F811
 
 
 def test_job_page_scripts_parse(server, tmp_path):  # noqa: F811
-    save_job(server.root / ".jobs", {"id": "abcd1234", "src": str(server.root / "media/a.mp3"), "is_url": False,
-                                     "status": "running", "log": str(server.root / ".jobs/abcd1234.log"), "started": 1.0})
+    save_job(
+        server.root / ".jobs",
+        {
+            "id": "abcd1234",
+            "src": str(server.root / "media/a.mp3"),
+            "is_url": False,
+            "status": "running",
+            "log": str(server.root / ".jobs/abcd1234.log"),
+            "started": 1.0,
+        },
+    )
     status, _, body = request(server, "GET", "/jobs/abcd1234")
     assert status == 200
     assert_scripts_parse(body.decode(), "job", tmp_path)

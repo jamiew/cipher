@@ -23,8 +23,8 @@ from pathlib import Path
 import marks
 from fs_utils import atomic_build_directory
 
-SAME_SPOT_SEC = 0.06    # a new cut whose edges are this close to a kept one covers the same spot
-MATCH_BEAT_SEC = 0.06   # a kept loop's edge this close to a new beat moves onto it
+SAME_SPOT_SEC = 0.06  # a new cut whose edges are this close to a kept one covers the same spot
+MATCH_BEAT_SEC = 0.06  # a kept loop's edge this close to a new beat moves onto it
 
 
 def generation(row: dict) -> int:
@@ -35,8 +35,7 @@ def _kept(mark: dict) -> bool:
     return bool(mark.get("star") or mark.get("trim") or mark.get("chain"))
 
 
-def rebuild(song_dir: Path, cut: Callable[[Path], Path], stem_dir: Path, beats: list[float],
-            analysis: dict) -> Path:
+def rebuild(song_dir: Path, cut: Callable[[Path], Path], stem_dir: Path, beats: list[float], analysis: dict) -> Path:
     """Cut a new generation of samples into song_dir/samples with `cut(staging)` (which
     writes staging/index.json and returns its path), carry the marked samples over, and
     swap it in. Returns the new index path."""
@@ -53,8 +52,9 @@ def rebuild(song_dir: Path, cut: Callable[[Path], Path], stem_dir: Path, beats: 
     return index_path
 
 
-def carry_over(song_dir: Path, staging: Path, stem_dir: Path, beats: list[float],
-               analysis: dict) -> list[tuple[str, str]]:
+def carry_over(
+    song_dir: Path, staging: Path, stem_dir: Path, beats: list[float], analysis: dict
+) -> list[tuple[str, str]]:
     """Tag the fresh cut in `staging` as the next generation, copy in the marked samples
     from the current one and cut new versions of the starred ones. Returns (old file, new
     file) pairs for the marks to follow once staging is swapped in."""
@@ -64,7 +64,7 @@ def carry_over(song_dir: Path, staging: Path, stem_dir: Path, beats: list[float]
     fresh: list[dict] = index.get("samples", [])
     try:
         old_rows: list[dict] = json.loads(old_path.read_text()).get("samples", [])
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         old_rows = []
     gen = max((generation(r) for r in old_rows), default=0) + 1
     for r in fresh:
@@ -92,8 +92,16 @@ def carry_over(song_dir: Path, staging: Path, stem_dir: Path, beats: list[float]
     return renames
 
 
-def _recut(song_dir: Path, staging: Path, starred: list[dict], fresh: list[dict], stem_dir: Path,
-           beats: list[float], analysis: dict, gen: int) -> list[dict]:
+def _recut(
+    song_dir: Path,
+    staging: Path,
+    starred: list[dict],
+    fresh: list[dict],
+    stem_dir: Path,
+    beats: list[float],
+    analysis: dict,
+    gen: int,
+) -> list[dict]:
     """A new-generation version of each starred sample: an existing fresh cut of the same
     spot when there is one, else a new cut on the new grid (hits start at their attack)."""
     if not starred:
@@ -117,9 +125,16 @@ def _recut(song_dir: Path, staging: Path, starred: list[dict], fresh: list[dict]
     out: list[dict] = []
     for old in starred:
         s, e = float(old["start_sec"]), float(old["start_sec"]) + float(old["dur_sec"])
-        twin = next((f for f in fresh if f.get("stem") == old.get("stem")
-                     and abs(float(f["start_sec"]) - s) <= SAME_SPOT_SEC
-                     and abs(float(f["start_sec"]) + float(f["dur_sec"]) - e) <= SAME_SPOT_SEC), None)
+        twin = next(
+            (
+                f
+                for f in fresh
+                if f.get("stem") == old.get("stem")
+                and abs(float(f["start_sec"]) - s) <= SAME_SPOT_SEC
+                and abs(float(f["start_sec"]) + float(f["dur_sec"]) - e) <= SAME_SPOT_SEC
+            ),
+            None,
+        )
         if twin is not None:
             twin["recut_of"] = old["file"]
             continue
@@ -131,16 +146,26 @@ def _recut(song_dir: Path, staging: Path, starred: list[dict], fresh: list[dict]
         rel = f"{old['stem']}/recut/t{s:.3f}_{int((e - s) * 1000)}ms.wav"
         if old.get("mode") == "oneshot":
             ns = attack_start(y, sr, s)
-            entry = _write_slice(y, sr, ns, clean_end(y, sr, ns, e + (ns - s)), staging / rel, ctx=ctx,
-                                 stem=old["stem"], trim=False, want_fingerprint=False)
+            entry = _write_slice(
+                y,
+                sr,
+                ns,
+                clean_end(y, sr, ns, e + (ns - s)),
+                staging / rel,
+                ctx=ctx,
+                stem=old["stem"],
+                trim=False,
+                want_fingerprint=False,
+            )
         elif old.get("mode") in ("loop", "phrase"):
             # onto the new grid, then onto the hit there, like a fresh cut
             ns = on_beat(s) or s
             ne = on_beat(e) or e + (ns - s)
             entry = write_on_grid(y, sr, ns, ne, staging / rel, ctx=ctx, stem=old["stem"], want_fingerprint=False)
         else:
-            entry = _write_slice(y, sr, s, e, staging / rel, ctx=ctx, stem=old["stem"], trim=False,
-                                 want_fingerprint=False)
+            entry = _write_slice(
+                y, sr, s, e, staging / rel, ctx=ctx, stem=old["stem"], trim=False, want_fingerprint=False
+            )
         if entry is None:
             continue
         entry["file"] = rel

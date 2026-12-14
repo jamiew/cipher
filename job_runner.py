@@ -29,11 +29,13 @@ def main(job_file: str) -> int:
     save_job(jobs_dir, job)
 
     env = os.environ.copy()
-    env.update({
-        "PYTHONUNBUFFERED": "1",
-        "CIPHER_JOB_ID": job["id"],
-        "CIPHER_EVENT_LOG": str(events_path),
-    })
+    env.update(
+        {
+            "PYTHONUNBUFFERED": "1",
+            "CIPHER_JOB_ID": job["id"],
+            "CIPHER_EVENT_LOG": str(events_path),
+        }
+    )
 
     try:
         with log_path.open("w", encoding="utf-8", buffering=1) as log:
@@ -44,8 +46,11 @@ def main(job_file: str) -> int:
             # same interpreter, not ./analyze.sh: no bash on Windows, and the
             # desktop app's code folder isn't where analysis/ should land
             command = [
-                sys.executable, str(CODE_ROOT / "analyze.py"), job["src"],
-                "--profile", profile,
+                sys.executable,
+                str(CODE_ROOT / "analyze.py"),
+                job["src"],
+                "--profile",
+                profile,
             ]
             retried_native_crash = False
             for attempt in (1, 2):

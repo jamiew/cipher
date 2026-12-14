@@ -22,12 +22,12 @@ import marks
 from fs_utils import DATA_ROOT
 
 SR = 22050
-STAB_MAX_SEC = 1.0        # a non-drum sample this short is a stab
-MIN_VOICED = 0.5          # at least half the frames must have a pitch
-MIN_STEADY = 0.75         # share of pitched frames within half a semitone of the median pitch
-MIN_CONFIDENCE = 0.2      # pYIN's average confidence over the pitched frames (drums read low)
-FMIN = 32.0               # just under C1: the lowest 808s and kicks
-DRUM_FMAX = 600.0         # drum fundamentals sit below this (kicks, toms, 808s)
+STAB_MAX_SEC = 1.0  # a non-drum sample this short is a stab
+MIN_VOICED = 0.5  # at least half the frames must have a pitch
+MIN_STEADY = 0.75  # share of pitched frames within half a semitone of the median pitch
+MIN_CONFIDENCE = 0.2  # pYIN's average confidence over the pitched frames (drums read low)
+FMIN = 32.0  # just under C1: the lowest 808s and kicks
+DRUM_FMAX = 600.0  # drum fundamentals sit below this (kicks, toms, 808s)
 NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 
@@ -68,6 +68,7 @@ def note_of(y: np.ndarray, sr: int, drums: bool = False) -> dict | None:
 def note_for_span(stem: Path, start: float, end: float, drums: bool = False) -> dict | None:
     """The note of [start, end) seconds of a stem file."""
     import soundfile as sf
+
     sr = sf.info(str(stem)).samplerate
     y, _ = sf.read(str(stem), start=max(0, int(start * sr)), stop=int(end * sr), dtype="float32", always_2d=True)
     return note_of(y, sr, drums) if len(y) else None

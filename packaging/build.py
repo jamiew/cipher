@@ -122,11 +122,16 @@ def build_dev_app(version: str) -> Path:
     app = ROOT / ".build" / "Cipher.app"
     contents = app / "Contents"
     launcher = contents / "MacOS" / "Cipher"
-    script = (f"#!/bin/sh\n# runs the checkout this bundle was built from\n"
-              f"cd {shlex.quote(str(ROOT))} && exec {shlex.quote(sys.executable)} desktop.py \"$@\"\n")
+    script = (
+        f"#!/bin/sh\n# runs the checkout this bundle was built from\n"
+        f'cd {shlex.quote(str(ROOT))} && exec {shlex.quote(sys.executable)} desktop.py "$@"\n'
+    )
     inputs = (ROOT / "assets" / "icon.png", Path(__file__))
-    fresh = launcher.exists() and launcher.read_text() == script and \
-        launcher.stat().st_mtime >= max(p.stat().st_mtime for p in inputs)
+    fresh = (
+        launcher.exists()
+        and launcher.read_text() == script
+        and launcher.stat().st_mtime >= max(p.stat().st_mtime for p in inputs)
+    )
     if not fresh:
         shutil.rmtree(app, ignore_errors=True)
         (contents / "MacOS").mkdir(parents=True)
@@ -142,7 +147,9 @@ def build_dev_app(version: str) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build the desktop app for this OS into dist/.")
-    parser.add_argument("--dev", action="store_true", help="macOS: build .build/Cipher.app for this checkout and print its path")
+    parser.add_argument(
+        "--dev", action="store_true", help="macOS: build .build/Cipher.app for this checkout and print its path"
+    )
     args = parser.parse_args()
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     if args.dev:

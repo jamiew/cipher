@@ -27,37 +27,39 @@ from telemetry import emit
 from ui_common import FAVICON_SVG, display_title
 
 matplotlib.use("Agg")
-plt.rcParams.update({
-    "font.family": "sans-serif",
-    "font.sans-serif": ["Helvetica Neue", "Helvetica", "Arial", "DejaVu Sans"],
-    "font.size": 9,
-    "axes.edgecolor": "#c9cbd3",
-    "axes.linewidth": 0.6,
-    "axes.labelcolor": "#6b6f7b",
-    "axes.labelsize": 9,
-    "xtick.color": "#8a8e9a",
-    "ytick.color": "#8a8e9a",
-    "xtick.labelsize": 8,
-    "ytick.labelsize": 8,
-    "xtick.major.width": 0.6,
-    "ytick.major.width": 0.6,
-    "xtick.major.size": 3,
-    "ytick.major.size": 3,
-    "text.color": "#1d1d1f",
-    "axes.titlesize": 10,
-    "axes.titleweight": "semibold",
-    "axes.titlecolor": "#1d1d1f",
-    "axes.titlelocation": "left",
-    "axes.spines.top": False,
-    "axes.spines.right": False,
-})
+plt.rcParams.update(
+    {
+        "font.family": "sans-serif",
+        "font.sans-serif": ["Helvetica Neue", "Helvetica", "Arial", "DejaVu Sans"],
+        "font.size": 9,
+        "axes.edgecolor": "#c9cbd3",
+        "axes.linewidth": 0.6,
+        "axes.labelcolor": "#6b6f7b",
+        "axes.labelsize": 9,
+        "xtick.color": "#8a8e9a",
+        "ytick.color": "#8a8e9a",
+        "xtick.labelsize": 8,
+        "ytick.labelsize": 8,
+        "xtick.major.width": 0.6,
+        "ytick.major.width": 0.6,
+        "xtick.major.size": 3,
+        "ytick.major.size": 3,
+        "text.color": "#1d1d1f",
+        "axes.titlesize": 10,
+        "axes.titleweight": "semibold",
+        "axes.titlecolor": "#1d1d1f",
+        "axes.titlelocation": "left",
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+    }
+)
 
 # put bundled ffmpeg on PATH so subprocesses (demucs, basic-pitch, beatgrid's decode) find it
 os.environ["PATH"] = os.path.dirname(imageio_ffmpeg.get_ffmpeg_exe()) + os.pathsep + os.environ["PATH"]
 
 SR = 22050  # librosa default; fine for analysis
 STEM_NAMES = separate.STEM_NAMES
-PIPELINE_CACHE_VERSION = 3   # 3: RoFormer vocals, beatgrid / Beat This! grid
+PIPELINE_CACHE_VERSION = 3  # 3: RoFormer vocals, beatgrid / Beat This! grid
 
 
 def _source_signature(path: Path) -> dict:
@@ -66,8 +68,7 @@ def _source_signature(path: Path) -> dict:
 
 
 def _complete_stem_cache(path: Path) -> bool:
-    return all((path / f"{stem}.wav").is_file() and (path / f"{stem}.wav").stat().st_size > 44
-               for stem in STEM_NAMES)
+    return all((path / f"{stem}.wav").is_file() and (path / f"{stem}.wav").stat().st_size > 44 for stem in STEM_NAMES)
 
 
 def load_audio(path, sr: int = SR, mono: bool = True):
@@ -77,10 +78,21 @@ def load_audio(path, sr: int = SR, mono: bool = True):
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     channels = 1 if mono else 2
     cmd = [
-        ffmpeg, "-v", "error", "-nostdin", "-y",
-        "-i", str(path),
-        "-f", "f32le", "-acodec", "pcm_f32le",
-        "-ar", str(sr), "-ac", str(channels),
+        ffmpeg,
+        "-v",
+        "error",
+        "-nostdin",
+        "-y",
+        "-i",
+        str(path),
+        "-f",
+        "f32le",
+        "-acodec",
+        "pcm_f32le",
+        "-ar",
+        str(sr),
+        "-ac",
+        str(channels),
         "pipe:1",
     ]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
@@ -88,6 +100,7 @@ def load_audio(path, sr: int = SR, mono: bool = True):
     if not mono and channels == 2:
         y = y.reshape(-1, 2).T
     return y, sr
+
 
 PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -135,7 +148,7 @@ def run_stems(input_path: Path, stems_dir: Path) -> Path:
             if json.loads(manifest_path.read_text()).get("source") == signature:
                 print(f"  [skip] complete stem cache at {expected}")
                 return expected
-        except (OSError, json.JSONDecodeError):
+        except OSError, json.JSONDecodeError:
             pass
     if expected.exists():
         shutil.rmtree(expected)
@@ -160,7 +173,11 @@ def detect_key(y: np.ndarray, sr: int) -> dict:
         correlations.append((PITCH_CLASSES[i] + " minor", minr))
     correlations.sort(key=lambda x: x[1], reverse=True)
     best, score = correlations[0]
-    return {"key": best, "confidence": float(score), "alternatives": [{"key": k, "score": float(s)} for k, s in correlations[:5]]}
+    return {
+        "key": best,
+        "confidence": float(score),
+        "alternatives": [{"key": k, "score": float(s)} for k, s in correlations[:5]],
+    }
 
 
 # 24 chord templates (12 major + 12 minor) as 12-d chroma vectors
@@ -232,7 +249,9 @@ def bass_to_midi(bass_wav: Path, out_midi: Path, bpm: float = 120.0) -> int:
     for i, n in enumerate(midi_notes):
         if n != cur_note:
             if cur_note > 0 and (times[i] - cur_start) > 0.08:  # >80ms threshold to filter glitches
-                inst.notes.append(pretty_midi.Note(velocity=90, pitch=int(cur_note), start=cur_start, end=float(times[i])))
+                inst.notes.append(
+                    pretty_midi.Note(velocity=90, pitch=int(cur_note), start=cur_start, end=float(times[i]))
+                )
             cur_note = int(n) if n > 0 else -1
             cur_start = float(times[i])
     if cur_note > 0:
@@ -257,13 +276,19 @@ def transcribe_vocals(vocals_wav: Path, out_dir: Path) -> list[dict] | None:
         try:
             subprocess.run(
                 [
-                    "whisperkit-cli", "transcribe",
-                    "--audio-path", str(vocals_wav),
+                    "whisperkit-cli",
+                    "transcribe",
+                    "--audio-path",
+                    str(vocals_wav),
                     "--word-timestamps",
                     "--skip-special-tokens",
-                    "--download-model-path", str(models),
-                    "--download-tokenizer-path", str(models),
-                    "--report", "--report-path", str(out_dir),
+                    "--download-model-path",
+                    str(models),
+                    "--download-tokenizer-path",
+                    str(models),
+                    "--report",
+                    "--report-path",
+                    str(out_dir),
                 ],
                 check=True,
                 capture_output=True,
@@ -288,8 +313,11 @@ def parse_whisper(json_path: Path) -> list[dict]:
         text = re.sub(r"^[#\s]+", "", text)
         if not text:
             continue
-        words = [{"w": w["word"].strip(), "start": float(w["start"]), "end": float(w["end"])}
-                 for w in s.get("words") or [] if w.get("word", "").strip()]
+        words = [
+            {"w": w["word"].strip(), "start": float(w["start"]), "end": float(w["end"])}
+            for w in s.get("words") or []
+            if w.get("word", "").strip()
+        ]
         if words:
             words[0]["w"] = re.sub(r"^[#\s]+", "", words[0]["w"]) or words[0]["w"]
         segments.append({"start": float(s["start"]), "end": float(s["end"]), "text": text, "words": words})
@@ -329,8 +357,16 @@ def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
         if not group:
             continue
         # onnxruntime is the only model runtime pyproject installs
-        cmd = [str(executable), "--model-serialization", "onnx", "--midi-tempo", f"{bpm:.2f}", *extra,
-               str(out_dir), *(str(item[1]) for item in group)]
+        cmd = [
+            str(executable),
+            "--model-serialization",
+            "onnx",
+            "--midi-tempo",
+            f"{bpm:.2f}",
+            *extra,
+            str(out_dir),
+            *(str(item[1]) for item in group),
+        ]
         running.append((subprocess.Popen(cmd), group))
     for proc, group in running:
         if proc.wait() != 0:
@@ -424,7 +460,9 @@ def _detect_song_sections(y: np.ndarray, sr: int, n_sections: int = 8) -> list[d
         duration = librosa.get_duration(y=y, sr=sr)
         edges = [max(0.0, float(t) - NUDGE_S) for t in bound_times] + [duration]
         labels = [chr(ord("A") + i) for i in range(len(edges) - 1)]
-        return [{"start": float(edges[i]), "end": float(edges[i + 1]), "label": labels[i]} for i in range(len(edges) - 1)]
+        return [
+            {"start": float(edges[i]), "end": float(edges[i + 1]), "label": labels[i]} for i in range(len(edges) - 1)
+        ]
     except Exception:
         return []
 
@@ -444,7 +482,15 @@ def _chord_progression_summary(merged: list[dict], beat_dur: float) -> list[dict
     for c in merged:
         dur = c["end"] - c["start"]
         beats = max(1, round(dur / beat_dur))
-        summary.append({"chord": c["chord"], "start": c["start"], "duration": dur, "beats": beats, "notes": _chord_to_notes(c["chord"])})
+        summary.append(
+            {
+                "chord": c["chord"],
+                "start": c["start"],
+                "duration": dur,
+                "beats": beats,
+                "notes": _chord_to_notes(c["chord"]),
+            }
+        )
     return summary
 
 
@@ -489,9 +535,10 @@ def _section_progressions(sections: list[dict], prog: list[dict], duration: floa
         chords, loops = _section_chords(prog, s["start"], s["end"])
         if not chords:
             continue
-        key = (min(tuple(chords[k:] + chords[:k]) for k in range(len(chords))) if loops
-               else ("set", *sorted(chords)))
-        g = groups.setdefault(key, {"sections": [], "start": s["start"], "chords": chords, "loops": loops, "share": 0.0})
+        key = min(tuple(chords[k:] + chords[:k]) for k in range(len(chords))) if loops else ("set", *sorted(chords))
+        g = groups.setdefault(
+            key, {"sections": [], "start": s["start"], "chords": chords, "loops": loops, "share": 0.0}
+        )
         g["sections"].append(i)
         g["share"] += (s["end"] - s["start"]) / max(duration, 1.0)
     return list(groups.values())
@@ -501,13 +548,14 @@ def _stem_levels(stem_files: list[Path]) -> dict[str, float]:
     """Each stem's 90th-percentile loudness in dBFS over 50 ms frames, so a sparse but
     real part still counts."""
     import soundfile as sf
+
     levels = {}
     for s in stem_files:
         y, sr = sf.read(str(s), dtype="float32", always_2d=True)
         mono = y.mean(axis=1)
         n = max(1, int(sr * 0.05))
         frames = mono[: len(mono) // n * n].reshape(-1, n)
-        rms = np.sqrt((frames ** 2).mean(axis=1)) if len(frames) else np.zeros(1)
+        rms = np.sqrt((frames**2).mean(axis=1)) if len(frames) else np.zeros(1)
         levels[s.stem] = round(float(20 * np.log10(np.percentile(rms, 90) + 1e-12)), 1)
     return levels
 
@@ -517,8 +565,9 @@ def _stem_levels(stem_files: list[Path]) -> dict[str, float]:
 BLEED_DB = 20.0
 
 
-def _song_tags(levels: dict[str, float], key: str, bpm: float, n_chords: int, groups: list[dict],
-               lyric_words: int | None) -> list[str]:
+def _song_tags(
+    levels: dict[str, float], key: str, bpm: float, n_chords: int, groups: list[dict], lyric_words: int | None
+) -> list[str]:
     """A few plain words about the song, from what the stems, key, tempo and chords show.
     `lyric_words` is how many words the transcript has (None when lyrics didn't run): a
     loud vocal stem with almost no words is usually horns or synths, not singing."""
@@ -569,7 +618,13 @@ def _build_leadsheet(lyrics: list[dict] | None, prog: list[dict]) -> list[dict]:
         next_l = L[li] if li < len(L) else None
         next_c = P[ci] if ci < len(P) else None
         if next_l is not None and (next_c is None or next_l["start"] <= next_c["start"]):
-            cur_lyric = {"kind": "lyric", "time": next_l["start"], "end": next_l.get("end", next_l["start"] + 4), "lyric": next_l, "chords": []}
+            cur_lyric = {
+                "kind": "lyric",
+                "time": next_l["start"],
+                "end": next_l.get("end", next_l["start"] + 4),
+                "lyric": next_l,
+                "chords": [],
+            }
             rows.append(cur_lyric)
             cur_instr = None
             li += 1
@@ -580,7 +635,12 @@ def _build_leadsheet(lyrics: list[dict] | None, prog: list[dict]) -> list[dict]:
                 cur_lyric["chords"].append(next_c)
             else:
                 if cur_instr is None:
-                    cur_instr = {"kind": "instr", "time": next_c["start"], "end": next_c["start"] + next_c["duration"], "chords": []}
+                    cur_instr = {
+                        "kind": "instr",
+                        "time": next_c["start"],
+                        "end": next_c["start"] + next_c["duration"],
+                        "chords": [],
+                    }
                     rows.append(cur_instr)
                 cur_instr["chords"].append(next_c)
                 cur_instr["end"] = next_c["start"] + next_c["duration"]
@@ -592,13 +652,17 @@ def _build_leadsheet(lyrics: list[dict] | None, prog: list[dict]) -> list[dict]:
 def _info(html: str) -> str:
     """Inline (i) icon that toggles a popover with the given explainer HTML.
     Uses <details>/<summary> so it works without JS and is keyboard-accessible."""
-    icon = ('<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'
-            '<circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.2"/>'
-            '<circle cx="8" cy="4.5" r="0.9" fill="currentColor"/>'
-            '<path d="M8 7v5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/>'
-            '</svg>')
-    return (f'<details class="block-info"><summary aria-label="about this section" title="about this section">{icon}</summary>'
-            f'<div class="block-info-body">{html}</div></details>')
+    icon = (
+        '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'
+        '<circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.2"/>'
+        '<circle cx="8" cy="4.5" r="0.9" fill="currentColor"/>'
+        '<path d="M8 7v5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/>'
+        "</svg>"
+    )
+    return (
+        f'<details class="block-info"><summary aria-label="about this section" title="about this section">{icon}</summary>'
+        f'<div class="block-info-body">{html}</div></details>'
+    )
 
 
 def _fmt_mss(t: float, _pos: int | None = None) -> str:
@@ -612,7 +676,7 @@ def _compute_peaks(y: np.ndarray, n: int = 2000) -> list[float]:
     bucket = max(1, len(y) // n)
     peaks = []
     for i in range(n):
-        chunk = y[i * bucket:(i + 1) * bucket]
+        chunk = y[i * bucket : (i + 1) * bucket]
         peaks.append(float(np.max(np.abs(chunk))) if len(chunk) else 0.0)
     # normalize to [0, 1]
     pk_max = max(peaks) or 1.0
@@ -664,7 +728,18 @@ def _save_ws_cache(out: Path, data: dict) -> None:
     _ws_cache_path(out).write_text(json.dumps(data, separators=(",", ":")))
 
 
-def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: dict, chords: list[dict], beats: list[float], lyrics: list[dict] | None = None, cover: Path | None = None, sections: list[dict] | None = None):
+def render_report(
+    out: Path,
+    src: Path,
+    y: np.ndarray | None,
+    sr: int,
+    summary: dict,
+    chords: list[dict],
+    beats: list[float],
+    lyrics: list[dict] | None = None,
+    cover: Path | None = None,
+    sections: list[dict] | None = None,
+):
     """Render plots and write a self-contained HTML report.
 
     `y` is optional: when None we lazily load the audio only if a plot or cache
@@ -678,15 +753,17 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
 
     # lazy audio loader — first caller pays the decode cost, the rest reuse
     _y_box = [y]
+
     def need_y() -> np.ndarray:
         if _y_box[0] is None:
             t0 = time.perf_counter()
             ya, _ = load_audio(src, sr=SR, mono=True)
             _y_box[0] = ya
-            print(f"  [timing] load_audio: {time.perf_counter()-t0:.2f}s")
+            print(f"  [timing] load_audio: {time.perf_counter() - t0:.2f}s")
         return _y_box[0]
 
     src_mt = src.stat().st_mtime if src.exists() else 0.0
+
     def plot_fresh(name: str) -> bool:
         p = plots / name
         return p.exists() and p.stat().st_mtime >= src_mt
@@ -702,7 +779,9 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
             w = c["end"] - c["start"]
             ax.barh(0, w, left=c["start"], height=1.0, color=_chord_color(c["chord"]), edgecolor="white", linewidth=0.3)
             if w > 1.5:
-                ax.text(c["start"] + w / 2, 0, _sharp(c["chord"]), ha="center", va="center", fontsize=8, color="#1d1d1f")
+                ax.text(
+                    c["start"] + w / 2, 0, _sharp(c["chord"]), ha="center", va="center", fontsize=8, color="#1d1d1f"
+                )
         ax.set_xlim(0, duration)
         ax.set_ylim(-0.5, 0.5)
         ax.set_yticks([])
@@ -711,21 +790,23 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         fig.tight_layout()
         fig.savefig(plots / "chords.png", bbox_inches="tight", transparent=True)
         plt.close(fig)
-        print(f"  [timing] plot chords: {time.perf_counter()-t0:.2f}s")
+        print(f"  [timing] plot chords: {time.perf_counter() - t0:.2f}s")
 
     # 3. chromagram — needs y, expensive (chroma_cqt)
     if not plot_fresh("chromagram.png"):
         t0 = time.perf_counter()
         fig, ax = plt.subplots(figsize=(16, 3), dpi=110)
         chroma = librosa.feature.chroma_cqt(y=need_y(), sr=sr, hop_length=2048)
-        img = librosa.display.specshow(chroma, y_axis="chroma", x_axis="time", sr=sr, hop_length=2048, ax=ax, cmap="magma")
+        img = librosa.display.specshow(
+            chroma, y_axis="chroma", x_axis="time", sr=sr, hop_length=2048, ax=ax, cmap="magma"
+        )
         fig.colorbar(img, ax=ax)
         _apply_mss(ax)
         ax.set_title("Pitch class energy over time")
         fig.tight_layout()
         fig.savefig(plots / "chromagram.png", bbox_inches="tight", transparent=True)
         plt.close(fig)
-        print(f"  [timing] plot chromagram: {time.perf_counter()-t0:.2f}s")
+        print(f"  [timing] plot chromagram: {time.perf_counter() - t0:.2f}s")
 
     # 4. energy (RMS) + spectral centroid (brightness) over time
     if not plot_fresh("energy.png"):
@@ -751,7 +832,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         fig.tight_layout()
         fig.savefig(plots / "energy.png", bbox_inches="tight", transparent=True)
         plt.close(fig)
-        print(f"  [timing] plot energy: {time.perf_counter()-t0:.2f}s")
+        print(f"  [timing] plot energy: {time.perf_counter() - t0:.2f}s")
 
     # 5. tempogram (rhythmic structure)
     if not plot_fresh("tempogram.png"):
@@ -764,15 +845,18 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         fig.tight_layout()
         fig.savefig(plots / "tempogram.png", bbox_inches="tight", transparent=True)
         plt.close(fig)
-        print(f"  [timing] plot tempogram: {time.perf_counter()-t0:.2f}s")
+        print(f"  [timing] plot tempogram: {time.perf_counter() - t0:.2f}s")
 
     # chord progression, merged with lyrics into a lead-sheet view (rendered below)
     prog = _chord_progression_summary(merged, beat_dur)
+
     def _chord_chip(entry: dict) -> str:
         notes_attr = " ".join(entry["notes"])
-        return (f'<span class="chord" data-notes="{notes_attr}" data-chord="{entry["chord"]}" '
-                f'data-start="{entry["start"]:.3f}" data-end="{entry["start"] + entry["duration"]:.3f}" '
-                f'title="{_beats_label(entry["beats"])}">{_sharp(entry["chord"])}</span>')
+        return (
+            f'<span class="chord" data-notes="{notes_attr}" data-chord="{entry["chord"]}" '
+            f'data-start="{entry["start"]:.3f}" data-end="{entry["start"] + entry["duration"]:.3f}" '
+            f'title="{_beats_label(entry["beats"])}">{_sharp(entry["chord"])}</span>'
+        )
 
     # tempo: a fast reading is often double time, so offer the half as well
     bpm = summary["bpm"]
@@ -815,7 +899,11 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
             insts = sorted(pm.instruments, key=lambda i: -len(i.notes))
             shown = [i for i in insts if len(i.notes) >= 20]
             for inst in shown:
-                label = "drums" if inst.is_drum else (inst.name or pretty_midi.program_to_instrument_name(inst.program)).lower()
+                label = (
+                    "drums"
+                    if inst.is_drum
+                    else (inst.name or pretty_midi.program_to_instrument_name(inst.program)).lower()
+                )
                 midi_rows.append(
                     f'<tr class="midi-sub"><td class="midi-track">&#8627; {label}</td>'
                     f'<td class="midi-engine"></td>'
@@ -835,12 +923,16 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         key=lambda p: (_stem_order.index(p.stem) if p.stem in _stem_order else len(_stem_order), p.stem),
     )
     stems_rel = os.path.relpath(summary["stems_dir"], start=out)
+
     def _data_row(href: str, name: str, what: str) -> str:
         return f'        <li><a href="{href}">{escape(name)}</a><span class="data-what">{what}</span></li>\n'
+
     stem_link_lis = "".join(
         _data_row(f"{stems_rel}/{s.name}", s.name, f"{s.stem.capitalize()} stem") for s in stem_files
     )
-    lyric_link_li = _data_row("lyrics.json", "lyrics.json", "Lyrics with timings") if (out / "lyrics.json").exists() else ""
+    lyric_link_li = (
+        _data_row("lyrics.json", "lyrics.json", "Lyrics with timings") if (out / "lyrics.json").exists() else ""
+    )
     stem_descriptions = {
         "vocals.wav": "isolated vocals",
         "drums.wav": "drum kit only",
@@ -865,7 +957,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         t0 = time.perf_counter()
         if sections is None:
             sections = _detect_song_sections(need_y(), sr, n_sections=8)
-        print(f"  [timing] _detect_song_sections: {time.perf_counter()-t0:.2f}s")
+        print(f"  [timing] _detect_song_sections: {time.perf_counter() - t0:.2f}s")
         t0 = time.perf_counter()
         main_peaks = _compute_peaks(need_y(), n=2400)
         stems_peaks = {}
@@ -877,22 +969,24 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                 "duration": float(len(ys) / 8000),
             }
         levels = _stem_levels(stem_files)
-        print(f"  [timing] peaks and levels (main + {len(stem_files)} stems): {time.perf_counter()-t0:.2f}s")
+        print(f"  [timing] peaks and levels (main + {len(stem_files)} stems): {time.perf_counter() - t0:.2f}s")
         _save_ws_cache(out, {"sections": sections, "main_peaks": main_peaks, "stems": stems_peaks, "levels": levels})
 
     stems_data = []
     for s in stem_files:
         name = s.name.replace(".wav", "")
         sp = stems_peaks.get(name, {"peaks": [], "duration": 0.0})
-        stems_data.append({
-            "name": name,
-            "label": name,
-            "desc": stem_descriptions.get(s.name, ""),
-            "url": f"{stems_rel}/{s.name}",
-            "color": stem_colors.get(s.name, "#5b8def"),
-            "peaks": sp["peaks"],
-            "duration": sp["duration"],
-        })
+        stems_data.append(
+            {
+                "name": name,
+                "label": name,
+                "desc": stem_descriptions.get(s.name, ""),
+                "url": f"{stems_rel}/{s.name}",
+                "color": stem_colors.get(s.name, "#5b8def"),
+                "peaks": sp["peaks"],
+                "duration": sp["duration"],
+            }
+        )
     # load sample manifest(s) from the chop tool (if it has run)
     samples_dir = out / "samples"
     sample_data = []
@@ -906,22 +1000,24 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                     t = float(s.get("start_sec", 0)) + float(d["offset_sec"])
                     phase_votes.append(int(np.argmin(np.abs(beat_arr - t))) % 4)
         for s in idx.get("samples", []):
-            sample_data.append({
-                "file": s["file"],
-                "url": f"samples/{s['file']}",
-                "stem": s["stem"],
-                "mode": s["mode"],
-                "start": round(float(s.get("start_sec", 0)), 3),
-                "dur": round(float(s.get("dur_sec", 0)), 3),
-                "bars": s.get("bars"),
-                "beats": s.get("beats"),
-                # how Cipher found it: curated, more, whole, like or dig
-                "origin": s.get("added_by") or "curated",
-                "like_of": s.get("like_of"),
-                "generation": s.get("generation") or 1,  # which cut of the song (see lineage.py)
-                "recut_of": s.get("recut_of"),  # the older starred sample this is a new version of
-                "note": s.get("note"),  # drum hits and stabs with a steady pitch
-            })
+            sample_data.append(
+                {
+                    "file": s["file"],
+                    "url": f"samples/{s['file']}",
+                    "stem": s["stem"],
+                    "mode": s["mode"],
+                    "start": round(float(s.get("start_sec", 0)), 3),
+                    "dur": round(float(s.get("dur_sec", 0)), 3),
+                    "bars": s.get("bars"),
+                    "beats": s.get("beats"),
+                    # how Cipher found it: curated, more, whole, like or dig
+                    "origin": s.get("added_by") or "curated",
+                    "like_of": s.get("like_of"),
+                    "generation": s.get("generation") or 1,  # which cut of the song (see lineage.py)
+                    "recut_of": s.get("recut_of"),  # the older starred sample this is a new version of
+                    "note": s.get("note"),  # drum hits and stabs with a steady pitch
+                }
+            )
     except FileNotFoundError:
         pass
     except Exception as e:
@@ -952,10 +1048,14 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     ws_data_json = json.dumps(ws_data, separators=(",", ":")).replace("</", "<\\/")
 
     # interactive stem players (wavesurfer mounts into these divs)
-    dl_icon = ('<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2 V10.5 M4.5 7.5 L8 11 L11.5 7.5 M3 13.5 H13" '
-               'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>')
-    more_icon = ('<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/>'
-                 '<circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>')
+    dl_icon = (
+        '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2 V10.5 M4.5 7.5 L8 11 L11.5 7.5 M3 13.5 H13" '
+        'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    )
+    more_icon = (
+        '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/>'
+        '<circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>'
+    )
     stem_blocks = "".join(
         f'    <div class="stem" data-name="{s["name"]}">'
         f'<button class="ws-play" data-target="stem-{s["name"]}" aria-label="play {s["name"]}" aria-pressed="false"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>'
@@ -970,9 +1070,9 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         f'<button type="button" role="menuitem" class="stem-cut" data-action="at" data-stem="{s["name"]}" '
         f'title="Cut a hit and 1- and 2-bar samples right where this stem is playing">Cut Samples at Playhead</button>'
         f'<button type="button" role="menuitem" class="stem-cut" data-action="whole" data-stem="{s["name"]}">Use Whole Stem as Sample</button>'
-        f'</div></details>'
-        f'</div>'
-        f'</div>\n'
+        f"</div></details>"
+        f"</div>"
+        f"</div>\n"
         for s in stems_data
     )
 
@@ -997,8 +1097,10 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                     # make the word at least as wide as its chord names so neighbours don't collide
                     width = sum(len(_sharp(c["chord"])) + 1 for c in over[i])
                     chips = "".join(_chord_chip(c) for c in over[i])
-                    parts.append(f'<span class="ls-w" style="--cw:{width}"><span class="ls-over">{chips}</span>'
-                                 f'{escape(w["w"])}</span>')
+                    parts.append(
+                        f'<span class="ls-w" style="--cw:{width}"><span class="ls-over">{chips}</span>'
+                        f"{escape(w['w'])}</span>"
+                    )
                 cls = "ls-lyric ls-words" + (" has-chords" if over else "")
                 body = f'<div class="{cls}">{" ".join(parts)}</div>'
             elif r["kind"] == "lyric":
@@ -1012,14 +1114,16 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
                     frac = max(0.0, min(0.95, (c["start"] - lyr_start) / span))
                     notes_attr = " ".join(c["notes"])
                     chip_parts.append(
-                        f'<span class="chord chord-pos" style="left:{frac*100:.1f}%" '
+                        f'<span class="chord chord-pos" style="left:{frac * 100:.1f}%" '
                         f'data-notes="{notes_attr}" data-chord="{c["chord"]}" '
                         f'data-start="{c["start"]:.3f}" data-end="{c["start"] + c["duration"]:.3f}" '
                         f'title="{_beats_label(c["beats"])}">{_sharp(c["chord"])}</span>'
                     )
                 chips_html = "".join(chip_parts)
-                body = (f'<div class="ls-fit"><div class="ls-chords ls-chords-aligned">{chips_html}</div>'
-                        f'<div class="ls-lyric">{escape(r["lyric"]["text"])}</div></div>')
+                body = (
+                    f'<div class="ls-fit"><div class="ls-chords ls-chords-aligned">{chips_html}</div>'
+                    f'<div class="ls-lyric">{escape(r["lyric"]["text"])}</div></div>'
+                )
             else:
                 chips = " → ".join(_chord_chip(c) for c in r["chords"]) if r["chords"] else "No chords"
                 body = f'<div class="ls-chords">{chips}</div>'
@@ -1030,31 +1134,43 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         prog_html = "".join(_ls_parts)
     else:
         prog_html = "(no chords detected)"
-    sections_html = "".join(
-        f'<button class="sect-btn" data-start="{s["start"]:.3f}" data-end="{s["end"]:.3f}" '
-        f'style="--sc:{section_palette[i % len(section_palette)]}" '
-        f'title="play from {_fmt_mss(s["start"])}">'
-        f'<span class="sect-dot" aria-hidden="true"></span>'
-        f'<span class="sect-name">{s["label"]}</span>'
-        f'<span class="sect-time">{_fmt_mss(s["start"])}</span>'
-        f'</button>'
-        for i, s in enumerate(sections)
-    ) or "(none)"
+    sections_html = (
+        "".join(
+            f'<button class="sect-btn" data-start="{s["start"]:.3f}" data-end="{s["end"]:.3f}" '
+            f'style="--sc:{section_palette[i % len(section_palette)]}" '
+            f'title="play from {_fmt_mss(s["start"])}">'
+            f'<span class="sect-dot" aria-hidden="true"></span>'
+            f'<span class="sect-name">{s["label"]}</span>'
+            f'<span class="sect-time">{_fmt_mss(s["start"])}</span>'
+            f"</button>"
+            for i, s in enumerate(sections)
+        )
+        or "(none)"
+    )
 
     # at-a-glance strip under the stats: plain tags, then each section's main chords, with
     # sections that share them together. A click scrolls to that spot in Chords & Lyrics.
     groups = _section_progressions(sections, prog, duration)
     lyric_words = sum(len((seg.get("text") or "").split()) for seg in lyrics) if lyrics is not None else None
-    tags_html = "".join(f'<span class="tag">{escape(t)}</span>'
-                        for t in _song_tags(levels, key, bpm, n_distinct_chords, groups, lyric_words))
+    tags_html = "".join(
+        f'<span class="tag">{escape(t)}</span>'
+        for t in _song_tags(levels, key, bpm, n_distinct_chords, groups, lyric_words)
+    )
+
     def _group_item(g: dict) -> str:
-        dots = "".join(f'<span class="ps-sect" style="--sc:{section_palette[i % len(section_palette)]}">'
-                       f'{escape(str(sections[i]["label"]))}</span>' for i in g["sections"])
+        dots = "".join(
+            f'<span class="ps-sect" style="--sc:{section_palette[i % len(section_palette)]}">'
+            f"{escape(str(sections[i]['label']))}</span>"
+            for i in g["sections"]
+        )
         chords = " ".join(_sharp(c) for c in g["chords"]) + (" ↻" if g["loops"] else "")
         hint = "these chords loop" if g["loops"] else "its main chords"
-        return (f'<button type="button" class="ps-item" data-start="{g["start"]:.3f}" '
-                f'title="{_fmt_mss(g["start"])}, {hint}. Show it in Chords &amp; Lyrics">'
-                f'<span class="ps-sects">{dots}</span><span class="ps-chords">{escape(chords)}</span></button>')
+        return (
+            f'<button type="button" class="ps-item" data-start="{g["start"]:.3f}" '
+            f'title="{_fmt_mss(g["start"])}, {hint}. Show it in Chords &amp; Lyrics">'
+            f'<span class="ps-sects">{dots}</span><span class="ps-chords">{escape(chords)}</span></button>'
+        )
+
     prog_summary_html = "".join(_group_item(g) for g in groups[:6])
     if prog_summary_html:
         prog_summary_html += '<a class="ps-all" href="#sec-chords">All chords ↓</a>'
@@ -1066,14 +1182,20 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     info_shape = "The whole recording at a glance. Click anywhere on the waveform to jump there. The colored bands are the sections Cipher found."
     info_stems = "The mix split into vocals, drums, bass, guitar, piano and everything else. Stems can play together; playing the full song pauses the stems, and the other way round."
     info_midi = "<code>bass.mid</code> follows the bass line note by note. <code>&lt;stem&gt;_basic_pitch.mid</code> transcribes every note in that stem, at the song's tempo."
-    info_chords = "Chords across the song. The color stands for the root note; major chords are brighter, minor chords softer."
-    info_voicings = ("Click a chord to hear the song from there and see its notes on the keyboard. "
-                     "Hover a chord to see how many beats it lasts.")
-    info_samples = ('A few samples per song: distinct drum hits, the main drum loop and the best phrases '
-                    'from the other stems. Click a card to play it; loops repeat until you click again. '
-                    '<b>Similar</b> cuts other takes that sound like that sample. In a stem\'s menu above, '
-                    '<b>Cut More Samples</b> cuts a few more and <b>Use Whole Stem as Sample</b> cuts all of it into 2-bar pieces. '
-                    'Full Screen adds arrow-key browsing.')
+    info_chords = (
+        "Chords across the song. The color stands for the root note; major chords are brighter, minor chords softer."
+    )
+    info_voicings = (
+        "Click a chord to hear the song from there and see its notes on the keyboard. "
+        "Hover a chord to see how many beats it lasts."
+    )
+    info_samples = (
+        "A few samples per song: distinct drum hits, the main drum loop and the best phrases "
+        "from the other stems. Click a card to play it; loops repeat until you click again. "
+        "<b>Similar</b> cuts other takes that sound like that sample. In a stem's menu above, "
+        "<b>Cut More Samples</b> cuts a few more and <b>Use Whole Stem as Sample</b> cuts all of it into 2-bar pieces. "
+        "Full Screen adds arrow-key browsing."
+    )
     info_chroma = "How strongly each of the 12 notes sounds over time. Bright rows show which notes dominate; the brightest one is often the key."
     info_energy = "Top: loudness in decibels, where peaks mark the big moments. Bottom: brightness in Hz, which rises with cymbals, distortion and sharp vocals."
     info_tempo = "Rhythmic energy at each tempo over time. The brightest band is the song's tempo; fainter bands at half and double speed are normal. Wobbles mean the tempo drifts."
@@ -1085,16 +1207,18 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
         "@@favicon_svg@@": str(FAVICON_SVG),
         "@@title_plain@@": escape(display_title(src.stem)),
         "@@sharp_key@@": str(_sharp(key)),
-        "@@bpm@@": format(bpm, '.0f'),
+        "@@bpm@@": format(bpm, ".0f"),
         "@@fmt_mss_duration@@": str(_fmt_mss(duration)),
-        "@@reanalyze_src_attr@@": str(summary['input'].replace('&', '&amp;').replace('"', '&quot;')),
-        "@@cover_img@@": str(f'<img class="mast-art" src="{cover.name}" alt="Cover art for {title_html}">' if cover else ''),
+        "@@reanalyze_src_attr@@": str(summary["input"].replace("&", "&amp;").replace('"', "&quot;")),
+        "@@cover_img@@": str(
+            f'<img class="mast-art" src="{cover.name}" alt="Cover art for {title_html}">' if cover else ""
+        ),
         "@@title_html@@": str(title_html),
         "@@key_sub@@": escape(key_sub),
         "@@tempo_sub@@": tempo_sub,
         "@@n_distinct_chords@@": str(n_distinct_chords),
         "@@len_merged@@": str(len(merged)),
-        "@@n_samples_count@@": format(n_samples_count, ','),
+        "@@n_samples_count@@": format(n_samples_count, ","),
         "@@info_info_shape@@": str(_info(info_shape)),
         "@@sections_html@@": str(sections_html),
         "@@tags_html@@": tags_html,
@@ -1120,7 +1244,7 @@ def render_report(out: Path, src: Path, y: np.ndarray | None, sr: int, summary: 
     for token, value in subs.items():
         html = html.replace(token, value)
     (out / "report.html").write_text(html)
-    print(f"  [timing] render_report total: {time.perf_counter()-t_render_start:.2f}s")
+    print(f"  [timing] render_report total: {time.perf_counter() - t_render_start:.2f}s")
 
 
 def render_report_from_cache(out: Path) -> str | None:
@@ -1174,9 +1298,20 @@ def download_youtube(url: str, target_dir: Path) -> Path:
     try:
         result = subprocess.run(
             [
-                "uv", "run", "yt-dlp", "-f", "bestaudio",
-                "--write-thumbnail", "--convert-thumbnails", "jpg",
-                "-o", template, "--print", "after_move:filepath", "--no-simulate", url,
+                "uv",
+                "run",
+                "yt-dlp",
+                "-f",
+                "bestaudio",
+                "--write-thumbnail",
+                "--convert-thumbnails",
+                "jpg",
+                "-o",
+                template,
+                "--print",
+                "after_move:filepath",
+                "--no-simulate",
+                url,
             ],
             check=True,
             capture_output=True,
@@ -1211,7 +1346,7 @@ def _fetch_youtube_thumb(video_id: str, dest: Path) -> bool:
             if len(data) > 1000:  # hqdefault always exists; 404s come back as ~1KB grey placeholder
                 dest.write_bytes(data)
                 return True
-        except (urllib.error.URLError, TimeoutError, OSError):
+        except urllib.error.URLError, TimeoutError, OSError:
             continue
     return False
 
@@ -1220,7 +1355,7 @@ def _key_to_color(key: str) -> tuple[str, str]:
     """Map a key like 'G# major' / 'F minor' to two hex colors for the generative cover gradient."""
     root = key.split()[0]
     idx = PITCH_CLASSES.index(root) if root in PITCH_CLASSES else 0
-    hue = (idx * 30) % 360                     # 12 keys → 12 hues around the wheel
+    hue = (idx * 30) % 360  # 12 keys → 12 hues around the wheel
     is_minor = "minor" in key
     sat1, sat2 = (45, 65) if is_minor else (60, 80)
     light1, light2 = (38, 22) if is_minor else (55, 30)
@@ -1234,7 +1369,7 @@ def _generative_cover_svg(seed: str, key: str, bpm: float) -> str:
     h = hashlib.sha256(seed.encode()).digest()
     rand = [b / 255.0 for b in h]  # 32 deterministic floats in [0, 1]
     c1, c2 = _key_to_color(key)
-    n_rings = max(4, min(12, int(round(bpm / 12))))   # 80bpm→7 rings, 140bpm→12, etc.
+    n_rings = max(4, min(12, int(round(bpm / 12))))  # 80bpm→7 rings, 140bpm→12, etc.
     cx, cy = 300 + (rand[0] - 0.5) * 60, 300 + (rand[1] - 0.5) * 60
 
     rings = []
@@ -1264,8 +1399,8 @@ def _generative_cover_svg(seed: str, key: str, bpm: float) -> str:
     </linearGradient>
   </defs>
   <rect width="600" height="600" fill="url(#bg)"/>
-  {''.join(rings)}
-  {''.join(dots)}
+  {"".join(rings)}
+  {"".join(dots)}
 </svg>"""
 
 
@@ -1347,6 +1482,7 @@ def main(input_path: str, profile: str = "standard"):
     print("\n[3/5] key, beat grid…")
     key_info = detect_key(y, sr)
     import beats as beat_grid  # lazy: pulls in torch, which serve.py never needs
+
     tempo_info = beat_grid.track(src, y, sr)
     print(f"  key: {key_info['key']} (conf {key_info['confidence']:.2f})")
     agree = "" if tempo_info["agreement"] is None else f", trackers agree {tempo_info['agreement']:.0%}"
@@ -1417,6 +1553,7 @@ def main(input_path: str, profile: str = "standard"):
     emit("samples", 84, "Extracting a small set of clear samples")
     print("\n[+] chopping samples from stems…")
     from chop import chop_stems  # lazy: pulls in pyloudnorm/scipy, which serve.py never needs
+
     try:
         # provenance: thread sections through so each sample carries its section label
         try:
@@ -1427,10 +1564,13 @@ def main(input_path: str, profile: str = "standard"):
         # the next generation; starred, trimmed and chained samples carry over
         # (see lineage.py) and each starred one gets a new version on the new grid
         import lineage
+
         idx = lineage.rebuild(
             out,
             lambda staging: chop_stems(stem_dir, staging, tempo_info["beats"], analysis=chop_analysis),
-            stem_dir, tempo_info["beats"], chop_analysis,
+            stem_dir,
+            tempo_info["beats"],
+            chop_analysis,
         )
         print(f"  index: {idx}")
     except Exception as e:
@@ -1462,8 +1602,8 @@ def main(input_path: str, profile: str = "standard"):
     print("\n=== summary ===")
     key = summary["key"]["key"]
     print(f"  key:      {key} (conf {summary['key']['confidence']:.2f})")
-    print(f"  bpm:      {summary['bpm']:.1f}" + (f"  (half: {summary['bpm']/2:.1f})" if summary["bpm"] > 140 else ""))
-    print(f"  duration: {int(duration//60)}:{int(duration%60):02d} ({duration:.1f}s)")
+    print(f"  bpm:      {summary['bpm']:.1f}" + (f"  (half: {summary['bpm'] / 2:.1f})" if summary["bpm"] > 140 else ""))
+    print(f"  duration: {int(duration // 60)}:{int(duration % 60):02d} ({duration:.1f}s)")
     print(f"  beats:    {summary['n_beats']}")
     print(f"  chords:   {summary['n_chord_segments']} segments")
 
@@ -1488,7 +1628,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("input", help="audio file or youtube URL")
     ap.add_argument(
-        "--profile", default="standard", choices=["quick", "standard", "full"],
+        "--profile",
+        default="standard",
+        choices=["quick", "standard", "full"],
         help="quick skips lyrics and polyphonic MIDI; full also runs MuScriptor",
     )
     args = ap.parse_args()

@@ -23,13 +23,28 @@ SR = 44100
 VOCAL_CKPT_URL = "https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt"
 VOCAL_CKPT_FILE = "vocals_mel_band_roformer.ckpt"
 VOCAL_CONFIG: dict[str, Any] = dict(
-    dim=384, depth=6, stereo=True, num_stems=1, time_transformer_depth=1, freq_transformer_depth=1,
-    num_bands=60, dim_head=64, heads=8, attn_dropout=0.0, ff_dropout=0.0, flash_attn=True, dim_freqs_in=1025,
-    sample_rate=SR, stft_n_fft=2048, stft_hop_length=441, stft_win_length=2048, stft_normalized=False,
+    dim=384,
+    depth=6,
+    stereo=True,
+    num_stems=1,
+    time_transformer_depth=1,
+    freq_transformer_depth=1,
+    num_bands=60,
+    dim_head=64,
+    heads=8,
+    attn_dropout=0.0,
+    ff_dropout=0.0,
+    flash_attn=True,
+    dim_freqs_in=1025,
+    sample_rate=SR,
+    stft_n_fft=2048,
+    stft_hop_length=441,
+    stft_win_length=2048,
+    stft_normalized=False,
     mask_estimator_depth=2,
 )
-CHUNK = 352800   # 8 s, what the model was trained on
-OVERLAP = 2      # each sample is in two chunks, cross-faded
+CHUNK = 352800  # 8 s, what the model was trained on
+OVERLAP = 2  # each sample is in two chunks, cross-faded
 BATCH = 4
 
 _model = None
@@ -37,6 +52,7 @@ _model = None
 
 def _device():
     import torch
+
     return "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
 
 
@@ -45,8 +61,10 @@ def _vocal_model():
     if _model is None:
         import torch
         from bs_roformer import MelBandRoformer
-        state = torch.hub.load_state_dict_from_url(VOCAL_CKPT_URL, file_name=VOCAL_CKPT_FILE, map_location="cpu",
-                                                   weights_only=True)
+
+        state = torch.hub.load_state_dict_from_url(
+            VOCAL_CKPT_URL, file_name=VOCAL_CKPT_FILE, map_location="cpu", weights_only=True
+        )
         model = MelBandRoformer(**VOCAL_CONFIG)
         model.load_state_dict(state)
         _model = model.to(_device()).eval()
@@ -64,43 +82,74 @@ def _fade_window(n: int) -> np.ndarray:
 def roformer_vocals(mix: np.ndarray) -> np.ndarray:
     """Vocals from a stereo mix, (2, n) float32 at 44.1 kHz, same shape out. Overlapping chunks, cross-faded."""
     import torch
+
     model = _vocal_model()
     step = CHUNK // OVERLAP
     n = mix.shape[1]
-    lead = CHUNK - step   # zeros before the song, so its start is a full chunk's middle too
+    lead = CHUNK - step  # zeros before the song, so its start is a full chunk's middle too
     total = lead + n + CHUNK
     x = np.zeros((2, total), np.float32)
-    x[:, lead:lead + n] = mix
+    x[:, lead : lead + n] = mix
     starts = list(range(0, total - CHUNK + 1, step))
     win = _fade_window(CHUNK)
     out = np.zeros_like(x)
     weight = np.zeros(total, np.float32)
     with torch.inference_mode():
         for i in range(0, len(starts), BATCH):
-            group = starts[i:i + BATCH]
-            batch = torch.from_numpy(np.stack([x[:, s:s + CHUNK] for s in group])).to(_device())
-            y = model(batch).float().cpu().numpy()   # (b, 2, CHUNK)
+            group = starts[i : i + BATCH]
+            batch = torch.from_numpy(np.stack([x[:, s : s + CHUNK] for s in group])).to(_device())
+            y = model(batch).float().cpu().numpy()  # (b, 2, CHUNK)
             for s, part in zip(group, y):
-                out[:, s:s + CHUNK] += part[:, :CHUNK] * win
-                weight[s:s + CHUNK] += win
-    return out[:, lead:lead + n] / np.maximum(weight[lead:lead + n], 1e-6)
+                out[:, s : s + CHUNK] += part[:, :CHUNK] * win
+                weight[s : s + CHUNK] += win
+    return out[:, lead : lead + n] / np.maximum(weight[lead : lead + n], 1e-6)
 
 
 def decode(path: Path) -> np.ndarray:
     """Any audio or video file as (2, n) float32 at 44.1 kHz."""
     import imageio_ffmpeg
+
     proc = subprocess.run(
-        [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-nostdin", "-i", str(path), "-vn",
-         "-f", "f32le", "-acodec", "pcm_f32le", "-ar", str(SR), "-ac", "2", "pipe:1"],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+        [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            "-v",
+            "error",
+            "-nostdin",
+            "-i",
+            str(path),
+            "-vn",
+            "-f",
+            "f32le",
+            "-acodec",
+            "pcm_f32le",
+            "-ar",
+            str(SR),
+            "-ac",
+            "2",
+            "pipe:1",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=True,
+    )
     return np.frombuffer(proc.stdout, dtype=np.float32).reshape(-1, 2).T.copy()
 
 
 def run_demucs_float(wav: Path, out_dir: Path, model: str = "htdemucs_6s") -> Path:
     """Demucs on one file, float output with nothing rescaled, so the stems still sum to the input."""
     subprocess.run(
-        [sys.executable, str(Path(__file__).with_name("demucs_compat.py")), "-n", model, "-o", str(out_dir),
-         "--float32", "--clip-mode", "none", str(wav)],
+        [
+            sys.executable,
+            str(Path(__file__).with_name("demucs_compat.py")),
+            "-n",
+            model,
+            "-o",
+            str(out_dir),
+            "--float32",
+            "--clip-mode",
+            "none",
+            str(wav),
+        ],
         check=True,
     )
     return out_dir / model / wav.stem
@@ -109,6 +158,7 @@ def run_demucs_float(wav: Path, out_dir: Path, model: str = "htdemucs_6s") -> Pa
 def split(mix: np.ndarray, work: Path) -> tuple[dict[str, np.ndarray], dict]:
     """The six stems of a (2, n) mix, float and unscaled, plus seconds per step. `work` holds Demucs's files."""
     import time
+
     t0 = time.time()
     vocals = roformer_vocals(mix)
     t1 = time.time()

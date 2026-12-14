@@ -35,17 +35,17 @@ from chop import loop_wrap, loop_wrap_ms
 from fs_utils import DATA_ROOT, atomic_build_directory
 
 SR = 48_000
-PEAK = 10 ** (-1 / 20)                # -1 dBFS
+PEAK = 10 ** (-1 / 20)  # -1 dBFS
 LOOP_BARS = (1, 2, 4, 8, 16)
-MAX_STRETCH = 0.06                    # past ±6% a loop sounds stretched; keep it a phrase
-MAX_BAR_SPREAD = 0.08                 # bars inside a loop may differ by this much before stretching
+MAX_STRETCH = 0.06  # past ±6% a loop sounds stretched; keep it a phrase
+MAX_BAR_SPREAD = 0.08  # bars inside a loop may differ by this much before stretching
 MODELS = {"digitakt": ("Digitakt", 1), "digitakt2": ("Digitakt II", 2)}
 STEM_WORD = {"drums": "drum", "vocals": "vocal"}
-DEVICE_DIR = "/cipher"                # where packs land on the +Drive
-GRIDS = marks.GRIDS                   # the Slice machine's GRID values
-SLICES_PER_BAR = (0, 4, 8, 16)        # 0: don't slice loops
-MAX_SLOT_SEC = 8.0                    # a longer sample is cut to fit its slice
-CUT_FADE = 24                         # frames (0.5 ms) faded to zero on each side of a slice line
+DEVICE_DIR = "/cipher"  # where packs land on the +Drive
+GRIDS = marks.GRIDS  # the Slice machine's GRID values
+SLICES_PER_BAR = (0, 4, 8, 16)  # 0: don't slice loops
+MAX_SLOT_SEC = 8.0  # a longer sample is cut to fit its slice
+CUT_FADE = 24  # frames (0.5 ms) faded to zero on each side of a slice line
 
 
 def loop_plan(sample: dict) -> dict | None:
@@ -90,11 +90,11 @@ def safe_name(text: str, limit: int = 40) -> str:
 
 
 def song_title(analysis_root: Path, slug: str, for_files: bool = True) -> str:
-    """"Bob Dylan - Lay, Lady, Lay (Official Audio) [id]" → "Bob Dylan - Lay Lady Lay".
+    """ "Bob Dylan - Lay, Lady, Lay (Official Audio) [id]" → "Bob Dylan - Lay Lady Lay".
     With for_files=False, punctuation stays ("Lay, Lady, Lay") since it's only shown."""
     try:
         stem = Path(json.loads((analysis_root / slug / "analysis.json").read_text())["input"]).stem
-    except (OSError, KeyError, json.JSONDecodeError):
+    except OSError, KeyError, json.JSONDecodeError:
         stem = slug
     title = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", stem)
     if not for_files:
@@ -114,9 +114,8 @@ def _source_audio(sample: dict, analysis_root: Path, pre_sec: float = 0.0) -> tu
         first = max(0, start - int(pre_sec * sr))
         y, sr = sf.read(str(src), start=first, stop=stop, always_2d=True, dtype="float32")
         if len(y) > start - first:
-            return y[:start - first], y[start - first:], sr
-    y, sr = sf.read(str(analysis_root / sample["song"] / "samples" / sample["file"]),
-                    always_2d=True, dtype="float32")
+            return y[: start - first], y[start - first :], sr
+    y, sr = sf.read(str(analysis_root / sample["song"] / "samples" / sample["file"]), always_2d=True, dtype="float32")
     return y[:0], y, sr
 
 
@@ -137,16 +136,23 @@ def _stretch_loop(y: np.ndarray, sr: int, loop: dict, lead: int = 0) -> tuple[np
             sf.write(str(src), y, sr, subtype="FLOAT")
             # key frames: source frame of each later downbeat → its frame on the grid; the lead
             # keeps its length, so the loop starts right after it
-            keys.write_text((f"{lead} {lead}\n" if lead else "")
-                            + "".join(f"{lead + round(o * sr)} {lead + round(i * bar * sr)}\n"
-                                      for i, o in enumerate(loop["offsets"]) if i))
-            subprocess.run([rubberband, "-q", "--fine", "-M", str(keys), "-D", f"{target + lead / sr:.6f}",
-                            str(src), str(out)], check=True, capture_output=True)
+            keys.write_text(
+                (f"{lead} {lead}\n" if lead else "")
+                + "".join(
+                    f"{lead + round(o * sr)} {lead + round(i * bar * sr)}\n" for i, o in enumerate(loop["offsets"]) if i
+                )
+            )
+            subprocess.run(
+                [rubberband, "-q", "--fine", "-M", str(keys), "-D", f"{target + lead / sr:.6f}", str(src), str(out)],
+                check=True,
+                capture_output=True,
+            )
             stretched = sf.read(str(out), always_2d=True, dtype="float32")[0]
             return stretched[:lead], stretched[lead:]
     rate = (len(y) - lead) / (target * sr)
-    stretched = np.stack([librosa.effects.time_stretch(np.ascontiguousarray(y[:, c]), rate=rate)
-                          for c in range(y.shape[1])], axis=1)
+    stretched = np.stack(
+        [librosa.effects.time_stretch(np.ascontiguousarray(y[:, c]), rate=rate) for c in range(y.shape[1])], axis=1
+    )
     cut = round(lead / rate)
     return stretched[:cut], stretched[cut:]
 
@@ -169,8 +175,9 @@ def render(sample: dict, channels: int, analysis_root: Path) -> tuple[np.ndarray
         pre, y = _stretch_loop(np.concatenate([pre, y]), sr, loop, len(pre))
     if sr != SR:
         # together, so the resampler sees no edge where they meet
-        both = librosa.resample(np.ascontiguousarray(np.concatenate([pre, y]).T), orig_sr=sr, target_sr=SR,
-                                res_type="soxr_hq").T
+        both = librosa.resample(
+            np.ascontiguousarray(np.concatenate([pre, y]).T), orig_sr=sr, target_sr=SR, res_type="soxr_hq"
+        ).T
         cut = round(len(pre) * SR / sr)
         pre, y = both[:cut], both[cut:]
     y = np.array(y, dtype=np.float32)
@@ -204,7 +211,7 @@ def hit_chain(clips: list[np.ndarray]) -> tuple[np.ndarray, int]:
     for i, c in enumerate(clips):
         if len(c) > slot:
             c = _fade(c[:slot].copy(), 0, 10)
-        out[i * slot:i * slot + len(c)] = c
+        out[i * slot : i * slot + len(c)] = c
     return out, grid
 
 
@@ -214,8 +221,8 @@ def sliced_loop(y: np.ndarray, slices: int) -> np.ndarray:
     down = np.linspace(1, 0, CUT_FADE, dtype=np.float32)[:, None]
     for k in range(1, slices):
         at = round(k * len(y) / slices)
-        y[at - CUT_FADE:at] *= down
-        y[at:at + CUT_FADE] *= down[::-1]
+        y[at - CUT_FADE : at] *= down
+        y[at : at + CUT_FADE] *= down[::-1]
     return y
 
 
@@ -236,13 +243,26 @@ def sample_chain(sample: dict, chain: dict, channels: int, analysis_root: Path) 
 
 def _provenance(sample: dict) -> dict:
     """Where a pack file came from: the original sample, how Cipher found it, and your trim."""
-    info = {"song": sample["song"], "source": sample["file"], "origin": sample.get("added_by") or "curated",
-            "like_of": sample.get("like_of"), "trim": sample.get("trim"), "chain": sample.get("chain")}
+    info = {
+        "song": sample["song"],
+        "source": sample["file"],
+        "origin": sample.get("added_by") or "curated",
+        "like_of": sample.get("like_of"),
+        "trim": sample.get("trim"),
+        "chain": sample.get("chain"),
+    }
     return {k: v for k, v in info.items() if v is not None}
 
 
-def build_pack(name: str, items: list[dict], model: str, analysis_root: Path | None = None,
-               export_root: Path | None = None, chain_hits: bool = False, slices_per_bar: int = 0) -> dict:
+def build_pack(
+    name: str,
+    items: list[dict],
+    model: str,
+    analysis_root: Path | None = None,
+    export_root: Path | None = None,
+    chain_hits: bool = False,
+    slices_per_bar: int = 0,
+) -> dict:
     """Write exports/<name>/<song>/<label>.wav and exports/<name>.zip; return the pack manifest.
     `items` are {"song": slug, "file": manifest path} pairs from the library; saved trims apply,
     and a sample with a saved chain also gets "<label> chain <N> slices.wav". `chain_hits` also
@@ -287,35 +307,67 @@ def build_pack(name: str, items: list[dict], model: str, analysis_root: Path | N
             stem = f"{base} {seen[key]}" if counts[key] > 1 else base
             y, loop = render(sample, channels, analysis_root)
             save(f"{folder}/{stem}.wav", y)
-            rows.append({"path": f"{folder}/{stem}.wav", "name": stem, "kind": "sample", **_provenance(sample),
-                         "loop": bool(loop), "bars": loop["bars"] if loop else None,
-                         "bpm": loop["bpm"] if loop else None, "seconds": round(len(y) / SR, 3)})
+            rows.append(
+                {
+                    "path": f"{folder}/{stem}.wav",
+                    "name": stem,
+                    "kind": "sample",
+                    **_provenance(sample),
+                    "loop": bool(loop),
+                    "bars": loop["bars"] if loop else None,
+                    "bpm": loop["bpm"] if loop else None,
+                    "seconds": round(len(y) / SR, 3),
+                }
+            )
             if sample.get("chain"):
                 cy, n = sample_chain(sample, sample["chain"], channels, analysis_root)
                 rel = f"{folder}/{stem} chain {n} slices.wav"
                 save(rel, cy)
-                rows.append({"path": rel, "name": f"{stem} chain {n} slices", "kind": "chain", "slices": n,
-                             "slice_sec": round(len(cy) / SR / n, 4), "seconds": round(len(cy) / SR, 3),
-                             "parts": [_provenance(sample)]})
+                rows.append(
+                    {
+                        "path": rel,
+                        "name": f"{stem} chain {n} slices",
+                        "kind": "chain",
+                        "slices": n,
+                        "slice_sec": round(len(cy) / SR / n, 4),
+                        "seconds": round(len(cy) / SR, 3),
+                        "parts": [_provenance(sample)],
+                    }
+                )
             elif loop and slices_per_bar:
                 n = min(GRIDS[-1], loop["bars"] * slices_per_bar)
                 rel = f"{folder}/{stem} {n} slices.wav"
                 save(rel, sliced_loop(y, n))
-                rows.append({"path": rel, "name": f"{stem} {n} slices", "kind": "chain", "slices": n,
-                             "slice_sec": round(len(y) / SR / n, 4), "seconds": round(len(y) / SR, 3),
-                             "parts": [_provenance(sample)]})
+                rows.append(
+                    {
+                        "path": rel,
+                        "name": f"{stem} {n} slices",
+                        "kind": "chain",
+                        "slices": n,
+                        "slice_sec": round(len(y) / SR / n, 4),
+                        "seconds": round(len(y) / SR, 3),
+                        "parts": [_provenance(sample)],
+                    }
+                )
             if chain_hits and sample.get("mode") == "oneshot" and not sample.get("chain"):
                 hits.append((y, _provenance(sample)))
-        chunks = [hits[i:i + GRIDS[-1]] for i in range(0, len(hits), GRIDS[-1])] if len(hits) > 1 else []
+        chunks = [hits[i : i + GRIDS[-1]] for i in range(0, len(hits), GRIDS[-1])] if len(hits) > 1 else []
         for c, chunk in enumerate(chunks, 1):
             y, grid = hit_chain([h[0] for h in chunk])
             name = f"hit chain {grid} slices" + (f" {c}" if len(chunks) > 1 else "")
             save(f"chains/{name}.wav", y)
-            rows.append({"path": f"chains/{name}.wav", "name": name, "kind": "chain", "slices": grid,
-                         "slice_sec": round(len(y) / SR / grid, 4), "seconds": round(len(y) / SR, 3),
-                         "parts": [h[1] | {"slice": k + 1} for k, h in enumerate(chunk)]})
-        manifest = {"name": pack, "model": MODELS[model][0], "sample_rate": SR, "channels": channels,
-                    "samples": rows}
+            rows.append(
+                {
+                    "path": f"chains/{name}.wav",
+                    "name": name,
+                    "kind": "chain",
+                    "slices": grid,
+                    "slice_sec": round(len(y) / SR / grid, 4),
+                    "seconds": round(len(y) / SR, 3),
+                    "parts": [h[1] | {"slice": k + 1} for k, h in enumerate(chunk)],
+                }
+            )
+        manifest = {"name": pack, "model": MODELS[model][0], "sample_rate": SR, "channels": channels, "samples": rows}
         (staging / "pack.json").write_text(json.dumps(manifest, indent=2))
 
     export_root.mkdir(parents=True, exist_ok=True)
@@ -337,7 +389,7 @@ def find_device() -> dict:
         return {"cli": False, "device": None}
     try:
         out = subprocess.run([cli, "ld"], capture_output=True, text=True, timeout=15).stdout
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         return {"cli": True, "device": None}
     for line in out.splitlines():
         m = re.match(r"\s*(\d+):.*\bDigitakt( II)?\b", line)
@@ -347,8 +399,8 @@ def find_device() -> dict:
     return {"cli": True, "device": None}
 
 
-SENT_LOG = ".sent.json"                # exports/.sent.json: what each Digitakt already has
-SINGLES_DIR = "singles"               # single samples land in +Drive:/cipher/singles/<song>/
+SENT_LOG = ".sent.json"  # exports/.sent.json: what each Digitakt already has
+SINGLES_DIR = "singles"  # single samples land in +Drive:/cipher/singles/<song>/
 
 
 def _uploader(device_id: str) -> Callable[..., None]:
@@ -362,6 +414,7 @@ def _uploader(device_id: str) -> Callable[..., None]:
         r = subprocess.run([cli, *args], capture_output=True, text=True, timeout=600)
         if r.returncode:
             raise RuntimeError(f"elektroid-cli {args[0]} failed: {(r.stderr or r.stdout).strip()[-500:]}")
+
     return run
 
 
@@ -374,7 +427,7 @@ def _upload(files: list[tuple[Path, str]], device: dict, export_root: Path, forc
     log_path = export_root / SENT_LOG
     try:
         log = json.loads(log_path.read_text())
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         log = {}
     sent = log.setdefault(device["model"], {})
     made: set[str] = set()
@@ -407,14 +460,17 @@ def send_pack(pack: str, device: dict, export_root: Path | None = None, force: b
     pack_dir = (export_root / pack).resolve()
     if pack_dir.parent != export_root or not (pack_dir / "pack.json").is_file():
         raise ValueError(f"Unknown pack: {pack}")
-    files = [(wav, f"{DEVICE_DIR}/{pack_dir.name}/{folder.name}")
-             for folder in sorted(p for p in pack_dir.iterdir() if p.is_dir())
-             for wav in sorted(folder.glob("*.wav"))]
+    files = [
+        (wav, f"{DEVICE_DIR}/{pack_dir.name}/{folder.name}")
+        for folder in sorted(p for p in pack_dir.iterdir() if p.is_dir())
+        for wav in sorted(folder.glob("*.wav"))
+    ]
     return _upload(files, device, export_root, force) | {"dest": f"{DEVICE_DIR}/{pack_dir.name}"}
 
 
-def send_sample(song: str, file: str, device: dict, analysis_root: Path | None = None,
-                export_root: Path | None = None) -> dict:
+def send_sample(
+    song: str, file: str, device: dict, analysis_root: Path | None = None, export_root: Path | None = None
+) -> dict:
     """Render one sample (with its saved trim, plus its chain when it has one) for this
     Digitakt model and upload it to +Drive:/cipher/singles/<song>/. Names carry the time in
     the song ("drum hit 217.6s.wav"), so two hits from one song don't overwrite each other."""

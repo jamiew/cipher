@@ -27,17 +27,17 @@ LENGTH_TARGET = {
     "other": 0.50,
 }
 
-SILENCE_DBFS = -50.0        # drop slices quieter than this
+SILENCE_DBFS = -50.0  # drop slices quieter than this
 PEAK_CEILING = 10 ** (-1.0 / 20.0)  # -1 dBFS; written slices never go above this
 FADE_MS = 5.0
-BACKTRACK_MAX_MS = 30.0     # cap onset backtrack so we don't land in previous-note decay
-PREROLL_TRIM_MS = 80.0      # look in first N ms for the real peak when trimming pre-roll
+BACKTRACK_MAX_MS = 30.0  # cap onset backtrack so we don't land in previous-note decay
+PREROLL_TRIM_MS = 80.0  # look in first N ms for the real peak when trimming pre-roll
 PREROLL_DROP_DB_DEFAULT = 20.0  # default: trim leading audio quieter than peak - 20 dB
 # tighter trim for percussive stems — keep only audio within 12 dB of the peak
 PREROLL_DROP_DB_BY_STEM = {"drums": 12.0, "bass": 15.0}
 PREROLL_LEADIN_MS_DEFAULT = 2.0
 PREROLL_LEADIN_MS_TIGHT = 1.0
-SHORT_ONESHOT_SEC = 0.4     # below this dur, force tight trim regardless of stem
+SHORT_ONESHOT_SEC = 0.4  # below this dur, force tight trim regardless of stem
 
 # per-song loudness normalization: target integrated LUFS, with gain clamped
 LOUDNESS_TARGET_LUFS = -14.0
@@ -58,6 +58,7 @@ SCORE_WEIGHTS = {
 @dataclass
 class ChopCtx:
     """Per-song context shared across chop passes — provenance + grid + sections."""
+
     source_song: str = ""
     source_dir: str = ""
     bpm: float = 0.0
@@ -156,7 +157,7 @@ def _trim_preroll(chunk: np.ndarray, sr: int, stem: str = "", tight: bool = Fals
     drop = 10 ** (-drop_db / 20.0)
     threshold = peak * drop
     # earliest sample at-or-above threshold in [0, peak_idx]
-    above = np.where(head[:peak_idx + 1] >= threshold)[0]
+    above = np.where(head[: peak_idx + 1] >= threshold)[0]
     if above.size == 0:
         return chunk, 0
     cut = int(above[0])
@@ -189,8 +190,8 @@ def _audio_stats(chunk: np.ndarray, sr: int) -> dict:
     return {
         "peak_dbfs": round(peak_db, 2),
         "rms_dbfs": round(rms_db, 2),
-        "attack_db": round(head_peak_db, 2),     # peak in first 30ms
-        "tail_db": round(tail_rms_db, 2),        # RMS in last 50ms
+        "attack_db": round(head_peak_db, 2),  # peak in first 30ms
+        "tail_db": round(tail_rms_db, 2),  # RMS in last 50ms
         "seam_delta_db": round(seam_delta_db, 2),
         "dc_offset": round(dc, 5),
     }
@@ -206,10 +207,21 @@ def _fingerprint(chunk: np.ndarray, sr: int) -> np.ndarray:
     return librosa.feature.mfcc(y=mono, sr=sr, n_mfcc=13).mean(axis=1).astype(np.float32)
 
 
-def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Path,
-                 ctx: ChopCtx | None = None, stem: str = "", trim: bool = True,
-                 want_fingerprint: bool = True, grid_shift: float = 0.0, fade_ms: float = FADE_MS,
-                 wrap_ms: float = 0.0, grid_len: float | None = None) -> dict | None:
+def _write_slice(
+    y: np.ndarray,
+    sr: int,
+    start_s: float,
+    end_s: float,
+    path: Path,
+    ctx: ChopCtx | None = None,
+    stem: str = "",
+    trim: bool = True,
+    want_fingerprint: bool = True,
+    grid_shift: float = 0.0,
+    fade_ms: float = FADE_MS,
+    wrap_ms: float = 0.0,
+    grid_len: float | None = None,
+) -> dict | None:
     """Write a slice if it passes the silence gate. Returns manifest entry or None.
     Entry carries full provenance + audio stats; fingerprint stashed in `_fp` (not serialized).
     For a cut moved off the beat grid (see write_on_grid), `grid_shift` and `grid_len` give its
@@ -228,7 +240,7 @@ def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pat
         chunk, trimmed = _trim_preroll(chunk, sr, stem=stem, tight=(end_s - start_s) < SHORT_ONESHOT_SEC)
     n_wrap = int(sr * wrap_ms / 1000.0)
     if n_wrap and s0 >= n_wrap and not trimmed:
-        chunk = loop_wrap(chunk, y[s0 - n_wrap:s0])  # it wraps seamlessly, so no edge fades
+        chunk = loop_wrap(chunk, y[s0 - n_wrap : s0])  # it wraps seamlessly, so no edge fades
     else:
         chunk = _apply_fade(chunk, sr, fade_ms)
     # song-level loudness gain can push loud slices past full scale, and the
@@ -275,8 +287,7 @@ def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pat
         dbs = ctx.downbeats_in(grid_start, grid_start + (dur_sec if grid_len is None else grid_len))
         if dbs:
             entry["downbeats_in_sample"] = [
-                {"offset_sec": round(o, 4), "offset_sample": int(round(o * sr)), "downbeat_idx": idx}
-                for o, idx in dbs
+                {"offset_sec": round(o, 4), "offset_sample": int(round(o * sr)), "downbeat_idx": idx} for o, idx in dbs
             ]
 
     if want_fingerprint:
@@ -285,10 +296,10 @@ def _write_slice(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pat
 
 
 GRID_SEARCH_SEC = 0.025  # a cut on the beat grid looks this far either side of each edge for the hit there
-GRID_LEAD_SEC = 0.002    # and starts this much before the hit (on top of the attack's 1 ms): early beats late
-GRID_FADE_MS = 1.0       # edge fades on a grid cut with no audio before it to wrap into: its edges sit just
-                         # before hits, so a long fade would eat the first hit and leave a dip at the loop point
-LOOP_WRAP_MS = 30.0      # a loop's last this-many ms blend into the audio just before its start (loop_wrap)
+GRID_LEAD_SEC = 0.002  # and starts this much before the hit (on top of the attack's 1 ms): early beats late
+GRID_FADE_MS = 1.0  # edge fades on a grid cut with no audio before it to wrap into: its edges sit just
+# before hits, so a long fade would eat the first hit and leave a dip at the loop point
+LOOP_WRAP_MS = 30.0  # a loop's last this-many ms blend into the audio just before its start (loop_wrap)
 DRUM_LOOP_WRAP_MS = 10.0  # shorter on drums: the blend sits between hits and keeps the kit dry
 
 
@@ -311,8 +322,16 @@ def loop_wrap(span: np.ndarray, pre: np.ndarray) -> np.ndarray:
     return out
 
 
-def write_on_grid(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Path,
-                  ctx: ChopCtx | None = None, stem: str = "", want_fingerprint: bool = True) -> dict | None:
+def write_on_grid(
+    y: np.ndarray,
+    sr: int,
+    start_s: float,
+    end_s: float,
+    path: Path,
+    ctx: ChopCtx | None = None,
+    stem: str = "",
+    want_fingerprint: bool = True,
+) -> dict | None:
     """Write a cut whose edges sit on the beat grid, each moved to just before the attack of
     the hit on that line. The grid can land a few ms off the hits: a cut that starts late
     loses the front of its first hit, and one whose length isn't the real hit-to-hit time
@@ -320,6 +339,7 @@ def write_on_grid(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pa
     seamless. With no hit there (or one implausibly far off) the cut keeps the grid's length.
     Downbeats still count from the bar line, so Digitakt stretching lines up."""
     from attacks import find_attack
+
     mono = y if y.ndim == 1 else y.mean(axis=1)
     first = find_attack(mono, sr, start_s, back=GRID_SEARCH_SEC, ahead=GRID_SEARCH_SEC)
     start = (start_s if first is None else first) - GRID_LEAD_SEC
@@ -327,13 +347,26 @@ def write_on_grid(y: np.ndarray, sr: int, start_s: float, end_s: float, path: Pa
     nxt = find_attack(mono, sr, end_s, back=GRID_SEARCH_SEC, ahead=GRID_SEARCH_SEC)
     if nxt is not None and abs(nxt - GRID_LEAD_SEC - start - length) <= GRID_SEARCH_SEC:
         length = nxt - GRID_LEAD_SEC - start
-    return _write_slice(y, sr, start, start + length, path, ctx=ctx, stem=stem, trim=False,
-                        want_fingerprint=want_fingerprint, grid_shift=start - start_s, fade_ms=GRID_FADE_MS,
-                        wrap_ms=loop_wrap_ms(stem), grid_len=end_s - start_s)
+    return _write_slice(
+        y,
+        sr,
+        start,
+        start + length,
+        path,
+        ctx=ctx,
+        stem=stem,
+        trim=False,
+        want_fingerprint=want_fingerprint,
+        grid_shift=start - start_s,
+        fade_ms=GRID_FADE_MS,
+        wrap_ms=loop_wrap_ms(stem),
+        grid_len=end_s - start_s,
+    )
 
 
-def _extend_tail(y_mono: np.ndarray, sr: int, start_sample: int, nominal_end: int,
-                 next_onset_sample: int, attack_peak: float) -> int:
+def _extend_tail(
+    y_mono: np.ndarray, sr: int, start_sample: int, nominal_end: int, next_onset_sample: int, attack_peak: float
+) -> int:
     """Walk forward from nominal_end in 5ms windows. Stop when RMS falls TAIL_EXTEND_DROP_DB
     below attack_peak, or we'd hit (next_onset - TAIL_EXTEND_GUARD_MS). Returns new end sample."""
     if attack_peak <= 1e-6:
@@ -344,7 +377,7 @@ def _extend_tail(y_mono: np.ndarray, sr: int, start_sample: int, nominal_end: in
     win = max(1, int(sr * 0.005))
     pos = nominal_end
     while pos + win < hard_cap and pos + win < y_mono.shape[0]:
-        window = y_mono[pos:pos + win]
+        window = y_mono[pos : pos + win]
         if window.size == 0:
             break
         rms = float(np.sqrt(np.mean(window.astype(np.float64) ** 2)))
@@ -388,7 +421,7 @@ def _clamped_backtrack(y_mono: np.ndarray, sr: int, onset_frames: np.ndarray) ->
     for f in onset_frames:
         f = int(f)
         lo = max(0, f - max_lookback_frames)
-        window = rms[lo:f + 1]
+        window = rms[lo : f + 1]
         if window.size == 0:
             out.append(f)
             continue
@@ -462,8 +495,9 @@ def _finalize_wavs(out_dir: Path, entries: list[dict]) -> None:
             print(f"  [warn] metadata embed failed for {e['file']}: {ex}")
 
 
-def load_song_stems(stem_dir: Path, song_dir: Path, beat_times: list[float], analysis: dict | None,
-                    timings: dict | None = None) -> tuple[dict[str, np.ndarray], int, ChopCtx]:
+def load_song_stems(
+    stem_dir: Path, song_dir: Path, beat_times: list[float], analysis: dict | None, timings: dict | None = None
+) -> tuple[dict[str, np.ndarray], int, ChopCtx]:
     """Load every stem as mono float32, phase-align the downbeat grid on the drums and apply
     one song-level loudness gain. Returns (stems, sr, ctx). Shared by the first chop and by
     the on-demand "more samples" cuts, so both cut the same audio on the same grid."""
@@ -513,15 +547,16 @@ def load_song_stems(stem_dir: Path, song_dir: Path, beat_times: list[float], ana
         ctx.song_lufs_measured = measured_lufs
         ctx.song_gain_db = gain_db
         clamp_str = " (clamped)" if clamped else ""
-        print(f"  loudness: measured {measured_lufs:6.2f} LUFS → {gain_db:+5.2f} dB gain{clamp_str} "
-              f"in {totals['loudness']:.2f}s")
+        print(
+            f"  loudness: measured {measured_lufs:6.2f} LUFS → {gain_db:+5.2f} dB gain{clamp_str} "
+            f"in {totals['loudness']:.2f}s"
+        )
         if gain != 1.0:
             stems = {k: y * gain for k, y in stems.items()}
     return stems, sr, ctx
 
 
-def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float],
-               analysis: dict | None = None) -> Path:
+def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], analysis: dict | None = None) -> Path:
     """Cut the curated sample set from the stems in stem_dir into out_dir and write index.json.
     `analysis` is the song-level summary dict (bpm, key, sections, …), copied into each
     sample's metadata."""
@@ -534,6 +569,7 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float],
 
     # imported here: chop_strategies imports from this module
     from chop_strategies import curate_song
+
     with _timer("strategy:musical", timings["totals"], "strategy"):
         manifest = curate_song(loaded, sr, ctx.downbeats, out_dir, ctx)
     print(f"        ({len(manifest)} slices)")
@@ -555,6 +591,7 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float],
 
         t0 = time.perf_counter()
         from notes import label_entries
+
         label_entries(out_dir, manifest)  # drum hits and stabs: their note, when it's steady
         timings["totals"]["notes"] = round(time.perf_counter() - t0, 3)
         print(f"  notes: {timings['totals']['notes']:.2f}s")
@@ -575,28 +612,38 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float],
     # strip in-memory-only fields (e.g. the `_fp` MFCC fingerprint)
     clean = [{k: v for k, v in e.items() if not k.startswith("_")} for e in manifest]
     index_path = out_dir / "index.json"
-    index_path.write_text(json.dumps({
-        "n_samples": len(clean),
-        "samples": clean,
-        "timings": timings,
-    }, indent=2))
+    index_path.write_text(
+        json.dumps(
+            {
+                "n_samples": len(clean),
+                "samples": clean,
+                "timings": timings,
+            },
+            indent=2,
+        )
+    )
     return index_path
 
 
 def _cli():
     import argparse
+
     ap = argparse.ArgumentParser(description="Cut the curated sample set from demucs stems.")
     ap.add_argument("stem_dir", help="dir with bass.wav, drums.wav, etc. (a demucs output folder)")
     ap.add_argument("beats_txt", help="path to beats.txt (one float per line)")
     ap.add_argument("out_dir", help="samples dir to (re)build")
-    ap.add_argument("--analysis-json", default=None, help="path to analysis.json — populates bpm/key/sections on every sample")
+    ap.add_argument(
+        "--analysis-json", default=None, help="path to analysis.json — populates bpm/key/sections on every sample"
+    )
     args = ap.parse_args()
     beats = [float(x) for x in Path(args.beats_txt).read_text().split() if x.strip()]
     analysis = json.loads(Path(args.analysis_json).read_text()) if args.analysis_json else None
     # build beside the old set and swap, so a re-chop never leaves stale slices behind
     from fs_utils import atomic_build_directory
-    idx = atomic_build_directory(Path(args.out_dir), lambda staging: chop_stems(
-        Path(args.stem_dir), staging, beats, analysis=analysis))
+
+    idx = atomic_build_directory(
+        Path(args.out_dir), lambda staging: chop_stems(Path(args.stem_dir), staging, beats, analysis=analysis)
+    )
     print(f"wrote {idx}")
 
 

@@ -21,16 +21,20 @@ from demucs import separate
 _demucs_save_audio = audio.save_audio
 
 
-def save_audio(wav, path, samplerate, bitrate=320,
-               clip: Literal["rescale", "clamp", "tanh", "none"] = "rescale",
-               bits_per_sample: Literal[16, 24, 32] = 16, as_float=False,
-               preset: Literal[2, 3, 4, 5, 6, 7] = 2):
+def save_audio(
+    wav,
+    path,
+    samplerate,
+    bitrate=320,
+    clip: Literal["rescale", "clamp", "tanh", "none"] = "rescale",
+    bits_per_sample: Literal[16, 24, 32] = 16,
+    as_float=False,
+    preset: Literal[2, 3, 4, 5, 6, 7] = 2,
+):
     target = Path(path)
     suffix = target.suffix.lower()
     if suffix == ".mp3":
-        return _demucs_save_audio(
-            wav, target, samplerate, bitrate, clip, bits_per_sample, as_float, preset
-        )
+        return _demucs_save_audio(wav, target, samplerate, bitrate, clip, bits_per_sample, as_float, preset)
     if suffix not in {".wav", ".flac"}:
         raise ValueError(f"Unsupported Demucs output format: {suffix}")
 

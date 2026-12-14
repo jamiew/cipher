@@ -105,8 +105,13 @@ def _clipboard_text() -> str:
 
         return NSPasteboard.generalPasteboard().stringForType_(NSPasteboardTypeString) or ""
     if sys.platform == "win32":
-        out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"], capture_output=True,
-                             text=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
         return out.stdout
     return ""
 
@@ -120,8 +125,11 @@ class Shell:
         self.url = url
 
     def actions(self) -> dict[str, Callable[[], dict]]:
-        acts = {"open-file": self.open_file, "analyze-clipboard": self.analyze_clipboard,
-                "open-folder": self.open_folder}
+        acts = {
+            "open-file": self.open_file,
+            "analyze-clipboard": self.analyze_clipboard,
+            "open-folder": self.open_folder,
+        }
         if sys.platform == "darwin":
             acts["zoom"] = self.zoom
             # the page reports its sidebar state, so the View menu can name the next step
@@ -167,12 +175,14 @@ class Shell:
 
     def run(self, action: Callable[[], dict]) -> Callable[[], None]:
         """A menu command for an action: navigate or show its message in the page."""
+
         def command():
             out = action()
             if out.get("go"):
                 self.go(out["go"])
             elif out.get("message"):
                 self.window.run_js(f"window.cipherToast && cipherToast({json.dumps(out['message'])})")
+
         return command
 
     def go(self, path: str) -> None:
@@ -188,7 +198,8 @@ class Shell:
 SIDEBAR_ITEM = "Hide Sidebar" if sys.platform == "darwin" else "Toggle Sidebar"
 SIDEBAR_TITLES = ("Hide Sidebar", "Show Sidebar")
 FOLDER_ITEM = {"darwin": "Show Library in Finder", "win32": "Show Library in File Explorer"}.get(
-    sys.platform, "Show Library Folder")
+    sys.platform, "Show Library Folder"
+)
 
 
 # The menus, with the key each item gets in the macOS menu bar (⌘ plus this; Windows
@@ -198,31 +209,42 @@ def _menu_spec(shell: Shell) -> list[tuple[str, list[tuple[str, Callable[[], Non
         return lambda: shell.go(path)
 
     return [
-        ("File", [
-            ("Analyze File…", shell.run(shell.open_file), "o"),
-            ("Analyze Link from Clipboard", shell.run(shell.analyze_clipboard), "shift+v"),
-            None,
-            (FOLDER_ITEM, shell.run(shell.open_folder), "shift+f"),
-        ]),
-        ("View", [
-            ("Reload", shell.js("location.reload()"), "r"),
-            (SIDEBAR_ITEM, shell.js("document.querySelector('.cx-toggle')?.click()"), "ctrl+s"),
-        ]),
-        ("Go", [
-            ("Back", shell.js("history.back()"), "["),
-            ("Forward", shell.js("history.forward()"), "]"),
-            None,
-            ("Library", go("/"), "1"),
-            ("Samples", go("/samples"), "2"),
-            ("Digitakt Packs", go("/digitakt"), "3"),
-        ]),
+        (
+            "File",
+            [
+                ("Analyze File…", shell.run(shell.open_file), "o"),
+                ("Analyze Link from Clipboard", shell.run(shell.analyze_clipboard), "shift+v"),
+                None,
+                (FOLDER_ITEM, shell.run(shell.open_folder), "shift+f"),
+            ],
+        ),
+        (
+            "View",
+            [
+                ("Reload", shell.js("location.reload()"), "r"),
+                (SIDEBAR_ITEM, shell.js("document.querySelector('.cx-toggle')?.click()"), "ctrl+s"),
+            ],
+        ),
+        (
+            "Go",
+            [
+                ("Back", shell.js("history.back()"), "["),
+                ("Forward", shell.js("history.forward()"), "]"),
+                None,
+                ("Library", go("/"), "1"),
+                ("Samples", go("/samples"), "2"),
+                ("Digitakt Packs", go("/digitakt"), "3"),
+            ],
+        ),
         ("Help", [("Keyboard Shortcuts", shell.js("window.cipherShortcuts && cipherShortcuts()"), "?")]),
     ]
 
 
 def _native_menu(spec) -> list[Menu]:
-    return [Menu(title, [MenuSeparator() if item is None else MenuAction(item[0], item[1]) for item in items])
-            for title, items in spec]
+    return [
+        Menu(title, [MenuSeparator() if item is None else MenuAction(item[0], item[1]) for item in items])
+        for title, items in spec
+    ]
 
 
 def _mac_menus() -> list[tuple[str, Any]]:
@@ -277,6 +299,7 @@ def _mac_hook_about() -> None:
     from Foundation import NSObject  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
     if _about_target is None:
+
         class CipherAbout(NSObject):  # an Objective-C class, so it can only be defined once
             def showAbout_(self, sender):
                 _mac_show_about()
@@ -318,7 +341,9 @@ def _mac_menu_polish(spec) -> None:
             if key:
                 parts = key.split("+")
                 item.setKeyEquivalent_(parts[-1])
-                item.setKeyEquivalentModifierMask_(CMD | (SHIFT if "shift" in parts else 0) | (CONTROL if "ctrl" in parts else 0))
+                item.setKeyEquivalentModifierMask_(
+                    CMD | (SHIFT if "shift" in parts else 0) | (CONTROL if "ctrl" in parts else 0)
+                )
 
     default_view, our_view = top("View"), top("View", last=True)
     if default_view is not None and our_view is not None and default_view is not our_view:
@@ -363,8 +388,12 @@ def _mac_menu_state(spec) -> tuple[int, list[str]]:
     # the sidebar item may already read Show Sidebar
     ours |= {("View", title) for title in SIDEBAR_TITLES}
     menus = _mac_menus()
-    keyed = sum(1 for name, menu in menus for item in menu.submenu().itemArray()
-                if (name, item.title()) in ours and item.keyEquivalent())
+    keyed = sum(
+        1
+        for name, menu in menus
+        for item in menu.submenu().itemArray()
+        if (name, item.title()) in ours and item.keyEquivalent()
+    )
     return keyed, [name for name, _ in menus]
 
 
@@ -478,8 +507,9 @@ def _track_title(window: webview.Window) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--smoke", action="store_true",
-                        help="open the window, check the homepage renders, then quit (used by CI)")
+    parser.add_argument(
+        "--smoke", action="store_true", help="open the window, check the homepage renders, then quit (used by CI)"
+    )
     args = parser.parse_args()
 
     server = serve.start_server(0)

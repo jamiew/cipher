@@ -26,24 +26,24 @@ from chop import (
 # --- caps ----------------------------------------------------------------------------------------
 
 # ~20–30 samples per song, from every stem that really plays
-DRUM_HIT_CAP = 10             # at most this many different-sounding drum hits
-DRUM_HIT_MIN_DISTANCE = 1.5   # _drum_hit_features distance that counts as "a different drum"
-DRUM_HIT_MAX_SEC = 0.5        # nominal hit length before its tail is extended
-DRUM_LOOP_BARS = 2            # groove length
-DRUM_LOOP_CAP = 2             # main groove, plus a second one that sounds different
-CURATED_PER_STEM_CAP = 4      # phrases from each non-drum stem
-STEM_BLEED_DB = 20.0          # skip non-drum stems this much quieter than the loudest (active level)
-SIMILAR_BARS = 0.85           # cosine similarity of bar MFCC means that counts as a repeat
+DRUM_HIT_CAP = 10  # at most this many different-sounding drum hits
+DRUM_HIT_MIN_DISTANCE = 1.5  # _drum_hit_features distance that counts as "a different drum"
+DRUM_HIT_MAX_SEC = 0.5  # nominal hit length before its tail is extended
+DRUM_LOOP_BARS = 2  # groove length
+DRUM_LOOP_CAP = 2  # main groove, plus a second one that sounds different
+CURATED_PER_STEM_CAP = 4  # phrases from each non-drum stem
+STEM_BLEED_DB = 20.0  # skip non-drum stems this much quieter than the loudest (active level)
+SIMILAR_BARS = 0.85  # cosine similarity of bar MFCC means that counts as a repeat
 
 # acceptance gates
-MIN_RMS_DBFS = -32.0          # phrases quieter than this are silent-room-tone, drop
-ONSET_ALIGN_WINDOW_MS = 40    # cut-to-onset tolerance, percussive stems
+MIN_RMS_DBFS = -32.0  # phrases quieter than this are silent-room-tone, drop
+ONSET_ALIGN_WINDOW_MS = 40  # cut-to-onset tolerance, percussive stems
 ONSET_ALIGN_WINDOW_MS_SUSTAINED = 150  # sustained stems (bass/piano) — weaker transients
 SUSTAINED_STEMS = {"bass", "piano"}  # accept softer onsets for these
-MIN_DRUM_TRANSIENT_DB = 6.0   # attack_db - rms_db floor for drum oneshots
-VOCAL_SILENCE_DBFS = -38.0    # below this is "silence between phrases"
+MIN_DRUM_TRANSIENT_DB = 6.0  # attack_db - rms_db floor for drum oneshots
+VOCAL_SILENCE_DBFS = -38.0  # below this is "silence between phrases"
 VOCAL_MIN_PHRASE_MS = 250
-VOCAL_MAX_PHRASE_MS = 4000    # about one sung line
+VOCAL_MAX_PHRASE_MS = 4000  # about one sung line
 
 
 # --- shared primitives --------------------------------------------------------------------------
@@ -76,8 +76,9 @@ def _rms_db(y: np.ndarray, sr: int, a: float, b: float) -> float:
     return 20.0 * np.log10(float(np.sqrt(np.mean(seg.astype(np.float64) ** 2))) + 1e-12)
 
 
-def _bar_group_feats(y_mono: np.ndarray, sr: int, downbeats: list[float], bars: int,
-                     mfcc_frames: np.ndarray, hop: int = 512) -> np.ndarray | None:
+def _bar_group_feats(
+    y_mono: np.ndarray, sr: int, downbeats: list[float], bars: int, mfcc_frames: np.ndarray, hop: int = 512
+) -> np.ndarray | None:
     """Unit-norm MFCC mean per window of `bars` bars starting at each downbeat (row i covers
     downbeats[i]..downbeats[i+bars]); None when there are too few windows or all are silent.
     Drops MFCC 0 (loudness) and subtracts the song mean: otherwise the shared timbre makes
@@ -105,6 +106,7 @@ def _repeat_feats(stem: str, y_mono: np.ndarray, sr: int) -> np.ndarray:
     (onset strength, smoothed so a hit a few ms off still lines up), the notes for the rest."""
     if stem == "drums":
         from scipy.ndimage import uniform_filter1d
+
         return uniform_filter1d(librosa.onset.onset_strength(y=y_mono, sr=sr, hop_length=512), 3)[None]
     return librosa.feature.chroma_stft(y=y_mono, sr=sr, hop_length=512)
 
@@ -117,14 +119,16 @@ def _plays_again(feats: np.ndarray, sr: int, start: float, end: float) -> bool:
     if f2 > feats.shape[1] or f1 - f0 < 8:
         return False
     n = min(f1 - f0, f2 - f1)
-    a, b = feats[:, f0:f0 + n], feats[:, f1:f1 + n]
+    a, b = feats[:, f0 : f0 + n], feats[:, f1 : f1 + n]
     a = a - a.mean(axis=1, keepdims=True)
     b = b - b.mean(axis=1, keepdims=True)
     den = float(np.linalg.norm(a) * np.linalg.norm(b))
     return den > 1e-9 and float((a * b).sum()) / den > SEAMLESS_CORR
 
 
-def _activity_segments(y: np.ndarray, sr: int, silence_dbfs: float, min_ms: int, max_ms: int) -> list[tuple[float, float]]:
+def _activity_segments(
+    y: np.ndarray, sr: int, silence_dbfs: float, min_ms: int, max_ms: int
+) -> list[tuple[float, float]]:
     """RMS-gated speech/note segments. Coalesces near-by segments and clips to max length."""
     mono = y if y.ndim == 1 else y.mean(axis=1)
     hop = 512
@@ -205,28 +209,38 @@ def _drum_hit_candidates(y_mono: np.ndarray, sr: int) -> list[dict]:
         start_sample = int(t_cut * sr)
         attack_end = min(y_mono.shape[0], start_sample + max(1, int(sr * 0.030)))
         attack_peak = float(np.max(np.abs(y_mono[start_sample:attack_end]))) if attack_end > start_sample else 0.0
-        body = y_mono[start_sample:int(nominal_end * sr)]
+        body = y_mono[start_sample : int(nominal_end * sr)]
         transient_db = feat = None
         if body.size >= int(sr * 0.02):
             body_rms = float(np.sqrt(np.mean(body.astype(np.float64) ** 2))) + 1e-12
             transient_db = 20.0 * np.log10((attack_peak + 1e-12) / body_rms)
             feat = _drum_hit_features(body, sr)
-        cands.append({
-            # `end` is the nominal end; _write_drum_hit extends the tail up to `tail_guard`
-            "start": t_cut, "end": nominal_end, "tail_guard": min(t_cut + 2.0 * max_len, next_t),
-            "attack_peak": attack_peak, "strength": float(strengths[i]),
-            "transient_db": transient_db, "feat": feat,
-        })
+        cands.append(
+            {
+                # `end` is the nominal end; _write_drum_hit extends the tail up to `tail_guard`
+                "start": t_cut,
+                "end": nominal_end,
+                "tail_guard": min(t_cut + 2.0 * max_len, next_t),
+                "attack_peak": attack_peak,
+                "strength": float(strengths[i]),
+                "transient_db": transient_db,
+                "feat": feat,
+            }
+        )
     return cands
 
 
-def _write_drum_hit(c: dict, stem: str, y: np.ndarray, y_mono: np.ndarray, sr: int, path: Path,
-                    ctx: ChopCtx) -> dict | None:
+def _write_drum_hit(
+    c: dict, stem: str, y: np.ndarray, y_mono: np.ndarray, sr: int, path: Path, ctx: ChopCtx
+) -> dict | None:
     """Extend a hit candidate's tail, write it, and drop it unless the attack is a real transient.
     The hit ends before the next one's attack (attacks.clean_end), so it holds one sound."""
     from attacks import attack_start, clean_end
-    end = _extend_tail(y_mono, sr, int(c["start"] * sr), int(c["end"] * sr),
-                       int(c["tail_guard"] * sr), c["attack_peak"]) / sr
+
+    end = (
+        _extend_tail(y_mono, sr, int(c["start"] * sr), int(c["end"] * sr), int(c["tail_guard"] * sr), c["attack_peak"])
+        / sr
+    )
     # start 1 ms before the attack; the level-threshold pre-roll trim misfires on a busy kit
     start = attack_start(y_mono, sr, c["start"])
     end = clean_end(y_mono, sr, start, end)
@@ -257,7 +271,7 @@ def _drum_oneshots(y: np.ndarray, sr: int, out_root, ctx: ChopCtx) -> list[dict]
             continue
         if any(np.linalg.norm(c["feat"] - f) < DRUM_HIT_MIN_DISTANCE for f in picked_feats):
             continue
-        path = out_root / "oneshots" / f"{len(entries)+1:03d}_t{c['start']:.3f}_{{ms}}ms.wav"
+        path = out_root / "oneshots" / f"{len(entries) + 1:03d}_t{c['start']:.3f}_{{ms}}ms.wav"
         e = _write_drum_hit(c, "drums", y, y_mono, sr, path, ctx)
         if e is None:
             continue
@@ -295,17 +309,19 @@ def _drum_loop(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx: Ch
         _, dist = _nearest_onset(start, onsets)
         if dist > ONSET_ALIGN_WINDOW_MS / 1000.0 or _rms_db(y_mono, sr, start, end) < MIN_RMS_DBFS:
             continue
-        path = out_root / "loops" / f"{bars}bar" / f"{i+1:04d}_bar{i+1:04d}_{start:.3f}.wav"
+        path = out_root / "loops" / f"{bars}bar" / f"{i + 1:04d}_bar{i + 1:04d}_{start:.3f}.wav"
         entry = write_on_grid(y, sr, start, end, path, ctx=ctx, stem="drums")
         if entry is None:
             continue
-        entry.update({
-            "mode": "loop",
-            "bars": bars,
-            "onset_align_ms": round(dist * 1000.0, 1),
-            "n_repeats_in_song": int((sim[i] > SIMILAR_BARS).sum()),
-            "seamless": bool(seamless[i]),
-        })
+        entry.update(
+            {
+                "mode": "loop",
+                "bars": bars,
+                "onset_align_ms": round(dist * 1000.0, 1),
+                "n_repeats_in_song": int((sim[i] > SIMILAR_BARS).sum()),
+                "seamless": bool(seamless[i]),
+            }
+        )
         entries.append(entry)
         kept.append(int(i))
     return entries
@@ -314,8 +330,9 @@ def _drum_loop(y: np.ndarray, sr: int, downbeats: list[float], out_root, ctx: Ch
 # --- NON-DRUMS: bar phrases ---------------------------------------------------------------------
 
 
-def _bar_windows(stem: str, y_mono: np.ndarray, sr: int, downbeats: list[float],
-                 bar_lengths: tuple[int, ...] = (1, 2, 4)):
+def _bar_windows(
+    stem: str, y_mono: np.ndarray, sr: int, downbeats: list[float], bar_lengths: tuple[int, ...] = (1, 2, 4)
+):
     """For each bar length, yield (bars, Fn, rms, onset_dist, ok) over the windows that start
     on each downbeat: _bar_group_feats rows, RMS dBFS, seconds from the window start to the
     nearest onset, and whether the window passes the onset and loudness gates."""
@@ -359,15 +376,29 @@ def _musical_candidates(stem: str, y: np.ndarray, sr: int, downbeats: list[float
             best = max(seamless or fits, key=lambda j: rms[j])
             n_repeats = len(similar) if repeats else 1
             start, end = downbeats[best], downbeats[best + bars]
-            cands.append({
-                "stem": stem, "start": start, "end": end, "rms_db": float(rms[best]), "trim": False,
-                "one_off": not repeats,
-                # how much of the song this pattern covers; one-offs (always below 1) rank by loudness
-                "own_score": n_repeats * bars if repeats else (rms[best] + 120.0) / 1000.0,
-                "path": out_root / "phrases" / f"{bars}bar" / f"{best+1:04d}_bar{best+1:04d}_{start:.3f}_rep{n_repeats}.wav",
-                "extra": {"mode": "phrase", "bars": bars, "onset_align_ms": round(float(dist[best]) * 1000.0, 1),
-                          "n_repeats_in_song": n_repeats, "seamless": bool(seamless)},
-            })
+            cands.append(
+                {
+                    "stem": stem,
+                    "start": start,
+                    "end": end,
+                    "rms_db": float(rms[best]),
+                    "trim": False,
+                    "one_off": not repeats,
+                    # how much of the song this pattern covers; one-offs (always below 1) rank by loudness
+                    "own_score": n_repeats * bars if repeats else (rms[best] + 120.0) / 1000.0,
+                    "path": out_root
+                    / "phrases"
+                    / f"{bars}bar"
+                    / f"{best + 1:04d}_bar{best + 1:04d}_{start:.3f}_rep{n_repeats}.wav",
+                    "extra": {
+                        "mode": "phrase",
+                        "bars": bars,
+                        "onset_align_ms": round(float(dist[best]) * 1000.0, 1),
+                        "n_repeats_in_song": n_repeats,
+                        "seamless": bool(seamless),
+                    },
+                }
+            )
     return cands
 
 
@@ -392,14 +423,23 @@ def _vocal_candidates(y: np.ndarray, sr: int, out_root) -> list[dict]:
             continue
         ms = int((t1 - t0) * 1000)
         _, align = _nearest_onset(t0, onsets)
-        cands.append({
-            "stem": "vocals", "start": t0, "end": t1, "rms_db": rms_db, "trim": True,
-            # favor long, loud phrases — these are usually melodic lines
-            "own_score": (t1 - t0) * (rms_db + 60),
-            "path": out_root / "phrases" / "vocal" / f"{k+1:04d}_t{t0:.3f}_{ms}ms.wav",
-            "extra": {"mode": "vocal_phrase", "dur_ms": ms,
-                      "onset_align_ms": round(align * 1000.0, 1) if np.isfinite(align) else None},
-        })
+        cands.append(
+            {
+                "stem": "vocals",
+                "start": t0,
+                "end": t1,
+                "rms_db": rms_db,
+                "trim": True,
+                # favor long, loud phrases — these are usually melodic lines
+                "own_score": (t1 - t0) * (rms_db + 60),
+                "path": out_root / "phrases" / "vocal" / f"{k + 1:04d}_t{t0:.3f}_{ms}ms.wav",
+                "extra": {
+                    "mode": "vocal_phrase",
+                    "dur_ms": ms,
+                    "onset_align_ms": round(align * 1000.0, 1) if np.isfinite(align) else None,
+                },
+            }
+        )
     cands.sort(key=lambda c: -c["own_score"])
     return cands
 
@@ -427,15 +467,23 @@ def bleed_stems(stems: dict[str, np.ndarray]) -> set[str]:
     """Non-drum stems far quieter than the loudest one, even where they play: mostly bleed
     from the others (e.g. the "vocals" of an instrumental), so never sampled. Uses the
     90th-percentile frame level, so a sparse but real part still counts."""
-    stem_db = {s: 20.0 * np.log10(np.percentile(librosa.feature.rms(
-                   y=y if y.ndim == 1 else y.mean(axis=1), frame_length=2048, hop_length=1024)[0], 90) + 1e-12)
-               for s, y in stems.items()}
+    stem_db = {
+        s: 20.0
+        * np.log10(
+            np.percentile(
+                librosa.feature.rms(y=y if y.ndim == 1 else y.mean(axis=1), frame_length=2048, hop_length=1024)[0], 90
+            )
+            + 1e-12
+        )
+        for s, y in stems.items()
+    }
     loudest_db = max(stem_db.values(), default=0.0)
     return {s for s, db in stem_db.items() if s != "drums" and db < loudest_db - STEM_BLEED_DB}
 
 
-def curate_song(stems: dict[str, np.ndarray], sr: int, downbeats: list[float], out_root: Path,
-                ctx: ChopCtx) -> list[dict]:
+def curate_song(
+    stems: dict[str, np.ndarray], sr: int, downbeats: list[float], out_root: Path, ctx: ChopCtx
+) -> list[dict]:
     """The `musical` strategy: one set per song. Drums give their distinct hits plus up to
     DRUM_LOOP_CAP grooves; every other stem that isn't bleed gives up to CURATED_PER_STEM_CAP
     non-overlapping phrases, best first by rank within the stem plus loudness."""

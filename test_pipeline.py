@@ -44,12 +44,15 @@ def test_job_roundtrip_is_atomic():
 def test_dead_runner_is_recovered():
     with tempfile.TemporaryDirectory() as value:
         jobs_dir = Path(value)
-        save_job(jobs_dir, {
-            "id": "deadbeef",
-            "status": "running",
-            "started": time.time() - 30,
-            "pid": 999_999_999,
-        })
+        save_job(
+            jobs_dir,
+            {
+                "id": "deadbeef",
+                "status": "running",
+                "started": time.time() - 30,
+                "pid": 999_999_999,
+            },
+        )
         loaded = load_jobs(jobs_dir)
         assert loaded[0]["status"] == "interrupted"
         assert loaded[0]["ended"]
@@ -111,10 +114,15 @@ def test_finished_job_picks_up_the_report_slug_once():
         jobs_dir = Path(value)
         events = jobs_dir / "feedface.events.jsonl"
         events.write_text(
-            json.dumps({"stage": "report", "progress": 96}) + "\n"
-            + json.dumps({"stage": "complete", "progress": 100, "slug": "my-song"}) + "\n")
-        save_job(jobs_dir, {"id": "feedface", "status": "done", "started": time.time(),
-                            "ended": time.time(), "events": str(events)})
+            json.dumps({"stage": "report", "progress": 96})
+            + "\n"
+            + json.dumps({"stage": "complete", "progress": 100, "slug": "my-song"})
+            + "\n"
+        )
+        save_job(
+            jobs_dir,
+            {"id": "feedface", "status": "done", "started": time.time(), "ended": time.time(), "events": str(events)},
+        )
         job = load_jobs(jobs_dir)[0]
         assert (job["stage"], job["progress"], job["slug"]) == ("complete", 100, "my-song")
         # folded and persisted: later events no longer change a finished job
@@ -140,8 +148,16 @@ def test_runner_records_how_the_analysis_ended(tmp_path, monkeypatch, outcome, s
 
     monkeypatch.setattr(job_runner.subprocess, "Popen", fake_popen)
     job_file = tmp_path / "0badc0de.json"
-    save_job(tmp_path, {"id": "0badc0de", "status": "queued", "src": "https://youtu.be/x",
-                        "log": str(tmp_path / "job.log"), "events": str(tmp_path / "ev.jsonl")})
+    save_job(
+        tmp_path,
+        {
+            "id": "0badc0de",
+            "status": "queued",
+            "src": "https://youtu.be/x",
+            "log": str(tmp_path / "job.log"),
+            "events": str(tmp_path / "ev.jsonl"),
+        },
+    )
     assert job_runner.main(str(job_file)) == (0 if status == "done" else 1)
     job = json.loads(job_file.read_text())
     assert job["status"] == status and job["ended"]
@@ -174,8 +190,16 @@ def test_runner_retries_one_segmentation_fault(tmp_path, monkeypatch, retry_outc
     monkeypatch.setattr(job_runner.subprocess, "Popen", fake_popen)
     job_file = tmp_path / "0badc0de.json"
     log_file = tmp_path / "job.log"
-    save_job(tmp_path, {"id": "0badc0de", "status": "queued", "src": "https://youtu.be/x",
-                        "log": str(log_file), "events": str(tmp_path / "ev.jsonl")})
+    save_job(
+        tmp_path,
+        {
+            "id": "0badc0de",
+            "status": "queued",
+            "src": "https://youtu.be/x",
+            "log": str(log_file),
+            "events": str(tmp_path / "ev.jsonl"),
+        },
+    )
 
     assert job_runner.main(str(job_file)) == (0 if status == "done" else 1)
     job = json.loads(job_file.read_text())
@@ -243,7 +267,7 @@ def _synthetic_stems(stems: Path) -> None:
     for k, b in enumerate(beats):
         s = int(b * sr)
         hit = kick if k % 2 == 0 else hat
-        drums[s:s + 2000] += 0.8 * hit[: n - s]
+        drums[s : s + 2000] += 0.8 * hit[: n - s]
     # bar patterns A/B alternate so every phrase repeats
     guitar = np.zeros(n, dtype=np.float32)
     for k, b in enumerate(beats[:-1]):
@@ -254,7 +278,7 @@ def _synthetic_stems(stems: Path) -> None:
     vocals = np.zeros(n, dtype=np.float32)
     for k in range(30):
         s = int((0.2 + k * 0.53) * sr)
-        vocals[s:s + int(0.35 * sr)] = 0.3 * np.sin(2 * np.pi * 220 * t[s:s + int(0.35 * sr)])
+        vocals[s : s + int(0.35 * sr)] = 0.3 * np.sin(2 * np.pi * 220 * t[s : s + int(0.35 * sr)])
     # a different note every bar: a real part that never repeats
     piano = np.zeros(n, dtype=np.float32)
     for k, b in enumerate(beats[:-1:4]):
@@ -264,8 +288,7 @@ def _synthetic_stems(stems: Path) -> None:
     # bleed: a faint copy of the guitar, far below every other stem
     other = guitar * 0.003
     stems.mkdir(parents=True)
-    for name, audio in {"drums": drums, "guitar": guitar, "vocals": vocals,
-                        "piano": piano, "other": other}.items():
+    for name, audio in {"drums": drums, "guitar": guitar, "vocals": vocals, "piano": piano, "other": other}.items():
         sf.write(stems / f"{name}.wav", audio, sr)
 
 
@@ -275,8 +298,7 @@ def test_curated_chop_samples_every_playing_stem():
         stems = Path(value) / "stems"
         _synthetic_stems(stems)
         target = Path(value) / "my-song" / "samples"
-        index = atomic_build_directory(
-            target, lambda staging: chop_stems(stems, staging, beats))
+        index = atomic_build_directory(target, lambda staging: chop_stems(stems, staging, beats))
         samples = json.loads(index.read_text())["samples"]
 
         assert {s["source_song"] for s in samples} == {"my-song"}
@@ -342,8 +364,11 @@ def test_like_a_loop_cuts_its_neighbours_and_other_lengths_on_the_bar_grid(curat
     from more_samples import add_samples
 
     add_samples("my-song", "at", stem="guitar", at=4.0)  # 1- and 2-bar cuts from bar 3 (bars are 2 s)
-    two = next(r for r in _index(curated_song) if r["stem"] == "guitar" and r.get("bars") == 2
-               and abs(r["start_sec"] - 4.0) < 0.01)
+    two = next(
+        r
+        for r in _index(curated_song)
+        if r["stem"] == "guitar" and r.get("bars") == 2 and abs(r["start_sec"] - 4.0) < 0.01
+    )
     before = {(round(r["start_sec"], 2), r.get("bars")) for r in _index(curated_song) if r["stem"] == "guitar"}
     rows = add_samples("my-song", "like", file=two["file"])
     got = {(round(r["start_sec"], 2), r.get("bars")) for r in rows}
@@ -361,8 +386,9 @@ def test_whole_stem_cuts_back_to_back_pieces_once(curated_song):
 
     assert rows and {r["bars"] for r in rows} == {2}
     # with any identical 2-bar cut the curated set already had, the pieces tile the stem
-    pieces = sorted((r for r in _index(curated_song) if r["stem"] == "guitar" and r.get("bars") == 2),
-                    key=lambda r: r["start_sec"])
+    pieces = sorted(
+        (r for r in _index(curated_song) if r["stem"] == "guitar" and r.get("bars") == 2), key=lambda r: r["start_sec"]
+    )
     assert len(pieces) == 4  # 8 bars
     assert all(abs(a["start_sec"] + a["dur_sec"] - b["start_sec"]) < 0.01 for a, b in zip(pieces, pieces[1:]))
     assert add_samples("my-song", "whole", stem="guitar") == []
@@ -388,8 +414,9 @@ def test_dig_cuts_fresh_beat_aligned_windows_until_the_stem_runs_out(curated_son
         pytest.fail("dig never ran out of guitar")
     assert dug and {r["added_by"] for r in dug} == {"dig"}
     assert all(any(abs(r["start_sec"] - b) < 0.01 for b in BEATS) for r in dug)
-    spans = sorted((r["start_sec"], r["start_sec"] + r["dur_sec"]) for r in _index(curated_song)
-                   if r["stem"] == "guitar")
+    spans = sorted(
+        (r["start_sec"], r["start_sec"] + r["dur_sec"]) for r in _index(curated_song) if r["stem"] == "guitar"
+    )
     assert all(a[1] <= b[0] + 0.01 for a, b in zip(spans, spans[1:]))  # nothing dug twice
     # anywhere: any stem but the bleed one
     assert all(r["stem"] != "other" for _ in range(5) for r in add_samples("my-song", "dig"))
@@ -420,8 +447,13 @@ def test_a_new_generation_keeps_marked_samples_and_recuts_the_starred_ones(curat
     marks.update(root, song, hit["file"], {"trim": {"start": 0.0, "end": 0.1}})
 
     analysis = json.loads((curated_song / "analysis.json").read_text())
-    lineage.rebuild(curated_song, lambda staging: chop_stems(Path(analysis["stems_dir"]), staging, BEATS),
-                    Path(analysis["stems_dir"]), BEATS, analysis)
+    lineage.rebuild(
+        curated_song,
+        lambda staging: chop_stems(Path(analysis["stems_dir"]), staging, BEATS),
+        Path(analysis["stems_dir"]),
+        BEATS,
+        analysis,
+    )
     rows = {r["file"]: r for r in _index(curated_song)}
     saved = marks.load(root)
     # the starred and trimmed samples are kept as v1, with their marks

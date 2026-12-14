@@ -18,6 +18,7 @@ def clean_end(y: np.ndarray, sr: int, start: float, end: float) -> float:
     peak: a 2 ms window, slid every 0.5 ms so where the cut starts doesn't move the verdict.
     It works off the audio itself, because an onset detector marks a hit a frame or two into it."""
     from numpy.lib.stride_tricks import sliding_window_view
+
     mono = y if y.ndim == 1 else y.mean(axis=1)
     w, hop = max(1, int(0.002 * sr)), max(1, int(0.0005 * sr))
     a, b = max(0, int(start * sr)), min(len(mono), int((end + NEXT_HIT_GAP_SEC + 0.004) * sr))
@@ -32,8 +33,11 @@ def clean_end(y: np.ndarray, sr: int, start: float, end: float) -> float:
         return end
     before = sliding_window_view(db, span).max(axis=1)  # before[k] = loudest of db[k:k + span]
     j = np.arange(gap + span, len(db))
-    jump = (db[j] - before[j - gap - span] > NEXT_HIT_RISE_DB) & (db[j] > db.max() - 50) \
+    jump = (
+        (db[j] - before[j - gap - span] > NEXT_HIT_RISE_DB)
+        & (db[j] > db.max() - 50)
         & (pos[j] >= int(HIT_BODY_SEC * sr))
+    )
     if not jump.any():
         return end
     at = start + float(pos[j[int(np.argmax(jump))]]) / sr
@@ -58,6 +62,7 @@ def find_attack(y: np.ndarray, sr: int, t: float, back: float = 0.012, ahead: fl
     can't do this on a busy stem: the kit is often still ringing at 30-40% of the next hit,
     so it trips too early or the cut lands late."""
     from scipy.ndimage import maximum_filter1d
+
     step = max(1, int(sr * 0.00025))
     k = max(1, int(sr * 0.001))
     pad = 0.015  # audio before the window, to measure the bed the hit rises out of
@@ -77,8 +82,8 @@ def find_attack(y: np.ndarray, sr: int, t: float, back: float = 0.012, ahead: fl
     m = lo + int(strong[0])
     while m + 1 < hi and rise[m + 1] > rise[m]:  # climb to the top of that rise
         m += 1
-    peak = float(level[m:m + 2 * span + int(0.005 * sr // step)].max())
-    bed = float(np.median(level[max(0, m - int(0.01 * sr // step)):max(1, m - span)]))
-    below = np.nonzero(level[:m + span + 1] <= bed + 0.15 * (peak - bed))[0]
+    peak = float(level[m : m + 2 * span + int(0.005 * sr // step)].max())
+    bed = float(np.median(level[max(0, m - int(0.01 * sr // step)) : max(1, m - span)]))
+    below = np.nonzero(level[: m + span + 1] <= bed + 0.15 * (peak - bed))[0]
     i = int(below[-1]) + 1 if below.size else m
     return max(0.0, (a + i * step) / sr - PREROLL_SEC)

@@ -18,10 +18,10 @@ from pathlib import Path
 
 import numpy as np
 
-SHIFT_SEC = 0.0076              # Beat This! lands this much after the attack (the benchmark's median song)
-SMOOTH_BEATS = 9                # its beats smoothed over this many
+SHIFT_SEC = 0.0076  # Beat This! lands this much after the attack (the benchmark's median song)
+SMOOTH_BEATS = 9  # its beats smoothed over this many
 AGREE_SEC, AGREE_SHARE = 0.025, 0.85
-TEMPO_LO, TEMPO_HI = 72.0, 180.0   # DJ tempo range: a half- or double-time count is folded into it
+TEMPO_LO, TEMPO_HI = 72.0, 180.0  # DJ tempo range: a half- or double-time count is folded into it
 BEATS_PER_BAR = 4
 MIN_BEATS = 18
 
@@ -33,6 +33,7 @@ def _beat_this():
     if _tracker is None:
         import torch
         from beat_this.inference import Audio2Beats
+
         device = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
         _tracker = Audio2Beats(checkpoint_path="final0", device=device, dbn=False)
     return _tracker
@@ -66,7 +67,7 @@ def bars(beats: np.ndarray, downbeats: np.ndarray) -> tuple[np.ndarray, int]:
 
     def bar_len(t: float) -> float:
         i = int(np.searchsorted(beats, t))
-        return BEATS_PER_BAR * float(np.median(gaps[max(0, i - 8):i + 8]))
+        return BEATS_PER_BAR * float(np.median(gaps[max(0, i - 8) : i + 8]))
 
     # the longest chain of downbeats a whole number of bars apart (a skipped bar costs a little)
     score, prev = np.ones(len(d)), np.full(len(d), -1)
@@ -100,7 +101,7 @@ def fold(beats: np.ndarray, phase: int) -> tuple[np.ndarray, int]:
     for _ in range(3):
         bpm = 60 / beat_step(beats)
         if bpm >= TEMPO_HI and len(beats) >= 2 * MIN_BEATS:
-            beats, phase = beats[phase % 2::2], phase // 2
+            beats, phase = beats[phase % 2 :: 2], phase // 2
         elif bpm < TEMPO_LO:
             mid = (beats[:-1] + beats[1:]) / 2
             beats = np.insert(beats, np.arange(1, len(beats)), mid)
@@ -123,12 +124,13 @@ def steady_bars(beats: np.ndarray, phase: int) -> np.ndarray:
     """Beats moved onto the attack, smoothed, then spread evenly inside each bar, so the tempo only changes on bar
     lines (steadier loops, no less accurate)."""
     from scipy.signal import savgol_filter
+
     b = beats - SHIFT_SEC
     if len(b) >= SMOOTH_BEATS:
         b = np.asarray(savgol_filter(b, SMOOTH_BEATS, 2), dtype=float)
     out = b.copy()
     for i in range(phase, len(b) - BEATS_PER_BAR, BEATS_PER_BAR):
-        out[i:i + BEATS_PER_BAR] = np.linspace(b[i], b[i + BEATS_PER_BAR], BEATS_PER_BAR, endpoint=False)
+        out[i : i + BEATS_PER_BAR] = np.linspace(b[i], b[i + BEATS_PER_BAR], BEATS_PER_BAR, endpoint=False)
     return out
 
 
@@ -149,6 +151,7 @@ def beat_this_grid(y: np.ndarray, sr: int) -> tuple[np.ndarray, int]:
 def beatgrid_grid(wav: Path) -> tuple[np.ndarray, int, list[str]] | None:
     """beatgrid's grid, with tempo segments where the song changes, folded into DJ tempo; None without a steady beat."""
     import beatgrid
+
     r = beatgrid.analyze(str(wav), tempo="variable")
     g = r.get("grid")
     if not g or len(g["beats"]) < 2 * MIN_BEATS:
@@ -169,6 +172,7 @@ def agreement(a: np.ndarray, b: np.ndarray, tol: float = AGREE_SEC) -> float:
     def near(ref: np.ndarray, x: np.ndarray) -> float:
         j = np.clip(np.searchsorted(ref, x), 1, len(ref) - 1)
         return float((np.minimum(np.abs(ref[j] - x), np.abs(ref[j - 1] - x)) <= tol).mean())
+
     p, q = near(a, b), near(b, a)
     return 2 * p * q / (p + q) if p + q else 0.0
 
@@ -176,8 +180,27 @@ def agreement(a: np.ndarray, b: np.ndarray, tol: float = AGREE_SEC) -> float:
 def _wav_copy(src: Path, dest: Path) -> None:
     """beatgrid only decodes plain formats (no Opus/WebM): hand it a WAV."""
     import imageio_ffmpeg
-    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-nostdin", "-y", "-i", str(src), "-vn",
-                    "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(dest)], check=True)
+
+    subprocess.run(
+        [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            "-v",
+            "error",
+            "-nostdin",
+            "-y",
+            "-i",
+            str(src),
+            "-vn",
+            "-ac",
+            "2",
+            "-ar",
+            "44100",
+            "-c:a",
+            "pcm_s16le",
+            str(dest),
+        ],
+        check=True,
+    )
 
 
 def track(src: Path, y: np.ndarray, sr: int) -> dict:
@@ -199,6 +222,11 @@ def track(src: Path, y: np.ndarray, sr: int) -> dict:
     else:
         assert bt is not None
         beats, phase, picked = bt[0], bt[1], "beat_this"
-    return {"beats": [round(float(b), 4) for b in beats], "bpm": round(60 / beat_step(beats), 2),
-            "downbeat_phase": phase, "grid": picked, "agreement": None if agree is None else round(agree, 3),
-            "review": bg[2] if bg else []}
+    return {
+        "beats": [round(float(b), 4) for b in beats],
+        "bpm": round(60 / beat_step(beats), 2),
+        "downbeat_phase": phase,
+        "grid": picked,
+        "agreement": None if agree is None else round(agree, 3),
+        "review": bg[2] if bg else [],
+    }

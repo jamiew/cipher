@@ -181,8 +181,13 @@ def trimmed(sample: dict, trim: dict, beats: list[float]) -> dict:
     t1 = float(sample.get("start_sec") or 0) + trim["end"]
     row = {k: v for k, v in sample.items() if k not in ("downbeats_in_sample", "bars")}
     base = int(sample.get("start_sample") or round(float(sample.get("start_sec") or 0) * sr))
-    row |= {"start_sec": round(t0, 4), "dur_sec": round(t1 - t0, 4), "trim": trim,
-            "start_sample": base + round(trim["start"] * sr), "end_sample": base + round(trim["end"] * sr)}
+    row |= {
+        "start_sec": round(t0, 4),
+        "dur_sec": round(t1 - t0, 4),
+        "trim": trim,
+        "start_sample": base + round(trim["start"] * sr),
+        "end_sample": base + round(trim["end"] * sr),
+    }
     first = next((i for i, b in enumerate(beats) if abs(b - t0) <= 0.02), None)
     if first is not None and sample.get("mode") in ("loop", "phrase"):
         bar_lines = [b for b in beats[first::4] if b < t1 - 0.05]
@@ -205,5 +210,5 @@ def applied(sample: dict, mark: dict, beats: list[float]) -> dict:
 def song_beats(analysis_root: Path, song: str) -> list[float]:
     try:
         return [float(v) for v in (analysis_root / song / "beats.txt").read_text().split()]
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return []

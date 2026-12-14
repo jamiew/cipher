@@ -77,13 +77,20 @@ def post_analyze(srv, fields, headers=None):
 def write_analysis(root: Path, slug: str, stored_input: str) -> None:
     d = root / "analysis" / slug
     d.mkdir(parents=True, exist_ok=True)
-    (d / "analysis.json").write_text(json.dumps({
-        "input": stored_input, "key": {"key": "C major", "confidence": 0.9},
-        "bpm": 120.0, "duration_sec": 30.0,
-    }))
+    (d / "analysis.json").write_text(
+        json.dumps(
+            {
+                "input": stored_input,
+                "key": {"key": "C major", "confidence": 0.9},
+                "bpm": 120.0,
+                "duration_sec": 30.0,
+            }
+        )
+    )
 
 
 # ---- static file safety ----
+
 
 def test_static_file_under_analysis_is_served(server):
     (server.root / "analysis/song/notes.txt").write_text("hello")
@@ -91,13 +98,16 @@ def test_static_file_under_analysis_is_served(server):
     assert (status, body) == (200, b"hello")
 
 
-@pytest.mark.parametrize("path", [
-    "/analysis/../secret.txt",
-    "/analysis/%2e%2e/secret.txt",
-    "/analysis/song/escape.txt",  # symlink pointing outside the tree
-    "/.jobs/abc123.json",
-    "/secret.txt",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/analysis/../secret.txt",
+        "/analysis/%2e%2e/secret.txt",
+        "/analysis/song/escape.txt",  # symlink pointing outside the tree
+        "/.jobs/abc123.json",
+        "/secret.txt",
+    ],
+)
 def test_static_paths_outside_public_roots_404(server, path, tmp_path):
     (server.root / "secret.txt").write_text("secret")
     (server.root / ".jobs/abc123.json").write_text("{}")
@@ -110,6 +120,7 @@ def test_static_paths_outside_public_roots_404(server, path, tmp_path):
 
 
 # ---- range requests ----
+
 
 def test_range_request_returns_exact_bytes(server):
     data = bytes(range(256)) * 4
@@ -131,6 +142,7 @@ def test_unsatisfiable_range_is_416(server):
 
 # ---- host header (DNS rebinding) ----
 
+
 def test_foreign_host_header_is_rejected(server):
     (server.root / "analysis/song/notes.txt").write_text("hello")
     status, _, _ = request(server, "GET", "/analysis/song/notes.txt", {"Host": f"evil.example:{server.port}"})
@@ -146,9 +158,15 @@ def test_foreign_host_header_is_rejected(server):
 
 # ---- POST /analyze ----
 
+
 def upload(srv, name, data, headers=None):
-    return request(srv, "POST", f"/upload?name={quote(name)}&profile=quick",
-                   {"Content-Type": "application/octet-stream"} | (headers or {}), data)
+    return request(
+        srv,
+        "POST",
+        f"/upload?name={quote(name)}&profile=quick",
+        {"Content-Type": "application/octet-stream"} | (headers or {}),
+        data,
+    )
 
 
 def test_upload_lands_in_media_and_starts_a_job(server):
@@ -174,11 +192,14 @@ def test_upload_name_cannot_escape_media(server):
     assert not (server.root.parent / "evil.mp3").exists()
 
 
-@pytest.mark.parametrize("name, headers", [
-    ("notes.txt", {}),
-    (".hidden.mp3", {}),
-    ("song.mp3", {"Origin": "https://evil.example"}),
-])
+@pytest.mark.parametrize(
+    "name, headers",
+    [
+        ("notes.txt", {}),
+        (".hidden.mp3", {}),
+        ("song.mp3", {"Origin": "https://evil.example"}),
+    ],
+)
 def test_bad_uploads_are_refused(server, name, headers):
     status, _, _ = upload(server, name, b"x", headers)
     assert status in (400, 403)
@@ -201,6 +222,7 @@ def test_import_audio_file_copies_into_media_once_and_queues(server, tmp_path):
 
 # ---- desktop app hooks ----
 
+
 def test_desktop_chrome_only_inside_the_app(server, monkeypatch):
     _, _, body = request(server, "GET", "/")
     assert b'class="cx-nav"' in body and b"<html data-shell" not in body
@@ -218,7 +240,6 @@ def test_shell_actions_run_only_in_the_app_and_same_origin(server, monkeypatch):
     assert request(server, "POST", "/api/shell/nope")[0] == 404
 
 
-
 def test_cross_origin_post_is_403(server):
     status, _, _ = post_analyze(server, {"url": "https://youtu.be/abc"}, {"Origin": "https://evil.example"})
     assert status == 403
@@ -230,12 +251,15 @@ def test_oversized_post_is_413(server):
     assert status == 413
 
 
-@pytest.mark.parametrize("fields", [
-    {"url": "https://vimeo.com/123"},
-    {"url": ""},
-    {"src": "/etc/passwd"},
-    {"url": "https://youtu.be/abc", "profile": "turbo"},
-])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"url": "https://vimeo.com/123"},
+        {"url": ""},
+        {"src": "/etc/passwd"},
+        {"url": "https://youtu.be/abc", "profile": "turbo"},
+    ],
+)
 def test_bad_analyze_input_is_400(server, fields):
     status, _, _ = post_analyze(server, fields)
     assert status == 400
@@ -252,16 +276,32 @@ def test_bad_more_samples_input_is_400_with_a_reason(server, body):
 def test_a_star_shows_up_in_the_sample_list_and_bad_marks_are_400(server):
     samples = server.root / "analysis/song/samples"
     samples.mkdir()
-    (samples / "index.json").write_text(json.dumps({"strategy": "musical", "samples": [
-        {"file": "drums/a.wav", "stem": "drums", "mode": "oneshot", "start_sec": 1.0, "dur_sec": 0.2},
-        {"file": "drums/b.wav", "stem": "drums", "mode": "oneshot", "added_by": "like", "like_of": "drums/a.wav"}]}))
+    (samples / "index.json").write_text(
+        json.dumps(
+            {
+                "strategy": "musical",
+                "samples": [
+                    {"file": "drums/a.wav", "stem": "drums", "mode": "oneshot", "start_sec": 1.0, "dur_sec": 0.2},
+                    {
+                        "file": "drums/b.wav",
+                        "stem": "drums",
+                        "mode": "oneshot",
+                        "added_by": "like",
+                        "like_of": "drums/a.wav",
+                    },
+                ],
+            }
+        )
+    )
     hdrs = {"Content-Type": "application/json"}
     star = json.dumps({"song": "song", "file": "drums/a.wav", "star": True})
     assert request(server, "POST", "/api/marks", hdrs, star)[0] == 200
     rows = json.loads(request(server, "GET", "/api/samples")[2])["samples"]
     assert [(r["star"], r["origin"]) for r in rows] == [(True, "curated"), (False, "like")]
-    for bad in ({"song": "song", "file": "drums/a.wav", "trim": {"start": 1, "end": 0}},
-                {"song": "song", "file": "../x.wav", "star": True}):
+    for bad in (
+        {"song": "song", "file": "drums/a.wav", "trim": {"start": 1, "end": 0}},
+        {"song": "song", "file": "../x.wav", "star": True},
+    ):
         assert request(server, "POST", "/api/marks", hdrs, json.dumps(bad))[0] == 400
 
 
@@ -288,17 +328,33 @@ def test_cancel_stops_the_runner_and_its_children(server):
     # a stand-in runner leading its own session, like the server starts it, with a
     # long-running child in place of analyze.py
     runner = subprocess.Popen(
-        [sys.executable, "-c",
-         "import subprocess, sys; c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']);"
-         " print(c.pid, flush=True); c.wait()"],
-        stdout=subprocess.PIPE, text=True, start_new_session=True)
+        [
+            sys.executable,
+            "-c",
+            "import subprocess, sys; c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']);"
+            " print(c.pid, flush=True); c.wait()",
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
     threading.Thread(target=runner.wait, daemon=True).start()  # reap it, as the server does
     assert runner.stdout is not None
     child = int(runner.stdout.readline())
     jobs = server.root / ".jobs"
-    save_job(jobs, {"id": "c0ffee01", "status": "running", "url": "Song.mp3", "src": "/x/Song.mp3",
-                    "started": time.time(), "pid": runner.pid, "log": str(jobs / "c0ffee01.log"),
-                    "events": str(jobs / "c0ffee01.events.jsonl")})
+    save_job(
+        jobs,
+        {
+            "id": "c0ffee01",
+            "status": "running",
+            "url": "Song.mp3",
+            "src": "/x/Song.mp3",
+            "started": time.time(),
+            "pid": runner.pid,
+            "log": str(jobs / "c0ffee01.log"),
+            "events": str(jobs / "c0ffee01.events.jsonl"),
+        },
+    )
 
     status, _, body = request(server, "POST", "/api/jobs/c0ffee01/cancel")
     assert (status, json.loads(body)) == (200, {"status": "canceled"})
@@ -313,22 +369,26 @@ def test_cancel_stops_the_runner_and_its_children(server):
     assert request(server, "POST", "/api/jobs/deadbeef/cancel")[0] == 404
 
 
-@pytest.mark.parametrize("url", [
-    "https://www.youtube.com/watch?v=VID123",
-    "https://youtube.com/watch?v=VID123&si=track",
-    "https://m.youtube.com/watch?v=VID123",
-    "https://music.youtube.com/watch?v=VID123&si=abc",
-    "https://www.youtube.com/shorts/VID123",
-    "https://youtube.com/shorts/VID123?si=abc",
-    "https://www.youtube.com/embed/VID123?start=5",
-    "https://youtu.be/VID123",
-    "https://youtu.be/VID123?si=abc",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.youtube.com/watch?v=VID123",
+        "https://youtube.com/watch?v=VID123&si=track",
+        "https://m.youtube.com/watch?v=VID123",
+        "https://music.youtube.com/watch?v=VID123&si=abc",
+        "https://www.youtube.com/shorts/VID123",
+        "https://youtube.com/shorts/VID123?si=abc",
+        "https://www.youtube.com/embed/VID123?start=5",
+        "https://youtu.be/VID123",
+        "https://youtu.be/VID123?si=abc",
+    ],
+)
 def test_youtube_url_forms_share_source_key(url):
     assert serve._source_key(url) == "youtube:VID123"
 
 
 # ---- stale input path resolution + re-analyze ----
+
 
 def test_resolve_stored_input(tmp_path):
     root = tmp_path / "repo"
@@ -390,10 +450,19 @@ def test_homepage_reanalyze_button_is_accepted(server, tmp_path, where):
 
 def test_a_failure_drops_off_the_homepage_once_its_song_is_analysed(server):
     vid = "-sEV2vZCvz4"
-    save_job(server.root / ".jobs", {
-        "id": "deadbeef", "url": f"https://www.youtube.com/watch?v={vid}", "is_url": True,
-        "source_key": f"youtube:{vid}", "status": "error", "log": str(server.root / ".jobs/deadbeef.log"),
-        "started": 1.0, "ended": 2.0})
+    save_job(
+        server.root / ".jobs",
+        {
+            "id": "deadbeef",
+            "url": f"https://www.youtube.com/watch?v={vid}",
+            "is_url": True,
+            "source_key": f"youtube:{vid}",
+            "status": "error",
+            "log": str(server.root / ".jobs/deadbeef.log"),
+            "started": 1.0,
+            "ended": 2.0,
+        },
+    )
     assert "/jobs/deadbeef" in request(server, "GET", "/")[2].decode()
 
     # analysed later, from the command line: the old failure is no longer news
@@ -405,12 +474,17 @@ def test_a_failure_drops_off_the_homepage_once_its_song_is_analysed(server):
 
 # ---- /api/samples ----
 
+
 def test_samples_api_skips_malformed_rows(server):
     good = server.root / "analysis/good/samples"
     good.mkdir(parents=True)
-    (good / "index.json").write_text(json.dumps({
-        "samples": [{"file": "a.wav", "stem": "drums"}, {"stem": "bass"}, "junk"],
-    }))
+    (good / "index.json").write_text(
+        json.dumps(
+            {
+                "samples": [{"file": "a.wav", "stem": "drums"}, {"stem": "bass"}, "junk"],
+            }
+        )
+    )
 
     status, _, body = request(server, "GET", "/api/samples")
     assert status == 200
@@ -426,8 +500,9 @@ def test_digitakt_pack_route_builds_a_downloadable_zip_and_rejects_bad_input(ser
     samples = server.root / "analysis/song/samples"
     samples.mkdir(parents=True)
     sf.write(samples / "hit.wav", (0.5 * np.hanning(4410)).astype(np.float32), 44_100)
-    (samples / "index.json").write_text(json.dumps({"samples": [
-        {"file": "hit.wav", "mode": "oneshot", "stem": "drums", "dur_sec": 0.1}]}))
+    (samples / "index.json").write_text(
+        json.dumps({"samples": [{"file": "hit.wav", "mode": "oneshot", "stem": "drums", "dur_sec": 0.1}]})
+    )
     headers = {"Content-Type": "application/json"}
 
     def post(body):
@@ -439,23 +514,33 @@ def test_digitakt_pack_route_builds_a_downloadable_zip_and_rejects_bad_input(ser
     status, _, blob = request(server, "GET", pack["zip_url"])
     assert status == 200 and blob[:2] == b"PK"
 
-    for bad in ({"name": "x", "model": "digitakt", "items": [{"song": "../..", "file": "hit.wav"}]},
-                {"name": "x", "model": "mpc", "items": [{"song": "song", "file": "hit.wav"}]},
-                {"name": "x", "model": "digitakt", "items": "nope"}):
+    for bad in (
+        {"name": "x", "model": "digitakt", "items": [{"song": "../..", "file": "hit.wav"}]},
+        {"name": "x", "model": "mpc", "items": [{"song": "song", "file": "hit.wav"}]},
+        {"name": "x", "model": "digitakt", "items": "nope"},
+    ):
         status, data = post(bad)
         assert status == 400 and data["error"]
 
 
-@pytest.mark.parametrize("stem,title", [
-    ("A Tribe Called Quest - Can I Kick It？ (Official Audio) [D-uV8TGjaGU]", "A Tribe Called Quest - Can I Kick It?"),
-    ("Seal - Kiss From A Rose (Official Video) [HD] [hDd2G_V1rzc]", "Seal - Kiss From A Rose"),
-    ("Miles Davis - So What (Audio) (official music video) [ylXk1LBvIqU]", "Miles Davis - So What"),
-    ("Daft Punk - Around The World (Official Music Video Remastered) [K0HSD_i2DvA]",
-     "Daft Punk - Around The World (Remastered)"),
-    ("METERS  Cissy Strut (Lyrics)", "METERS Cissy Strut"),
-    ("Song (Remastered) (Visualizer) [4K]", "Song (Remastered)"),
-    ("(Official Audio)", "(Official Audio)"),
-])
+@pytest.mark.parametrize(
+    "stem,title",
+    [
+        (
+            "A Tribe Called Quest - Can I Kick It？ (Official Audio) [D-uV8TGjaGU]",
+            "A Tribe Called Quest - Can I Kick It?",
+        ),
+        ("Seal - Kiss From A Rose (Official Video) [HD] [hDd2G_V1rzc]", "Seal - Kiss From A Rose"),
+        ("Miles Davis - So What (Audio) (official music video) [ylXk1LBvIqU]", "Miles Davis - So What"),
+        (
+            "Daft Punk - Around The World (Official Music Video Remastered) [K0HSD_i2DvA]",
+            "Daft Punk - Around The World (Remastered)",
+        ),
+        ("METERS  Cissy Strut (Lyrics)", "METERS Cissy Strut"),
+        ("Song (Remastered) (Visualizer) [4K]", "Song (Remastered)"),
+        ("(Official Audio)", "(Official Audio)"),
+    ],
+)
 def test_display_title_drops_upload_labels(stem, title):
     assert serve.display_title(stem) == title
 

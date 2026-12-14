@@ -53,11 +53,14 @@ def refresh(song_dir: Path) -> dict:
     index = lineage.rebuild(
         song_dir,
         lambda staging: chop_stems(stems, staging, beats, analysis=analysis),
-        stems, beats, analysis,
+        stems,
+        beats,
+        analysis,
     )
     manifest = json.loads(index.read_text())
     # reports embed their sample manifest, so rebuild them once the files are replaced
     from analyze import render_report_from_cache
+
     report_html = render_report_from_cache(song_dir)
     if report_html:
         (song_dir / "report.html").write_text(report_html)
@@ -79,10 +82,7 @@ def main() -> int:
     if not args.all:
         parser.error("--all is required")
 
-    targets = sorted(
-        path for path in ANALYSIS_ROOT.iterdir()
-        if path.is_dir() and (path / "analysis.json").exists()
-    )
+    targets = sorted(path for path in ANALYSIS_ROOT.iterdir() if path.is_dir() and (path / "analysis.json").exists())
     if args.dry_run:
         for song in targets:
             size = _tree_bytes(song / "samples")
@@ -106,11 +106,13 @@ def main() -> int:
         audit["songs"].append(result)
         _atomic_audit(audit)
 
-    audit.update({
-        "ended": time.time(),
-        "status": "done" if failures == 0 else "error",
-        "failures": failures,
-    })
+    audit.update(
+        {
+            "ended": time.time(),
+            "status": "done" if failures == 0 else "error",
+            "failures": failures,
+        }
+    )
     _atomic_audit(audit)
     return 1 if failures else 0
 
