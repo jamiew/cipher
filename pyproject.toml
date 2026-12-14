@@ -2,7 +2,8 @@
 name = "cipher"
 version = "0.1.1"
 description = "Songs → stems → key, chords, lyrics, MIDI and curated samples"
-requires-python = ">=3.11,<3.12"
+# one Python, the one CI tests (.python-version); onnxruntime has no 3.15 wheels yet
+requires-python = ">=3.14,<3.15"
 dependencies = [
     # MIDI (analyze.py) runs basic-pitch's ONNX model; its tensorflow and coremltools requirements are overridden below
     "basic-pitch>=0.4.0",
@@ -63,7 +64,7 @@ beat-this = { url = "https://github.com/CPJKU/beat_this/archive/b95c8ab0c58c2d9f
 beatgrid = { url = "https://github.com/tha23rd/beatgrid/archive/ae25ffbdab6539fcdfafe74ed83865721c857cc1.zip", subdirectory = "crates/beatgrid-py" }
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py314"
 line-length = 120
 extend-exclude = ["analysis", "media", "dist"]
 
@@ -73,6 +74,6 @@ python_files = ["test_*.py"]
 testpaths = ["."]
 
 [tool.basedpyright]
-pythonVersion = "3.11"
+pythonVersion = "3.14"
 typeCheckingMode = "standard"
 exclude = ["analysis", "media", "dist", ".venv", "**/__pycache__"]

@@ -117,7 +117,7 @@ def build_dev_app(version: str) -> Path:
     """A small Cipher.app in .build/ that runs this checkout with its venv's Python.
 
     macOS takes an app's Dock name and icon from the bundle it was launched from. Started
-    as a bare python process, the window shows up as "python3.11" with no icon. Rebuilt only
+    as a bare python process, the window shows up as "python3.14" with no icon. Rebuilt only
     when the icon, this file or the venv's Python change."""
     app = ROOT / ".build" / "Cipher.app"
     contents = app / "Contents"

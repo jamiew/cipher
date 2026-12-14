@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 
 if [[ "$(uname)" == Darwin && " $* " != *" --smoke "* ]]; then
   # macOS takes the Dock name and icon from an app bundle; a bare python process shows
-  # up as "python3.11" with no icon. So open this checkout through a small Cipher.app.
+  # up as "python3.14" with no icon. So open this checkout through a small Cipher.app.
   uv sync -q
   app=$(uv run python packaging/build.py --dev)
   out=/dev/null

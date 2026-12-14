@@ -38,7 +38,7 @@ AUDIO_FILE_TYPES = ("Audio files (" + ";".join(f"*{e}" for e in sorted(serve.AUD
 
 
 def _mac_identity() -> None:
-    """The window lives inside a python process, so name it Cipher (not python3.11)
+    """The window lives inside a python process, so name it Cipher (not python3.14)
     and give it the Cipher icon in the Dock and menu bar."""
     if sys.platform != "darwin":  # also tells the type checker these imports are macOS-only
         return

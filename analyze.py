@@ -251,7 +251,7 @@ def transcribe_vocals(vocals_wav: Path, out_dir: Path) -> list[dict] | None:
     # reuse a transcription only of this vocal stem (a retry); new stems need a new one
     if not json_path.exists() or json_path.stat().st_mtime < vocals_wav.stat().st_mtime:
         # WhisperKit saves its models to ~/Documents/huggingface by default. Started from
-        # the app, that makes macOS ask "python3.11 wants your Documents folder", and the
+        # the app, that makes macOS ask "python3.14 wants your Documents folder", and the
         # step hangs until someone answers. Keep the models with the rest of Cipher's data.
         models = DATA_ROOT / "analysis" / "_cache" / "whisperkit"
         try:
