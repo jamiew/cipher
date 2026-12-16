@@ -63,6 +63,23 @@ def test_report_fills_every_placeholder_and_keeps_its_data_script_intact(tmp_pat
     assert data["slug"] == "test-song-abc123"
 
 
+def test_stems_share_a_scale_and_only_dim_below_the_bleed_cutoff(tmp_path):
+    out = _song(tmp_path, "hello")
+    stems = Path(json.loads((out / "analysis.json").read_text())["stems_dir"])
+    tone = _tone(4.0, 440)
+    sf.write(stems / "vocals.wav", tone * 0.1, SR)
+    sf.write(stems / "bass.wav", tone * 0.01, SR)
+    for _ in range(2):  # fresh render and cache hit
+        html = analyze.render_report_from_cache(out)
+        assert html is not None
+        blob = re.search(r'<script id="ws-data" type="application/json">(.*?)</script>', html, re.S)
+        assert blob
+        peaks = {s["name"]: max(s["peaks"]) for s in json.loads(blob.group(1))["stems"]}
+        assert 0.095 < peaks["vocals"] / peaks["drums"] < 0.105
+        assert 0.009 < peaks["bass"] / peaks["drums"] < 0.011
+        assert re.findall(r'class="stem quiet" data-name="(\w+)"', html) == ["bass"]
+
+
 def test_chords_sit_over_the_word_sung_when_they_start(tmp_path):
     out = _song(tmp_path, "hello there world")
     words = [

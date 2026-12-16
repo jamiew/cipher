@@ -678,9 +678,7 @@ def _compute_peaks(y: np.ndarray, n: int = 2000) -> list[float]:
     for i in range(n):
         chunk = y[i * bucket : (i + 1) * bucket]
         peaks.append(float(np.max(np.abs(chunk))) if len(chunk) else 0.0)
-    # normalize to [0, 1]
-    pk_max = max(peaks) or 1.0
-    return [round(p / pk_max, 4) for p in peaks]
+    return peaks
 
 
 def _sharp(s: str) -> str:
@@ -944,22 +942,19 @@ def render_report(
     # audio-derived data (sections + main/stem peaks). this is the expensive bit
     # to recompute on every HMR rebuild, so cache it keyed on src/stem mtimes.
     cached = _load_ws_cache_if_fresh(out, src, stem_files)
-    if cached is not None:
-        sections = cached["sections"] or []
-        main_peaks = cached["main_peaks"]
-        stems_peaks = cached["stems"]  # {name: {peaks, duration}}
-        if "levels" not in cached:  # caches from before the song tags
-            cached["levels"] = _stem_levels(stem_files)
-            _save_ws_cache(out, cached)
-        levels = cached["levels"]
-        print(f"  [timing] ws_cache hit ({_ws_cache_path(out).name})")
-    else:
+    if cached is None:
         t0 = time.perf_counter()
         if sections is None:
             sections = _detect_song_sections(need_y(), sr, n_sections=8)
         print(f"  [timing] _detect_song_sections: {time.perf_counter() - t0:.2f}s")
+        peaks = _compute_peaks(need_y(), n=2400)
+        scale = max(peaks) or 1.0
+        cached = {"sections": sections, "main_peaks": [round(p / scale, 4) for p in peaks]}
+    sections = cached["sections"] or []
+    main_peaks = cached["main_peaks"]
+    # Older caches scaled each stem independently. Keep the mix and sections.
+    if "shared_stems" not in cached or cached["shared_stems"].keys() != {s.stem for s in stem_files}:
         t0 = time.perf_counter()
-        main_peaks = _compute_peaks(need_y(), n=2400)
         stems_peaks = {}
         for s in stem_files:
             ys, _ = librosa.load(str(s), sr=8000, mono=True)
@@ -968,14 +963,22 @@ def render_report(
                 "peaks": _compute_peaks(ys, n=1400),
                 "duration": float(len(ys) / 8000),
             }
-        levels = _stem_levels(stem_files)
-        print(f"  [timing] peaks and levels (main + {len(stem_files)} stems): {time.perf_counter() - t0:.2f}s")
-        _save_ws_cache(out, {"sections": sections, "main_peaks": main_peaks, "stems": stems_peaks, "levels": levels})
+        scale = max((max(sp["peaks"]) for sp in stems_peaks.values()), default=0.0) or 1.0
+        for sp in stems_peaks.values():
+            sp["peaks"] = [round(p / scale, 4) for p in sp["peaks"]]
+        cached.pop("stems", None)
+        cached["shared_stems"] = stems_peaks
+        cached["levels"] = _stem_levels(stem_files)
+        print(f"  [timing] peaks and levels ({len(stem_files)} stems): {time.perf_counter() - t0:.2f}s")
+        _save_ws_cache(out, cached)
+    stems_peaks = cached["shared_stems"]
+    levels = cached["levels"]
+    quiet_cutoff = max(levels.values(), default=0.0) - BLEED_DB
 
     stems_data = []
     for s in stem_files:
         name = s.name.replace(".wav", "")
-        sp = stems_peaks.get(name, {"peaks": [], "duration": 0.0})
+        sp = stems_peaks[name]
         stems_data.append(
             {
                 "name": name,
@@ -1057,7 +1060,7 @@ def render_report(
         '<circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>'
     )
     stem_blocks = "".join(
-        f'    <div class="stem" data-name="{s["name"]}">'
+        f'    <div class="stem{" quiet" if levels[s["name"]] < quiet_cutoff else ""}" data-name="{s["name"]}">'
         f'<button class="ws-play" data-target="stem-{s["name"]}" aria-label="play {s["name"]}" aria-pressed="false"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path class="play-icon" d="M3 2 L13 8 L3 14 Z"/><path class="pause-icon" d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" style="display:none"/></svg></button>'
         f'<div class="stem-meta"><div class="stem-label">{s["label"]}</div><div class="stem-status" aria-live="polite"></div></div>'
         f'<div class="stem-ws" id="ws-stem-{s["name"]}"></div>'
@@ -1180,7 +1183,10 @@ def render_report(
 
     # section explainers, surfaced via (i) popovers instead of inline prose
     info_shape = "The whole recording at a glance. Click anywhere on the waveform to jump there. The colored bands are the sections Cipher found."
-    info_stems = "The mix split into vocals, drums, bass, guitar, piano and everything else. Stems can play together; playing the full song pauses the stems, and the other way round."
+    info_stems = (
+        f"All stems share one waveform scale. Dimmed stems are more than {BLEED_DB:g} dB quieter than the loudest "
+        "stem. You can still play them. Playing the full song pauses the stems, and the other way round."
+    )
     info_midi = "<code>bass.mid</code> follows the bass line note by note. <code>&lt;stem&gt;_basic_pitch.mid</code> transcribes every note in that stem, at the song's tempo."
     info_chords = (
         "Chords across the song. The color stands for the root note; major chords are brighter, minor chords softer."

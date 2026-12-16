@@ -477,6 +477,9 @@
     min-height: 54px; padding: 8px 0;
     border-bottom: 1px solid var(--rule-soft);
   }
+  .stem.quiet:not(:hover, :focus-within, :has(.ws-play[aria-pressed="true"], details[open])) {
+    opacity: 0.4;
+  }
   .stem .ws-play { width: 28px; height: 28px; }
   .stem-acts { display: flex; justify-content: flex-end; gap: 6px; }
   .icon-btn {
@@ -1257,8 +1260,7 @@ function buildBandGradient(canvas, bands, makeColor) {
 }
 const sectionBands = (data.sections || []).map((s, i) =>
   ({ start: s.start, end: s.end, color: SECT_PALETTE[i % SECT_PALETTE.length] }));
-// for the mini waveform's 'stems' view: in each slice of the song, the stem that is
-// busiest relative to its own loudest moment, merged into runs of one color
+// Color each slice by the stem with the highest average peaks on the shared scale.
 const stemBands = (() => {
   const stems = (data.stems || []).filter(s => s.peaks && s.peaks.length && s.duration);
   const dur = data.main.duration || 0;
@@ -1395,7 +1397,7 @@ data.stems.forEach(s => {
       barWidth: 1.5,
       barGap: 0,
       barRadius: 0.5,
-      normalize: true,
+      normalize: false,
     },
     onPlay: () => { mainWs.pause(); stemPlayers.forEach(p => p.pause()); },
   });
