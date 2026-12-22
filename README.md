@@ -41,6 +41,23 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 - **quick** skips both.
 - **full** also runs MuScriptor, a slower model that writes multi-instrument MIDI.
 
+## Check and export WAVs
+
+Run `./cipher` on a WAV or a folder of WAVs. Pick a new output folder outside the input tree. Each command prints JSON and leaves the originals alone.
+
+```bash
+./cipher verify loops --bpm 95 --bars 2 --out listening
+./cipher repair hits --hit --out clean
+./cipher export loops --drums drum-stems --slices 16 --credits "Example Band" --out pack
+echo '{"input":"loop.wav","out":"fixed","bpm":95,"bars":2}' | ./cipher repair --json -
+```
+
+- **Verify:** open `index.html` to hear the proposed repairs against the original, with or without a click. The score starts at 100 and loses 20 per warning. Silence scores zero. Use it to pick what to listen to, not as a quality rating.
+- **Repair:** writes 32-bit float WAVs. By default it smooths abrupt loop joins. Set `--bpm` for the click (default 120, not detected). Add `--bars` for a 4/4 length check and stretch. Cipher flags drift over 3 ms and skips stretches over 6%. For one-shots use `--hit` instead to trim leading space, stop before the next attack and fade hard edges.
+- **Export:** `studio24` (default) writes 48 kHz stereo, 24-bit. `digitakt` and `digitakt2` use the device formats below. Optional `--drums` takes a matching WAV or a folder with the same relative names and durations. Each pair shares one gain adjustment. `--slices` embeds up to 64 equal WAV cue points. The ZIP includes the audio and `pack.json` with credits and markers. BPM and bars here are labels only.
+
+Use `--json request.json` or `--json -` instead of arguments with any command. Use `input` for the source and flag names without `--` for the other keys, e.g. `"hit": true`.
+
 ## Desktop app
 
 The app runs the same server inside the system web view: WebKit on macOS and Edge WebView2 on Windows. No browser ships with it. On Linux without GTK or Qt bindings, it opens your browser instead.

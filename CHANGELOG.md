@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `./cipher verify`, `repair` and `export` check WAVs by ear, save corrected copies and build sample packs with matching drums, cue points and credits.
+- Very short hits and cues no longer break Digitakt pack exports.
+
 - Per-stem MIDI now uses basic-pitch's ONNX model on every OS. It writes the same notes as before, so Windows and Linux no longer install TensorFlow and macOS no longer installs coremltools. The first-launch download is smaller, and the security alerts for the old keras and protobuf are gone.
 - Cipher runs on Python 3.14 instead of 3.11. The desktop app downloads it and reinstalls its libraries on the next launch.
 - Dig no longer says a stem is used up while it still has unsampled windows. It used to give up after 300 random tries, which missed the last few gaps in a well-dug stem.

@@ -136,14 +136,19 @@ def _stretch_loop(y: np.ndarray, sr: int, loop: dict, lead: int = 0) -> tuple[np
             sf.write(str(src), y, sr, subtype="FLOAT")
             # key frames: source frame of each later downbeat → its frame on the grid; the lead
             # keeps its length, so the loop starts right after it
-            keys.write_text(
-                (f"{lead} {lead}\n" if lead else "")
-                + "".join(
-                    f"{lead + round(o * sr)} {lead + round(i * bar * sr)}\n" for i, o in enumerate(loop["offsets"]) if i
+            args = [rubberband, "-q", "--fine"]
+            if lead or len(loop["offsets"]) > 1:
+                keys.write_text(
+                    (f"{lead} {lead}\n" if lead else "")
+                    + "".join(
+                        f"{lead + round(o * sr)} {lead + round(i * bar * sr)}\n"
+                        for i, o in enumerate(loop["offsets"])
+                        if i
+                    )
                 )
-            )
+                args.extend(["-M", str(keys)])
             subprocess.run(
-                [rubberband, "-q", "--fine", "-M", str(keys), "-D", f"{target + lead / sr:.6f}", str(src), str(out)],
+                [*args, "-D", f"{target + lead / sr:.6f}", str(src), str(out)],
                 check=True,
                 capture_output=True,
             )
@@ -158,12 +163,39 @@ def _stretch_loop(y: np.ndarray, sr: int, loop: dict, lead: int = 0) -> tuple[np
 
 
 def _fade(y: np.ndarray, in_ms: float, out_ms: float) -> np.ndarray:
-    n_in, n_out = int(SR * in_ms / 1000), int(SR * out_ms / 1000)
+    # Leave at least one frame at full gain even for very short cue pieces.
+    limit = max(0, (len(y) - 1) // 2)
+    n_in, n_out = min(limit, int(SR * in_ms / 1000)), min(limit, int(SR * out_ms / 1000))
     if n_in:
         y[:n_in] *= np.linspace(0, 1, n_in, dtype=np.float32)[:, None]
     if n_out:
-        y[-n_out:] *= np.linspace(1, 0, n_out, dtype=np.float32)[:, None]
+        y[-n_out:] *= np.linspace(0, 1, n_out, dtype=np.float32)[::-1, None]
     return y
+
+
+def resample(y: np.ndarray, sr: int) -> np.ndarray:
+    """Convert a (frames, channels) array to the pack sample rate."""
+    if sr == SR:
+        return y
+    return librosa.resample(np.ascontiguousarray(y.T), orig_sr=sr, target_sr=SR, res_type="soxr_hq").T
+
+
+def mix_channels(y: np.ndarray, channels: int) -> np.ndarray:
+    if channels == y.shape[1]:
+        return y
+    if channels == 1:
+        return y.mean(axis=1, keepdims=True)
+    if y.shape[1] == 1:
+        return np.repeat(y, 2, axis=1)
+    return y[:, :2]
+
+
+def normalize(*clips: np.ndarray) -> None:
+    """Apply one gain in place, keeping the balance between matched stems."""
+    peak = max(max(float(y.max(initial=0)), -float(y.min(initial=0))) for y in clips)
+    if peak > 1e-6:
+        for y in clips:
+            y *= PEAK / peak
 
 
 def render(sample: dict, channels: int, analysis_root: Path) -> tuple[np.ndarray, dict | None]:
@@ -175,12 +207,10 @@ def render(sample: dict, channels: int, analysis_root: Path) -> tuple[np.ndarray
         pre, y = _stretch_loop(np.concatenate([pre, y]), sr, loop, len(pre))
     if sr != SR:
         # together, so the resampler sees no edge where they meet
-        both = librosa.resample(
-            np.ascontiguousarray(np.concatenate([pre, y]).T), orig_sr=sr, target_sr=SR, res_type="soxr_hq"
-        ).T
+        both = resample(np.concatenate([pre, y]) if len(pre) else y, sr)
         cut = round(len(pre) * SR / sr)
         pre, y = both[:cut], both[cut:]
-    y = np.array(y, dtype=np.float32)
+    y = np.asarray(y, dtype=np.float32)
     if loop:
         # exact length, so the loop stays in sync at that BPM
         n = round(loop["bars"] * 240.0 / loop["bpm"] * SR)
@@ -190,15 +220,8 @@ def render(sample: dict, channels: int, analysis_root: Path) -> tuple[np.ndarray
         y = loop_wrap(y, np.asarray(pre, dtype=np.float32)) if len(pre) else _fade(y, 0.5, 3)
     else:
         y = _fade(y, 1, 8)
-    if channels == 1:
-        y = y.mean(axis=1, keepdims=True)
-    elif y.shape[1] == 1:
-        y = np.repeat(y, 2, axis=1)
-    else:
-        y = y[:, :2]
-    peak = float(np.abs(y).max()) if y.size else 0.0
-    if peak > 1e-6:
-        y = y * (PEAK / peak)
+    y = mix_channels(y, channels)
+    normalize(y)
     return y, loop
 
 

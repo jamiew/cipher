@@ -48,6 +48,16 @@ def test_only_steady_bar_aligned_phrases_become_loops(row, loops):
     assert (digitakt.loop_plan(row) is not None) == loops
 
 
+def test_short_hit_keeps_its_peak_between_fades(tmp_path):
+    folder = tmp_path / "song" / "samples"
+    folder.mkdir(parents=True)
+    sf.write(folder / "tiny.wav", np.ones(20), digitakt.SR)
+    y, _ = digitakt.render({"song": "song", "file": "tiny.wav", "mode": "oneshot"}, 1, tmp_path)
+    assert y.shape == (20, 1)
+    assert y[0, 0] == y[-1, 0] == 0
+    assert y.max() == pytest.approx(digitakt.PEAK)
+
+
 def test_labels_say_loop_only_for_real_loops():
     loop = digitakt.loop_plan(_loop_row())
     assert digitakt.label(_loop_row(), loop) == "drum loop 2bar 90bpm"
