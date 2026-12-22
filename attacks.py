@@ -19,12 +19,12 @@ def clean_end(y: np.ndarray, sr: int, start: float, end: float) -> float:
     It works off the audio itself, because an onset detector marks a hit a frame or two into it."""
     from numpy.lib.stride_tricks import sliding_window_view
 
-    mono = y if y.ndim == 1 else y.mean(axis=1)
     w, hop = max(1, int(0.002 * sr)), max(1, int(0.0005 * sr))
-    a, b = max(0, int(start * sr)), min(len(mono), int((end + NEXT_HIT_GAP_SEC + 0.004) * sr))
+    a, b = max(0, int(start * sr)), min(len(y), int((end + NEXT_HIT_GAP_SEC + 0.004) * sr))
     if b - a < int(HIT_BODY_SEC * sr) + w:
         return end
-    energy = np.concatenate([[0.0], np.cumsum(mono[a:b].astype(np.float64) ** 2)])
+    mono = y[a:b] if y.ndim == 1 else y[a:b].mean(axis=1)
+    energy = np.concatenate([[0.0], np.cumsum(mono.astype(np.float64) ** 2)])
     pos = np.arange(0, b - a - w + 1, hop)
     db = 10 * np.log10((energy[pos + w] - energy[pos]) / w + 1e-12)
     gap = w // hop  # the windows before one that don't overlap it ...
@@ -71,7 +71,8 @@ def find_attack(y: np.ndarray, sr: int, t: float, back: float = 0.012, ahead: fl
     if b - a < 8 * k:
         return None
     w = 5 * k
-    level = maximum_filter1d(np.abs(y[a:b]), size=w, origin=(w - 1) // 2)[::step]
+    mono = y[a:b] if y.ndim == 1 else y[a:b].mean(axis=1)
+    level = maximum_filter1d(np.abs(mono), size=w, origin=(w - 1) // 2)[::step]
     span = max(1, k // step)  # rise over 1 ms, so noise doesn't win
     rise = level[span:] - level[:-span]
     lo = max(0, int(((t - back) * sr - a) // step))

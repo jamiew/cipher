@@ -340,11 +340,10 @@ def write_on_grid(
     Downbeats still count from the bar line, so Digitakt stretching lines up."""
     from attacks import find_attack
 
-    mono = y if y.ndim == 1 else y.mean(axis=1)
-    first = find_attack(mono, sr, start_s, back=GRID_SEARCH_SEC, ahead=GRID_SEARCH_SEC)
+    first = find_attack(y, sr, start_s, back=GRID_SEARCH_SEC, ahead=GRID_SEARCH_SEC)
     start = (start_s if first is None else first) - GRID_LEAD_SEC
     length = end_s - start_s
-    nxt = find_attack(mono, sr, end_s, back=GRID_SEARCH_SEC, ahead=GRID_SEARCH_SEC)
+    nxt = find_attack(y, sr, end_s, back=GRID_SEARCH_SEC, ahead=GRID_SEARCH_SEC)
     if nxt is not None and abs(nxt - GRID_LEAD_SEC - start - length) <= GRID_SEARCH_SEC:
         length = nxt - GRID_LEAD_SEC - start
     return _write_slice(

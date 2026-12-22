@@ -22,6 +22,16 @@ def test_a_hit_on_a_ringing_kit_is_cut_just_before_its_attack():
         assert abs(attacks.attack_start(y, sr, guess) - (attack - attacks.PREROLL_SEC)) < 0.0015
 
 
+def test_stereo_hit_windows_match_the_mono_mix():
+    sr = 48000
+    y = np.zeros((sr, 2), dtype=np.float32)
+    y[24000:24400, 0] = 0.7
+    y[30000:30400, 1] = 0.9
+    mono = y.mean(axis=1)
+    assert attacks.find_attack(y, sr, 0.5) == attacks.find_attack(mono, sr, 0.5)
+    assert attacks.clean_end(y, sr, 0.49, 0.7) == attacks.clean_end(mono, sr, 0.49, 0.7) < 0.625
+
+
 @pytest.mark.parametrize("next_hit", [0.65, None])  # the next hit 150 ms later, or none
 def test_a_one_hit_ends_before_the_next_hits_attack_and_keeps_its_tail_otherwise(next_hit):
     sr = 44100
