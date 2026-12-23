@@ -26,9 +26,10 @@ def test_matched_stems_share_gain_length_and_wav_cues(tmp_path):
     np.testing.assert_allclose(kit[3000] * 4, mix[3000], atol=0.0001)
     expected = [0, 686, 1371, 2057, 2743, 3429, 4114]
     assert row["slice_frames"] == expected
-    with zipfile.ZipFile(out / pack["zip"]) as archive:
+    with zipfile.ZipFile(out / pack["archive"]) as archive:
         manifest = json.loads(archive.read("pack.json"))
-        assert manifest["credits"] == "By Zoë" and manifest["samples"] == [row]
+        assert "source" not in manifest["samples"][0] and "drums_source" not in manifest["samples"][0]
+        assert manifest["schema_version"] == 1 and manifest["credits"] == "By Zoë" and manifest["samples"] == [row]
         for name in (row["path"], row["drums"]):
             assert sf.info(out / name).subtype == "PCM_24"
             wav = archive.read(name)

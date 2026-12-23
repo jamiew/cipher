@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
 import librosa
+import numpy as np
 
 from chop import (
     ChopCtx,
@@ -21,7 +21,6 @@ from chop import (
     _write_slice,
     write_on_grid,
 )
-
 
 # --- caps ----------------------------------------------------------------------------------------
 

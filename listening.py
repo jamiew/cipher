@@ -7,12 +7,13 @@ import numpy as np
 import soundfile as sf
 
 
-def write_preview(out: Path, index: int, before: np.ndarray, after: np.ndarray, sr: int, bpm: float) -> None:
+def write_preview(out: Path, index: int, before: np.ndarray, after: np.ndarray, sr: int, bpm: float) -> dict:
     assets = out / "audio"
     assets.mkdir(exist_ok=True)
     beat = sr * 60 / bpm
     t = np.arange(round(sr * 0.04), dtype=np.float32) / sr
     click = (0.2 * np.sin(2 * np.pi * min(1500, sr / 4) * t) * np.exp(-120 * t))[:, None]
+    files = {}
 
     for side, audio in (("before", before), ("after", after)):
         if len(audio) <= 10 * sr:
@@ -26,7 +27,8 @@ def write_preview(out: Path, index: int, before: np.ndarray, after: np.ndarray, 
 
         peak = max(1.0, float(preview.max()), -float(preview.min()))
         preview *= 0.8 / peak
-        sf.write(assets / f"{index}-{side}.wav", preview, sr, subtype="PCM_16")
+        loop, metronome = f"audio/{index:04d}-{side}.wav", f"audio/{index:04d}-{side}-metronome.wav"
+        sf.write(out / loop, preview, sr, subtype="PCM_16")
 
         # Never reset the click at a join: timing errors should accumulate audibly.
         n = int(start / beat)
@@ -35,7 +37,9 @@ def write_preview(out: Path, index: int, before: np.ndarray, after: np.ndarray, 
                 segment = preview[pos : pos + len(click)]
                 segment += click[: len(segment)]
             n += 1
-        sf.write(assets / f"{index}-{side}-click.wav", preview, sr, subtype="PCM_16")
+        sf.write(out / metronome, preview, sr, subtype="PCM_16")
+        files[side] = {"loop": loop, "metronome": metronome}
+    return files
 
 
 _PAGE = """<!doctype html>
@@ -69,8 +73,8 @@ document.addEventListener('play', event => {
 def write_report(out: Path, rows: list[dict]) -> None:
     with (out / "index.html").open("w", encoding="utf-8") as page:
         page.write(_PAGE)
-        for index, row in enumerate(rows):
-            name = escape(row["file"])
+        for row in rows:
+            name = escape(row["path"])
             note = " · Stretch skipped: over 6%" if row["stretch_skipped"] else ""
             page.write(f'<article><h2>{name}</h2><p>Metronome: {row["bpm"]:g} BPM{note}</p><div class="compare">')
             for side in ("before", "after"):
@@ -80,10 +84,10 @@ def write_report(out: Path, rows: list[dict]) -> None:
                     f"<section><h3>{side.title()} · {result['score']}/100 · {result['duration_sec']:.3f} s</h3>"
                     f'<p class="flags">{flags}</p>'
                 )
-                for suffix, label in (("", "Loop"), ("-click", "With metronome")):
+                for key, label in (("loop", "Loop"), ("metronome", "With metronome")):
                     page.write(
                         f'<label>{label}<audio controls preload="none" aria-label="{name}, {side}, {label}" '
-                        f'src="audio/{index}-{side}{suffix}.wav"></audio></label>'
+                        f'src="{escape(row["preview"][side][key])}"></audio></label>'
                     )
                 page.write("</section>")
             page.write("</div></article>\n")

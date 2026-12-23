@@ -86,7 +86,6 @@ def export(
         rows.append(
             {
                 "path": rel.as_posix(),
-                "source": source.name,
                 "drums": stems[rel].as_posix() if rel in stems else None,
                 "frames": frames,
                 "seconds": frames / SR,
@@ -95,6 +94,7 @@ def export(
         )
 
     manifest = {
+        "schema_version": 1,
         "profile": profile,
         "sample_rate": SR,
         "channels": channels,
@@ -111,4 +111,4 @@ def export(
         archive.write(out / "pack.json", "pack.json")
         for path in paths:
             archive.write(out / path, path.as_posix())
-    return manifest | {"dir": str(out), "zip": "pack.zip"}
+    return {"manifest": "pack.json", "archive": "pack.zip", **manifest}

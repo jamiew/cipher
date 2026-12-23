@@ -13,10 +13,7 @@ from typing import Literal
 
 import soundfile as sf
 import torch
-
-from demucs import audio
-from demucs import separate
-
+from demucs import audio, separate
 
 _demucs_save_audio = audio.save_audio
 
@@ -53,7 +50,7 @@ def save_audio(
 def main() -> None:
     # demucs.separate imported the original symbol directly, so patch both.
     audio.save_audio = save_audio
-    setattr(separate, "save_audio", save_audio)
+    setattr(separate, "save_audio", save_audio)  # noqa: B010 -- the name is private to Demucs' type stubs.
     args = sys.argv[1:]
     # Demucs only picks cuda or cpu by itself. On Apple silicon mps is ~5x faster
     # (10s vs 50s for a 2-minute song) with stems equal to cpu within 16-bit rounding.

@@ -1,8 +1,8 @@
 """Local dev server for Cipher: serves all the reports plus a homepage listing
 analyzed songs and a form to kick off a new analysis from a youtube URL."""
 
-import http.server
 import html
+import http.server
 import io
 import json
 import os
@@ -2311,8 +2311,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def _get_chain_wav(self) -> None:
         """?song=&file=&model=: the sample as a Digitakt Slice machine file, from its saved
         trim and chain, as a download named like "drum loop 1bar 129bpm chain 16 slices.wav"."""
-        import digitakt  # lazy: pulls in librosa
         import soundfile as sf
+
+        import digitakt  # lazy: pulls in librosa
 
         q = parse_qs(urlsplit(self.path).query)
         model = q.get("model", ["digitakt2"])[0]

@@ -434,7 +434,7 @@ def _compute_novelty(entries: list[dict]) -> None:
     for e in entries:
         if "_fp" in e:
             by_stem.setdefault(e["stem"], []).append(e)
-    for stem, group in by_stem.items():
+    for group in by_stem.values():
         feats = np.stack([e["_fp"] for e in group])
         mean = feats.mean(axis=0)
         dists = np.linalg.norm(feats - mean, axis=1)

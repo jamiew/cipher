@@ -8,10 +8,9 @@ import os
 import time
 from pathlib import Path
 
-from chop import chop_stems
 import lineage
+from chop import chop_stems
 from fs_utils import DATA_ROOT, stem_folder
-
 
 ANALYSIS_ROOT = DATA_ROOT / "analysis"
 AUDIT_PATH = ANALYSIS_ROOT / "_cache" / "sample-refresh.json"

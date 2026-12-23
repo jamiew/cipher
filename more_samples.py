@@ -28,6 +28,7 @@ from pathlib import Path
 import librosa
 import numpy as np
 
+import lineage
 from chop import GRID_LEAD_SEC, GRID_SEARCH_SEC, STEMS, ChopCtx, _compute_unified_score, _finalize_wavs, load_song_stems
 from chop_strategies import (
     DRUM_HIT_MIN_DISTANCE,
@@ -44,7 +45,6 @@ from chop_strategies import (
     _write_drum_hit,
     bleed_stems,
 )
-import lineage
 from notes import label_entries
 from refresh_samples import ANALYSIS_ROOT, find_stem_dir, refresh
 

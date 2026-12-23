@@ -1,5 +1,6 @@
 """Music analysis pipeline: stems (RoFormer + Demucs) + beat grid (beatgrid / Beat This!) + key/chords/bass-MIDI (librosa) + polyphonic MIDI (Basic Pitch)."""
 
+import argparse
 import json
 import os
 import re
@@ -11,16 +12,14 @@ from concurrent.futures import ThreadPoolExecutor
 from html import escape
 from pathlib import Path
 
-import argparse
-import runtime_env  # noqa: F401  # configure caches before third-party imports
 import imageio_ffmpeg
 import librosa
-
 import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import pretty_midi
 
+import runtime_env  # noqa: F401  # configure caches before third-party imports
 import separate
 from fs_utils import DATA_ROOT, STEM_MODEL, resolve_stored_input, stem_folder
 from telemetry import emit
@@ -95,7 +94,7 @@ def load_audio(path, sr: int = SR, mono: bool = True):
         str(channels),
         "pipe:1",
     ]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+    proc = subprocess.run(cmd, capture_output=True, check=True)
     y = np.frombuffer(proc.stdout, dtype=np.float32).copy()
     if not mono and channels == 2:
         y = y.reshape(-1, 2).T
@@ -371,7 +370,7 @@ def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
     for proc, group in running:
         if proc.wait() != 0:
             raise subprocess.CalledProcessError(proc.returncode, proc.args)
-        for stem, wav, midi_path in group:
+        for _stem, wav, midi_path in group:
             if not midi_path.exists():
                 raise RuntimeError(f"basic-pitch produced no MIDI for {wav.name}")
             written.append(midi_path)
@@ -419,7 +418,7 @@ def _merge_short_chords(chords: list[dict], min_dur: float = 0.4) -> list[dict]:
             merged.append(dict(c))
     # pass 2: absorb very short segments into longer neighbor
     out = []
-    for i, c in enumerate(merged):
+    for c in merged:
         dur = c["end"] - c["start"]
         if dur < min_dur and out:
             out[-1]["end"] = c["end"]

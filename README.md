@@ -43,7 +43,7 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 
 ## Check and export WAVs
 
-Run `./cipher` on a WAV or a folder of WAVs. Pick a new output folder outside the input tree. Each command prints JSON and leaves the originals alone.
+Run `./cipher` from the checkout, or use the full path to the script from another folder. It doesn't install a global command. Input and output paths are relative to your current folder. Pick a new output folder outside the input tree. Originals stay untouched.
 
 ```bash
 ./cipher verify loops --bpm 95 --bars 2 --out listening
@@ -57,6 +57,14 @@ echo '{"input":"loop.wav","out":"fixed","bpm":95,"bars":2}' | ./cipher repair --
 - **Export:** `studio24` (default) writes 48 kHz stereo, 24-bit. `digitakt` and `digitakt2` use the device formats below. Optional `--drums` takes a matching WAV or a folder with the same relative names and durations. Each pair shares one gain adjustment. `--slices` embeds up to 64 equal WAV cue points. The ZIP includes the audio and `pack.json` with credits and markers. BPM and bars here are labels only.
 
 Use `--json request.json` or `--json -` instead of arguments with any command. Use `input` for the source and flag names without `--` for the other keys, e.g. `"hit": true`.
+
+Success prints one JSON object to stdout with `schema_version` (1), `status` (`ok`), `command`, `out` and `samples`. Each sample has an absolute `source` and a relative `path`. Use these fields to find files under `out`:
+
+- `verify`: open `report` or play a sample's `preview.before` and `preview.after` files (`loop` and `metronome`). The sample's `path` identifies the input, not a repaired WAV.
+- `repair`: `path` points to the corrected WAV.
+- `export`: `manifest` and `archive` point to the pack JSON and ZIP. Each `path` points to a WAV. Local source paths stay out of both shared files.
+
+On failure the CLI exits 1 and prints JSON to stderr with `status: "error"`, `error.message` and `error.code` (`invalid_request`, `io_error` or `tool_failed`).
 
 ## Desktop app
 

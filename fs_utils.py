@@ -7,10 +7,6 @@ import shutil
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import TypeVar
-
-
-T = TypeVar("T")
 
 # CODE_ROOT holds the source; DATA_ROOT holds analysis/, media/ and .jobs/.
 # They match for a repo checkout. The desktop app sets CIPHER_HOME to a user
@@ -26,7 +22,7 @@ def stem_folder(song_stem: str) -> Path:
     return DATA_ROOT / "analysis" / "stems" / STEM_MODEL / song_stem
 
 
-def atomic_build_directory(target: Path, build: Callable[[Path], T]) -> T:
+def atomic_build_directory[T](target: Path, build: Callable[[Path], T]) -> T:
     """Build beside target and swap it in only after a successful build."""
     target = target.resolve()
     target.parent.mkdir(parents=True, exist_ok=True)

@@ -10,6 +10,8 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+SCHEMA_VERSION = 1
+
 
 class Parser(argparse.ArgumentParser):
     def error(self, message):
@@ -35,7 +37,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         else:
             cmd.add_argument("--hit", action="store_true", help="trim to one attack, not a phrase")
     if argv[1:2] == ["--json"]:
-        if len(argv) != 3 or argv[1] != "--json":
+        if len(argv) != 3:
             raise ValueError("Use cipher COMMAND --json FILE (or - for stdin)")
         data = json.loads(sys.stdin.read() if argv[2] == "-" else Path(argv[2]).read_text())
         if not isinstance(data, dict) or not isinstance(data.get("input"), str):
@@ -65,11 +67,16 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
 
         drums = {}
         if args.drums:
-            source = Path(args.drums).resolve(strict=True)
+            source = Path(args.drums).expanduser().resolve(strict=True)
             if source.is_file() and len(files) != 1:
                 raise ValueError("Supply a parallel drum folder for multiple files")
             drums = {rel: source / rel if source.is_dir() else source for _, rel in files}
-        return export(files, out, args.profile, args.credits, args.slices, args.bpm, args.bars, drums=drums)
+        pack = export(files, out, args.profile, args.credits, args.slices, args.bpm, args.bars, drums=drums)
+        # Local provenance belongs in stdout, not in the shareable ZIP.
+        for row, (path, rel) in zip(pack["samples"], files, strict=True):
+            row["source"] = str(path)
+            row["drums_source"] = str(drums[rel]) if rel in drums else None
+        return pack
 
     import listening
     from sample_checks import check_sample
@@ -79,17 +86,18 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
         audio, sr = sf.read(path, dtype="float32", always_2d=True)
         if not len(audio) or not np.isfinite(audio).all():
             raise ValueError(f"Empty or non-finite audio: {rel}")
-        row, fixed = check_sample(audio, sr, args.hit, args.bpm, args.bars)
-        row["file"] = rel.as_posix()
-        rows.append(row)
+        result, fixed = check_sample(audio, sr, args.hit, args.bpm, args.bars)
+        row = {"path": rel.as_posix(), "source": str(path), **result}
         if args.command == "verify":
-            listening.write_preview(out, index, audio, fixed, sr, row["bpm"])
+            row["preview"] = listening.write_preview(out, index, audio, fixed, sr, row["bpm"])
         else:
             dest = out / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             sf.write(dest, fixed, sr, subtype="FLOAT")
+        rows.append(row)
     if args.command == "verify":
         listening.write_report(out, rows)
+        return {"report": "index.html", "samples": rows}
     return {"samples": rows}
 
 
@@ -108,15 +116,29 @@ def run(args: argparse.Namespace) -> dict:
         raise ValueError("No WAV files found")
     out.mkdir(parents=True, exist_ok=False)
     try:
-        return {"out": str(out), **process(args, files, out)}
+        result = process(args, files, out)
     except BaseException:
         shutil.rmtree(out)
         raise
+    return {**result, "schema_version": SCHEMA_VERSION, "status": "ok", "command": args.command, "out": str(out)}
+
+
+def main(argv: list[str]) -> int:
+    try:
+        print(json.dumps(run(arguments(argv)), allow_nan=False))
+        return 0
+    except ValueError as error:
+        code, message = "invalid_request", str(error)
+    except (OSError, sf.SoundFileError) as error:
+        code, message = "io_error", str(error)
+    except subprocess.CalledProcessError as error:
+        code, message = "tool_failed", f"{Path(str(error.cmd[0])).name} exited with {error.returncode}"
+    print(
+        json.dumps({"schema_version": SCHEMA_VERSION, "status": "error", "error": {"code": code, "message": message}}),
+        file=sys.stderr,
+    )
+    return 1
 
 
 if __name__ == "__main__":
-    try:
-        print(json.dumps(run(arguments(sys.argv[1:])), allow_nan=False))
-    except (ValueError, OSError, sf.SoundFileError, subprocess.CalledProcessError) as error:
-        print(json.dumps({"error": str(error)}), file=sys.stderr)
-        sys.exit(1)
+    sys.exit(main(sys.argv[1:]))

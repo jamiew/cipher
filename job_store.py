@@ -9,7 +9,6 @@ import tempfile
 import time
 from pathlib import Path
 
-
 ACTIVE_STATUSES = {"queued", "running"}
 
 

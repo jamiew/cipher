@@ -1,10 +1,13 @@
 import json
+import subprocess
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
 import soundfile as sf
 
-from sample_cli import arguments, run
+from sample_cli import arguments, main, run
 
 
 def test_nested_repair_preserves_original_and_existing_output(tmp_path):
@@ -20,7 +23,10 @@ def test_nested_repair_preserves_original_and_existing_output(tmp_path):
     request = tmp_path / "request.json"
     request.write_text(json.dumps({"input": str(root), "out": str(out), "hit": True}))
     args = arguments(["repair", "--json", str(request)])
-    row = run(args)["samples"][0]
+    result = run(args)
+    row = result["samples"][0]
+    assert result["schema_version"] == 1 and result["command"] == "repair"
+    assert row["path"] == "kit/snare.WAV" and row["source"] == str(src.resolve())
     assert {"second hit", "late attack"} <= set(row["before"]["flags"])
     fixed, _ = sf.read(out / "kit" / src.name)
     assert 0 < np.argmax(fixed) < 100 and 5000 < len(fixed) < 7200
@@ -34,10 +40,13 @@ def test_report_click_does_not_restart_on_join(tmp_path):
     src = tmp_path / "a&b.wav"
     out = tmp_path / "preview"
     sf.write(src, np.zeros(6000), 8000)
-    row = run(arguments(["verify", str(src), "--out", str(out), "--bpm", "120", "--bars", "1"]))["samples"][0]
+    result = run(arguments(["verify", str(src), "--out", str(out), "--bpm", "120", "--bars", "1"]))
+    row = result["samples"][0]
+    assert result["report"] == "index.html"
+    assert row["preview"]["before"]["metronome"] == "audio/0000-before-metronome.wav"
     assert row["stretch_skipped"] and row["before"]["score"] == 0
     assert "a&amp;b.wav" in (out / "index.html").read_text()
-    click, _ = sf.read(out / "audio/0-before-click.wav")
+    click, _ = sf.read(out / row["preview"]["before"]["metronome"])
     assert len(click) == 18000 and click[8000:8100].max() > 0.1 and not click[6000:6100].any()
 
 
@@ -51,6 +60,44 @@ def test_repair_stretches_stereo_and_smooths_the_join(tmp_path):
     fixed, _ = sf.read(out / src.name)
     assert fixed.shape == (96000, 2) and np.abs(fixed).max() > 0.1
     np.testing.assert_allclose(fixed[0], fixed[-1])
+
+
+def test_errors_are_versioned_json(capsys):
+    assert main(["verify", "--json", "-", "extra"]) == 1
+    error = json.loads(capsys.readouterr().err)
+    assert error == {
+        "schema_version": 1,
+        "status": "error",
+        "error": {"code": "invalid_request", "message": "Use cipher COMMAND --json FILE (or - for stdin)"},
+    }
+
+
+def test_wrapper_runs_from_another_directory(tmp_path):
+    src = tmp_path / "hit.wav"
+    sf.write(src, np.ones(480), 48000)
+    root = Path(__file__).resolve().parent
+    command = [sys.executable, root / "sample_cli.py"] if sys.platform == "win32" else [root / "cipher"]
+    done = subprocess.run(
+        [*command, "repair", src.name, "--out", "clean"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(done.stdout)["out"] == str(tmp_path / "clean")
+    assert (tmp_path / "clean" / src.name).is_file()
+
+
+def test_export_keeps_local_paths_out_of_shared_metadata(tmp_path):
+    mix, drums, out = tmp_path / "mix.wav", tmp_path / "kit.wav", tmp_path / "pack"
+    for src in (mix, drums):
+        sf.write(src, np.ones(480), 48000)
+    pack = run(arguments(["export", str(mix), "--drums", str(drums), "--out", str(out)]))
+    row = pack["samples"][0]
+    assert row["source"] == str(mix.resolve()) and row["drums_source"] == str(drums.resolve())
+    shared = json.loads((out / pack["manifest"]).read_text())["samples"][0]
+    assert "source" not in shared and "drums_source" not in shared
+    assert (out / shared["path"]).is_file() and (out / shared["drums"]).is_file()
 
 
 def test_bad_file_does_not_leave_partial_pack(tmp_path):

@@ -71,8 +71,9 @@ line-length = 120
 extend-exclude = ["analysis", "media", "dist"]
 
 [tool.ruff.lint]
-# the rules ruff checked by default before 0.17 widened the default set
-select = ["E4", "E7", "E9", "F"]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+# Equal-length zips here are mostly numeric pairs; strict=True would add noise, not safety.
+ignore = ["B905"]
 
 [tool.pytest.ini_options]
 addopts = "-q"

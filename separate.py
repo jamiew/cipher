@@ -128,8 +128,7 @@ def decode(path: Path) -> np.ndarray:
             "2",
             "pipe:1",
         ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         check=True,
     )
     return np.frombuffer(proc.stdout, dtype=np.float32).reshape(-1, 2).T.copy()

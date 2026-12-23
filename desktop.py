@@ -279,11 +279,11 @@ def _mac_show_about() -> None:
     """The standard About panel with the app icon, version and copyright. Source checkouts
     add the commit, as in "Version 0.1.1 (ab22204)"; the packaged app has no .git, so
     GIT_SHA is empty and AppKit leaves the parentheses out."""
-    from AppKit import NSApp, NSImage  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from AppKit import NSAboutPanelOptionApplicationIcon as ICON_KEY  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from AppKit import NSAboutPanelOptionApplicationName as NAME_KEY  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from AppKit import NSAboutPanelOptionApplicationVersion as APP_VERSION_KEY  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from AppKit import NSAboutPanelOptionVersion as BUILD_KEY  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from AppKit import NSApp, NSImage  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
     options = {NAME_KEY: "Cipher", APP_VERSION_KEY: serve.APP_VERSION, BUILD_KEY: serve.GIT_SHA, "Copyright": COPYRIGHT}
     icon = NSImage.alloc().initWithContentsOfFile_(str(ICON))
@@ -318,8 +318,8 @@ def _mac_menu_polish(spec) -> None:
     standard Undo/Redo, Close Window and Window menu, and give About its icon and version."""
     from AppKit import NSApp, NSMenu, NSMenuItem  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from AppKit import NSEventModifierFlagCommand as CMD  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
-    from AppKit import NSEventModifierFlagShift as SHIFT  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from AppKit import NSEventModifierFlagControl as CONTROL  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
+    from AppKit import NSEventModifierFlagShift as SHIFT  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
     keys = {(menu, item[0]): item[2] for menu, items in spec for item in items if item}
     bar = NSApp.mainMenu()
