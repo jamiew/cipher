@@ -13,29 +13,106 @@ import soundfile as sf
 SCHEMA_VERSION = 1
 
 
+COMMANDS = {
+    "verify": (
+        "Score cuts and build a before/after listening report.",
+        "cipher verify loops --bpm 120 --bars 2 --out review",
+    ),
+    "repair": ("Save corrected WAVs without changing originals.", "cipher repair hits --hit --out clean"),
+    "export": (
+        "Build a sample pack with a manifest and ZIP.",
+        "cipher export clean --profile studio24 --slices 8 --out pack",
+    ),
+}
+
+AUTOMATION = f"""Automation
+  cipher COMMAND --json FILE    Use a request file instead of flags, or - for stdin.
+  echo '{{"input":"loop.wav","out":"review","bpm":120,"bars":2}}' | cipher verify --json -
+
+  Use flag names without -- as JSON keys. Switches are booleans, e.g. "hit": true.
+  Exit 0: JSON on stdout (schema_version {SCHEMA_VERSION}, status, command, out, samples).
+  Exit 1: JSON on stderr (error.code, error.message). No prompts or overwrites.
+  Resolve report, manifest, archive and preview paths relative to out."""
+
+
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         raise ValueError(message)
 
 
 def arguments(argv: list[str]) -> argparse.Namespace:
+    examples = "\n".join(f"  {example}" for _, example in COMMANDS.values())
     parser = Parser(
-        prog="cipher", description=__doc__, epilog="JSON request: cipher COMMAND --json FILE or --json - for stdin."
+        prog="cipher",
+        usage="cipher COMMAND INPUT --out DIR [options]",
+        description="Cipher | Check, repair and package WAV samples.\n\n"
+        "INPUT is a WAV or a folder searched recursively. Use a new output directory\n"
+        "outside the input tree. Relative paths start in the current directory.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=f"Examples\n{examples}\n\n{AUTOMATION}\n\nRun cipher COMMAND --help for flags or cipher --help --json for machine-readable help.",
     )
-    commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("verify", "repair", "export"):
-        cmd = commands.add_parser(name)
-        cmd.add_argument("input", help="WAV file or folder")
-        cmd.add_argument("--out", required=True, help="new output folder")
-        cmd.add_argument("--bpm", type=float)
-        cmd.add_argument("--bars", type=int)
+    commands = parser.add_subparsers(dest="command", required=True, title="commands", metavar="COMMAND")
+    catalog = {}
+    for name, (summary, example) in COMMANDS.items():
+        cmd = commands.add_parser(
+            name,
+            prog=f"cipher {name}",
+            help=summary,
+            description=summary,
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+            epilog=f"Example\n  {example}\n\n{AUTOMATION}",
+        )
+        cmd.add_argument("input", help="WAV file or folder (recursive)")
+        cmd.add_argument("--out", required=True, help="new folder outside the input tree")
+        cmd.add_argument(
+            "--bpm", type=float, help="tempo label" if name == "export" else "click tempo (default: 120, not detected)"
+        )
+        cmd.add_argument(
+            "--bars",
+            type=int,
+            help="bar count label (requires --bpm)"
+            if name == "export"
+            else "target 4/4 bars with --bpm; skips stretches over 6%%",
+        )
         if name == "export":
-            cmd.add_argument("--profile", default="studio24", choices=("studio24", "digitakt", "digitakt2"))
-            cmd.add_argument("--credits", default="")
-            cmd.add_argument("--slices", type=int, default=0)
+            cmd.add_argument(
+                "--profile",
+                default="studio24",
+                choices=("studio24", "digitakt", "digitakt2"),
+                help="48 kHz stereo 24-bit (default), mono 16-bit or stereo 16-bit",
+            )
+            cmd.add_argument("--credits", default="", help="credit text for pack.json")
+            cmd.add_argument("--slices", type=int, default=0, help="equal WAV cue points, 1 to 64 (0 disables)")
             cmd.add_argument("--drums", help="matching drum WAV or parallel folder")
         else:
             cmd.add_argument("--hit", action="store_true", help="trim to one attack, not a phrase")
+        if argv == ["--help", "--json"]:
+            request = vars(cmd.parse_args(example.split()[2:]))
+            catalog[name] = {
+                "summary": summary,
+                "example": example,
+                "json_example": {key: value for key, value in request.items() if value is not None},
+                "help": cmd.format_help(),
+            }
+    if catalog:
+        print(
+            json.dumps(
+                {
+                    "schema_version": SCHEMA_VERSION,
+                    "commands": catalog,
+                    "request": "cipher COMMAND --json FILE",
+                    "stdin": "cipher COMMAND --json -",
+                    "required": ["input", "out"],
+                    "success": {
+                        "exit": 0,
+                        "stream": "stdout",
+                        "fields": ["schema_version", "status", "command", "out", "samples"],
+                    },
+                    "failure": {"exit": 1, "stream": "stderr", "codes": ["invalid_request", "io_error", "tool_failed"]},
+                }
+            )
+        )
+        parser.exit()
     if argv[1:2] == ["--json"]:
         if len(argv) != 3:
             raise ValueError("Use cipher COMMAND --json FILE (or - for stdin)")
@@ -53,7 +130,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
             else:
                 raise ValueError(f"Invalid {key}")
         argv.extend(["--", source])
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv or ["--help"])
     if args.bpm is not None and not 1 <= args.bpm <= 1000:
         raise ValueError("BPM must be between 1 and 1000")
     if args.bars is not None and (not args.bpm or not 1 <= args.bars <= 1024 or getattr(args, "hit", False)):

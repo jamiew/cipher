@@ -43,6 +43,8 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 
 ## Check and export WAVs
 
+Run `./cipher` for examples, `./cipher verify --help` for command options or `./cipher --help --json` for machine-readable help. All three exit successfully without reading audio or writing files.
+
 Run `./cipher` from the checkout, or use the full path to the script from another folder. It doesn't install a global command. Input and output paths are relative to your current folder. Pick a new output folder outside the input tree. Originals stay untouched.
 
 ```bash

@@ -62,6 +62,27 @@ def test_repair_stretches_stereo_and_smooths_the_join(tmp_path):
     np.testing.assert_allclose(fixed[0], fixed[-1])
 
 
+def test_no_args_shows_help_without_reading_stdin(capsys):
+    with pytest.raises(SystemExit) as exit_status:
+        main([])
+    assert exit_status.value.code == 0
+    output = capsys.readouterr()
+    assert not output.err and "cipher verify" in output.out and "--json" in output.out
+
+
+def test_agent_help_lists_runnable_examples(capsys, tmp_path):
+    with pytest.raises(SystemExit) as exit_status:
+        main(["--help", "--json"])
+    assert exit_status.value.code == 0
+    commands = json.loads(capsys.readouterr().out)["commands"]
+    for name in ("verify", "repair", "export"):
+        args = arguments(commands[name]["example"].split()[1:])
+        assert args.command == name and args.out
+        request = tmp_path / "request.json"
+        request.write_text(json.dumps(commands[name]["json_example"]))
+        assert arguments([name, "--json", str(request)]) == args
+
+
 def test_errors_are_versioned_json(capsys):
     assert main(["verify", "--json", "-", "extra"]) == 1
     error = json.loads(capsys.readouterr().err)
