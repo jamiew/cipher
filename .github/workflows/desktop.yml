@@ -50,6 +50,8 @@ jobs:
           "LIB=$prefix\lib;$env:LIB" >> $env:GITHUB_ENV
       - if: runner.os == 'macOS'
         run: brew list jpeg-turbo >/dev/null || brew install jpeg-turbo
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libjpeg-dev zlib1g-dev
       - run: uv sync --locked
       - run: uv run pytest
         env:

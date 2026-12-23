@@ -18,6 +18,7 @@ jobs:
           enable-cache: true
           # same uv as the Desktop workflow, which shares this cache
           version-file: uv.lock
+      - run: sudo apt-get update && sudo apt-get install -y libjpeg-dev zlib1g-dev
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
