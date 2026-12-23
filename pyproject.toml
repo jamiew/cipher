@@ -23,6 +23,7 @@ dependencies = [
     # neither is tested here, since the weights are gated
     "muscriptor>=0.2.1,<0.3",
     "onnxruntime>=1.32.0",
+    "pillow>=13.1.0.dev0",
     "pretty-midi>=0.2.11",
     "pyloudnorm>=0.2.0",
     "soundfile>=0.14.0",
@@ -62,6 +63,8 @@ override-dependencies = [
 ]
 
 [tool.uv.sources]
+# GHSA-rr9w-vmjp-9cg9: return to PyPI when Pillow ships the ImageMath fix.
+pillow = { url = "https://github.com/python-pillow/Pillow/archive/5452dbdf83a30dcec3ba6924d8532c5c4413b2e2.zip" }
 beat-this = { url = "https://github.com/CPJKU/beat_this/archive/b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c.zip" }
 beatgrid = { url = "https://github.com/tha23rd/beatgrid/archive/ae25ffbdab6539fcdfafe74ed83865721c857cc1.zip", subdirectory = "crates/beatgrid-py" }
 

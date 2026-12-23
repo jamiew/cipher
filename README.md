@@ -10,6 +10,8 @@ Paste a YouTube link and Cipher splits the song into stems, finds its key, chord
 
 **From source:** you need [uv](https://docs.astral.sh/uv/). The scripts are for macOS and Linux.
 
+Until Pillow releases its ImageMath security fix, Cipher builds a patched revision from source. You need a C compiler, JPEG and zlib headers. On macOS install the Xcode command line tools and `brew install jpeg-turbo`. On Debian or Ubuntu use `sudo apt install build-essential libjpeg-dev zlib1g-dev`. On Windows use MSVC and the [desktop workflow's vcpkg setup](.github/workflows/desktop.yml).
+
 ```bash
 ./serve.sh                     # opens http://127.0.0.1:8765 in your browser
 ./app.sh                       # or the same UI in its own window

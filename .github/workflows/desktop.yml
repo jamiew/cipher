@@ -39,6 +39,17 @@ jobs:
           # own cache, so the smoke test would download every wheel a second
           # time and fill the Linux runner's disk.
           version-file: uv.lock
+      - name: Install Pillow build libraries
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install zlib:x64-windows-static-md libjpeg-turbo:x64-windows-static-md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $prefix = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static-md"
+          "INCLUDE=$prefix\include;$env:INCLUDE" >> $env:GITHUB_ENV
+          "LIB=$prefix\lib;$env:LIB" >> $env:GITHUB_ENV
+      - if: runner.os == 'macOS'
+        run: brew list jpeg-turbo >/dev/null || brew install jpeg-turbo
       - run: uv sync --locked
       - run: uv run pytest
         env:

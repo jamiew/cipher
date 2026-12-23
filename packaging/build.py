@@ -70,7 +70,7 @@ def _write_icns(out: Path) -> None:
     macOS 26 puts any icon with see-through edges inside a gray tile. So the .icns
     gets a full-bleed, fully opaque square (the icon's tile, stretched to the edges),
     and macOS rounds the corners itself. Older macOS shows that square as is."""
-    from PIL import Image  # Pillow comes with matplotlib; only the Mac build needs it
+    from PIL import Image
 
     icon = Image.open(ROOT / "assets" / "icon.png").convert("RGBA")
     tile = icon.crop(icon.getbbox())
