@@ -46,8 +46,8 @@ jobs:
           vcpkg install zlib:x64-windows-static-md libjpeg-turbo:x64-windows-static-md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $prefix = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static-md"
-          "INCLUDE=$prefix\include;$env:INCLUDE" >> $env:GITHUB_ENV
-          "LIB=$prefix\lib;$env:LIB" >> $env:GITHUB_ENV
+          "ZLIB_ROOT=$prefix" >> $env:GITHUB_ENV
+          "JPEG_ROOT=$prefix" >> $env:GITHUB_ENV
       - if: runner.os == 'macOS'
         run: brew list jpeg-turbo >/dev/null || brew install jpeg-turbo
       - if: runner.os == 'Linux'
