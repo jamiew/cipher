@@ -46,6 +46,10 @@ jobs:
           vcpkg install zlib:x64-windows-static-md libjpeg-turbo:x64-windows-static-md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $prefix = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static-md"
+          # zlib 1.4 calls its static MSVC library libzs.lib. Pillow looks for zlib.lib.
+          if (Test-Path "$prefix\lib\libzs.lib") {
+            Copy-Item "$prefix\lib\libzs.lib" "$prefix\lib\zlib.lib"
+          }
           "ZLIB_ROOT=$prefix" >> $env:GITHUB_ENV
           "JPEG_ROOT=$prefix" >> $env:GITHUB_ENV
       - if: runner.os == 'macOS'
