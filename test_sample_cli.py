@@ -4,10 +4,41 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pretty_midi
 import pytest
 import soundfile as sf
 
 from sample_cli import arguments, main, run
+
+
+def test_midi_selection_preserves_timing_drums_and_source_order(tmp_path, capsys):
+    src = tmp_path / "mix.mid"
+    midi = pretty_midi.PrettyMIDI(initial_tempo=96)
+    for name in ("Double Bass", "Synth Bass", "Kit"):
+        inst = pretty_midi.Instrument(0, is_drum=name == "Kit", name=name)
+        inst.notes.append(pretty_midi.Note(80, 42, 0.25, 0.5))
+        midi.instruments.append(inst)
+    midi.write(str(src))
+    out = tmp_path / "parts"
+    request = {"input": str(src), "out": str(out), "tracks": "3,BASS,1", "exclude": "synth", "split": True}
+    path = tmp_path / "request.json"
+    path.write_text(json.dumps(request))
+    assert main(["midi", "--json", str(path)]) == 0
+    sample = json.loads(capsys.readouterr().out)["samples"][0]
+    mix = pretty_midi.PrettyMIDI(str(out / sample["path"]))
+    assert [i.name for i in mix.instruments] == ["Double Bass", "Kit"]
+    assert [row["number"] for row in sample["tracks"]] == [1, 3]
+    for row in sample["tracks"]:
+        part = pretty_midi.PrettyMIDI(str(out / row["path"]))
+        (inst,) = part.instruments
+        assert inst.is_drum == (row["number"] == 3)
+        assert part.get_tempo_changes()[1][0] == pytest.approx(96)
+        assert inst.notes[0].start == pytest.approx(0.25)
+    for flags in (["--tracks", "bass,missing"], ["--exclude", "bass,drums"], ["--tracks", "0"]):
+        dest = tmp_path / "failed"
+        with pytest.raises(ValueError):
+            run(arguments(["midi", str(src), "--out", str(dest), *flags]))
+        assert not dest.exists()
 
 
 def test_nested_repair_preserves_original_and_existing_output(tmp_path):
@@ -75,7 +106,7 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
         main(["--help", "--json"])
     assert exit_status.value.code == 0
     commands = json.loads(capsys.readouterr().out)["commands"]
-    for name in ("verify", "repair", "export"):
+    for name in ("midi", "verify", "repair", "export"):
         args = arguments(commands[name]["example"].split()[1:])
         assert args.command == name and args.out
         request = tmp_path / "request.json"

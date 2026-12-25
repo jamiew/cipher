@@ -1,10 +1,12 @@
-"""Check, repair and package standalone WAVs. Paths are relative to the caller."""
+"""Transcribe audio and prepare WAV samples. Paths are relative to the caller."""
 
 import argparse
+import io
 import json
 import shutil
 import subprocess
 import sys
+from contextlib import redirect_stderr
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +16,10 @@ SCHEMA_VERSION = 1
 
 
 COMMANDS = {
+    "midi": (
+        "Transcribe audio with Dettato or select tracks from existing MIDI.",
+        "cipher midi song.mp3 --tracks bass,drums --split --out rhythm",
+    ),
     "verify": (
         "Score cuts and build a before/after listening report.",
         "cipher verify loops --bpm 120 --bars 2 --out review",
@@ -40,14 +46,39 @@ class Parser(argparse.ArgumentParser):
         raise ValueError(message)
 
 
+def sample_options(cmd: argparse.ArgumentParser, name: str) -> None:
+    cmd.add_argument(
+        "--bpm", type=float, help="tempo label" if name == "export" else "click tempo (default: 120, not detected)"
+    )
+    cmd.add_argument(
+        "--bars",
+        type=int,
+        help="bar count label (requires --bpm)"
+        if name == "export"
+        else "target 4/4 bars with --bpm; skips stretches over 6%%",
+    )
+    if name == "export":
+        cmd.add_argument(
+            "--profile",
+            default="studio24",
+            choices=("studio24", "digitakt", "digitakt2"),
+            help="48 kHz stereo 24-bit (default), mono 16-bit or stereo 16-bit",
+        )
+        cmd.add_argument("--credits", default="", help="credit text for pack.json")
+        cmd.add_argument("--slices", type=int, default=0, help="equal WAV cue points, 1 to 64 (0 disables)")
+        cmd.add_argument("--drums", help="matching drum WAV or parallel folder")
+    else:
+        cmd.add_argument("--hit", action="store_true", help="trim to one attack, not a phrase")
+
+
 def arguments(argv: list[str]) -> argparse.Namespace:
     examples = "\n".join(f"  {example}" for _, example in COMMANDS.values())
     parser = Parser(
         prog="cipher",
         usage="cipher COMMAND INPUT --out DIR [options]",
-        description="Cipher | Check, repair and package WAV samples.\n\n"
-        "INPUT is a WAV or a folder searched recursively. Use a new output directory\n"
-        "outside the input tree. Relative paths start in the current directory.",
+        description="Cipher | Transcribe audio, check, repair and package WAV samples.\n\n"
+        "INPUT is one audio or MIDI file for midi, otherwise a WAV or folder of WAVs.\n"
+        "Use a new folder outside the input tree. Paths start in the current directory.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"Examples\n{examples}\n\n{AUTOMATION}\n\nRun cipher COMMAND --help for flags or cipher --help --json for machine-readable help.",
     )
@@ -62,30 +93,17 @@ def arguments(argv: list[str]) -> argparse.Namespace:
             formatter_class=argparse.RawDescriptionHelpFormatter,
             epilog=f"Example\n  {example}\n\n{AUTOMATION}",
         )
-        cmd.add_argument("input", help="WAV file or folder (recursive)")
+        cmd.add_argument(
+            "input", help="audio, video or MIDI file" if name == "midi" else "WAV file or folder (recursive)"
+        )
         cmd.add_argument("--out", required=True, help="new folder outside the input tree")
-        cmd.add_argument(
-            "--bpm", type=float, help="tempo label" if name == "export" else "click tempo (default: 120, not detected)"
-        )
-        cmd.add_argument(
-            "--bars",
-            type=int,
-            help="bar count label (requires --bpm)"
-            if name == "export"
-            else "target 4/4 bars with --bpm; skips stretches over 6%%",
-        )
-        if name == "export":
-            cmd.add_argument(
-                "--profile",
-                default="studio24",
-                choices=("studio24", "digitakt", "digitakt2"),
-                help="48 kHz stereo 24-bit (default), mono 16-bit or stereo 16-bit",
-            )
-            cmd.add_argument("--credits", default="", help="credit text for pack.json")
-            cmd.add_argument("--slices", type=int, default=0, help="equal WAV cue points, 1 to 64 (0 disables)")
-            cmd.add_argument("--drums", help="matching drum WAV or parallel folder")
+        if name == "midi":
+            cmd.add_argument("--bpm", type=float, help="override detected audio tempo (not for MIDI input)")
+            cmd.add_argument("--tracks", help="keep comma-separated name fragments or 1-based track numbers")
+            cmd.add_argument("--exclude", help="drop matching tracks after selection, e.g. drums,voice")
+            cmd.add_argument("--split", action="store_true", help="also write one MIDI per selected track")
         else:
-            cmd.add_argument("--hit", action="store_true", help="trim to one attack, not a phrase")
+            sample_options(cmd, name)
         if argv == ["--help", "--json"]:
             request = vars(cmd.parse_args(example.split()[2:]))
             catalog[name] = {
@@ -122,9 +140,9 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         source = data.pop("input")
         argv = [argv[0]]
         for key, value in data.items():
-            if key == "hit" and isinstance(value, bool):
+            if key == ("split" if argv[0] == "midi" else "hit") and isinstance(value, bool):
                 if value:
-                    argv.append("--hit")
+                    argv.append(f"--{key}")
             elif type(value) in (str, int, float):
                 argv.append(f"--{key}={value}")
             else:
@@ -133,12 +151,23 @@ def arguments(argv: list[str]) -> argparse.Namespace:
     args = parser.parse_args(argv or ["--help"])
     if args.bpm is not None and not 1 <= args.bpm <= 1000:
         raise ValueError("BPM must be between 1 and 1000")
+    if args.command == "midi":
+        return args
     if args.bars is not None and (not args.bpm or not 1 <= args.bars <= 1024 or getattr(args, "hit", False)):
         raise ValueError("Use 1 to 1024 bars with --bpm and without --hit")
     return args
 
 
 def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path) -> dict:
+    if args.command == "midi":
+        from midi_export import export_midi
+
+        # A failed request must emit only the structured error, not model download logs.
+        with redirect_stderr(io.StringIO()) as logs:
+            result = export_midi(files[0][0], out, args.bpm, args.tracks, args.exclude, args.split)
+        sys.stderr.write(logs.getvalue())
+        return result
+
     if args.command == "export":
         from pack_export import export
 
@@ -181,7 +210,11 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
 def run(args: argparse.Namespace) -> dict:
     source = Path(args.input).expanduser().resolve(strict=True)
     out = Path(args.out).expanduser().absolute()
-    if source.is_dir():
+    if args.command == "midi":
+        if not source.is_file():
+            raise ValueError("Supply one audio, video or MIDI file")
+        files = [(source, Path(source.name))]
+    elif source.is_dir():
         if out.resolve().is_relative_to(source):
             raise ValueError("Choose an output folder outside the input tree")
         files = [
@@ -208,6 +241,8 @@ def main(argv: list[str]) -> int:
         code, message = "invalid_request", str(error)
     except (OSError, sf.SoundFileError) as error:
         code, message = "io_error", str(error)
+    except RuntimeError as error:
+        code, message = "tool_failed", str(error)
     except subprocess.CalledProcessError as error:
         code, message = "tool_failed", f"{Path(str(error.cmd[0])).name} exited with {error.returncode}"
     print(

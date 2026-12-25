@@ -41,7 +41,19 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 
 - **standard** (default) adds lyrics and MIDI for each stem.
 - **quick** skips both.
-- **full** also runs MuScriptor, a slower model that writes multi-instrument MIDI.
+- **full** adds [Dettato](https://github.com/kobimusic/dettato). Download `mix_dettato.mid` from the report’s MIDI section for separate instrument and drum tracks at the detected tempo. Notes keep their original timing.
+
+## Audio to MIDI
+
+```bash
+./cipher midi song.mp3 --out performance
+./cipher midi performance/mix.mid --tracks bass,drums --split --out rhythm
+./cipher midi song.wav --bpm 98 --exclude voice --out backing
+```
+
+Pass one audio or video file. Cipher detects tempo unless you set `--bpm`. Pass a MIDI file instead to keep its tempo map and skip transcription. Use a new output folder each time.
+
+`--tracks` keeps matching tracks. `--exclude` removes matches after selection. Use comma-separated track numbers (starting at 1) or case-insensitive parts of names. The JSON result lists track numbers, names and note counts. Filtering changes the export, not what Dettato listens to.
 
 ## Check and export WAVs
 
@@ -64,6 +76,7 @@ Use `--json request.json` or `--json -` instead of arguments with any command. U
 
 Success prints one JSON object to stdout with `schema_version` (1), `status` (`ok`), `command`, `out` and `samples`. Each sample has an absolute `source` and a relative `path`. Use these fields to find files under `out`:
 
+- `midi`: `path` points to `mix.mid`. Each entry in `tracks` includes its own `path` when you use `--split`.
 - `verify`: open `report` or play a sample's `preview.before` and `preview.after` files (`loop` and `metronome`). The sample's `path` identifies the input, not a repaired WAV.
 - `repair`: `path` points to the corrected WAV.
 - `export`: `manifest` and `archive` point to the pack JSON and ZIP. Each `path` points to a WAV. Local source paths stay out of both shared files.
@@ -99,7 +112,7 @@ The project `.mcp.json` also loads the optional Digitakt and Digitone servers in
 ## Optional extras
 
 - **Lyrics:** `brew install whisperkit-cli`. Without it, Cipher skips lyrics. Its speech model (about 1.6 GB) downloads into `analysis/_cache/whisperkit` the first time.
-- **Full profile:** accept the [MuScriptor license](https://huggingface.co/MuScriptor/muscriptor-medium), then run `uvx hf auth login`.
+- **Full profile:** Dettato downloads its models on first use. No login required. It skips drums for recordings below 40 kHz.
 - **Tighter loops:** `brew install rubberband`. Without it, loops get one even stretch and drum hits sound a little softer.
 
 ## Where things go

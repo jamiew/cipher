@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 import numpy as np
+import pretty_midi
 import soundfile as sf
 
 import analyze
@@ -61,6 +62,21 @@ def test_report_fills_every_placeholder_and_keeps_its_data_script_intact(tmp_pat
     data = json.loads(blob.group(1))
     assert {s["name"] for s in data["stems"]} == {"drums", "vocals"}
     assert data["slug"] == "test-song-abc123"
+
+
+def test_mix_download_lists_even_short_instrument_and_drum_parts(tmp_path):
+    out = _song(tmp_path, "")
+    (out / "midi").mkdir()
+    midi = pretty_midi.PrettyMIDI()
+    for track in (pretty_midi.Instrument(40, name="Violin"), pretty_midi.Instrument(0, is_drum=True)):
+        track.notes.append(pretty_midi.Note(90, 42, 0.1, 0.3))
+        midi.instruments.append(track)
+    midi.write(str(out / "midi" / "mix_dettato.mid"))
+    html = analyze.render_report_from_cache(out)
+    assert html is not None
+    assert 'href="midi/mix_dettato.mid" download' in html
+    assert "&#8627; violin" in html
+    assert "&#8627; drums" in html
 
 
 def test_stems_share_a_scale_and_only_dim_below_the_bleed_cutoff(tmp_path):

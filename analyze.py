@@ -377,32 +377,17 @@ def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
     return written
 
 
-def run_muscriptor(y: np.ndarray, sr: int, out_dir: Path, bpm: float) -> Path:
-    """Multi-instrument transcription of the full mix into labeled MIDI tracks
-    (incl. drums, which basic-pitch can't do). CPU, ~0.5x realtime. Weights are
-    a gated one-time HF download: accept the license at
-    https://huggingface.co/MuScriptor/muscriptor-medium then `uvx hf auth login`."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    midi_path = out_dir / "mix_muscriptor.mid"
-    if midi_path.exists():
-        print(f"  [skip] muscriptor MIDI already at {midi_path}")
-        return midi_path
-    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")  # xet CAS 401s on gated repos
-    import torch
-    from muscriptor import TranscriptionModel  # lazy: heavy torch model load
+def transcribe_mix(src: Path, bpm: float) -> pretty_midi.PrettyMIDI:
+    """Transcribe the original mix. The analysis downsample can disable drum detection."""
+    import dettato
 
-    # cpu on purpose: mps measured identical speed (291s vs 295s full song, identical
-    # output) — batch-1 autoregressive decode is dispatch-bound, and cpu is the
-    # only path the authors test. revisit if muscriptor ships fp16-on-mps or batching.
-    model = TranscriptionModel.load_model(device="cpu")
-    audio = torch.tensor(y, dtype=torch.float32).unsqueeze(0)
-    midi_path.write_bytes(model.transcribe_to_midi((audio, sr)))
-    # muscriptor stamps 120bpm; rewrite tempo (notes are seconds-based, timing survives)
-    pm = pretty_midi.PrettyMIDI(str(midi_path))
-    restamped = pretty_midi.PrettyMIDI(initial_tempo=bpm)
-    restamped.instruments = pm.instruments
-    restamped.write(str(midi_path))
-    return midi_path
+    result = dettato.transcribe(src)
+    if isinstance(result.info["drums"], str):
+        print(f"  [warn] dettato drums {result.info['drums']}", file=sys.stderr)
+    # Dettato uses 120 BPM. Set the song tempo without quantizing the performance.
+    midi = pretty_midi.PrettyMIDI(initial_tempo=bpm)
+    midi.instruments = result.to_midi().instruments
+    return midi
 
 
 def _merge_short_chords(chords: list[dict], min_dur: float = 0.4) -> list[dict]:
@@ -869,6 +854,8 @@ def render_report(
     def _midi_engine(name: str) -> str:
         if name.endswith("_basic_pitch.mid"):
             return "basic-pitch"
+        if name == "mix_dettato.mid":
+            return "dettato"
         if name.endswith("_muscriptor.mid"):
             return "muscriptor"
         return "pyin" if name == "bass.mid" else "midi"
@@ -881,20 +868,20 @@ def render_report(
             notes_str = f"{sum(len(i.notes) for i in pm.instruments):,}"
         except Exception:
             notes_str = "?"
-        track = m.name.removesuffix(".mid").removesuffix("_basic_pitch").removesuffix("_muscriptor")
+        engine = _midi_engine(m.name)
+        multitrack = engine in {"dettato", "muscriptor"}
+        track = "mix" if multitrack else m.stem.removesuffix("_basic_pitch")
         color = stem_colors.get(f"{track}.wav", "#a09c92")
         midi_rows.append(
             f'<tr><td class="midi-track"><span class="midi-dot" style="background:{color}"></span>{track}</td>'
-            f'<td class="midi-engine">{_midi_engine(m.name)}</td>'
+            f'<td class="midi-engine">{engine}</td>'
             f'<td class="midi-notes">{notes_str}</td>'
             # break long file names after an underscore, not mid-word, on narrow screens
             f'<td><a href="midi/{m.name}" download>&#10515;&nbsp;{m.name.replace("_", "_<wbr>")}</a></td></tr>'
         )
-        # muscriptor output is one multitrack file — surface its labeled instrument
-        # tracks as sub-rows (a DAW splits them apart on import of the same file)
-        if pm is not None and _midi_engine(m.name) == "muscriptor":
+        if pm is not None and multitrack:
             insts = sorted(pm.instruments, key=lambda i: -len(i.notes))
-            shown = [i for i in insts if len(i.notes) >= 20]
+            shown = insts if engine == "dettato" else [i for i in insts if len(i.notes) >= 20]
             for inst in shown:
                 label = (
                     "drums"
@@ -902,7 +889,7 @@ def render_report(
                     else (inst.name or pretty_midi.program_to_instrument_name(inst.program)).lower()
                 )
                 midi_rows.append(
-                    f'<tr class="midi-sub"><td class="midi-track">&#8627; {label}</td>'
+                    f'<tr class="midi-sub"><td class="midi-track">&#8627; {escape(label)}</td>'
                     f'<td class="midi-engine"></td>'
                     f'<td class="midi-notes">{len(inst.notes):,}</td><td></td></tr>'
                 )
@@ -1187,6 +1174,7 @@ def render_report(
         "stem. You can still play them. Playing the full song pauses the stems, and the other way round."
     )
     info_midi = "<code>bass.mid</code> follows the bass line note by note. <code>&lt;stem&gt;_basic_pitch.mid</code> transcribes every note in that stem, at the song's tempo."
+    info_midi += " Full adds <code>mix_dettato.mid</code> with separate instrument and drum tracks at the song's tempo."
     info_chords = (
         "Chords across the song. The color stands for the root note; major chords are brighter, minor chords softer."
     )
@@ -1528,12 +1516,13 @@ def main(input_path: str, profile: str = "standard"):
         print("  [skip] basic-pitch disabled by quick profile")
     if profile == "full":
         try:
-            ms_midi = run_muscriptor(y, sr, out / "midi", tempo_info["bpm"])
-            print(f"  muscriptor: {ms_midi.name}")
+            emit("midi", 70, "Transcribing instruments and drums with Dettato")
+            mix_midi = out / "midi" / "mix_dettato.mid"
+            mix_midi.unlink(missing_ok=True)
+            transcribe_mix(src, tempo_info["bpm"]).write(str(mix_midi))
+            print(f"  dettato: {mix_midi.name}")
         except Exception as e:
-            print(f"  [warn] muscriptor failed (gated weights? see run_muscriptor docstring): {e}")
-    else:
-        print(f"  [skip] muscriptor disabled by {profile} profile")
+            print(f"  [warn] dettato failed: {e}")
 
     # summary
     summary = {
@@ -1636,7 +1625,7 @@ if __name__ == "__main__":
         "--profile",
         default="standard",
         choices=["quick", "standard", "full"],
-        help="quick skips lyrics and polyphonic MIDI; full also runs MuScriptor",
+        help="quick skips lyrics and polyphonic MIDI; full adds Dettato multitrack MIDI",
     )
     args = ap.parse_args()
     try:

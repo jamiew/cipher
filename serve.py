@@ -1060,7 +1060,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
   <div class="drop-row">
     <label class="file-pick" title="Analyze an audio file from this computer">Choose a file…<input type="file" accept="audio/*,.webm,.mp4,.opus,.flac" hidden data-shortcut="file"></label>
     <span class="or">or drop one here: mp3, wav, flac, m4a…</span>
-    <select name="profile" aria-label="Analysis profile" title="Quick skips lyrics and MIDI. Full adds MuScriptor.">
+    <select name="profile" aria-label="Analysis profile" title="Quick skips lyrics and polyphonic MIDI. Full adds Dettato multitrack MIDI.">
       <option value="standard">Standard</option>
       <option value="quick">Quick</option>
       <option value="full">Full</option>

@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-25)
 
+- Full analysis now uses Dettato instead of MuScriptor for multitrack MIDI. It runs locally without a Hugging Face login.
+- `./cipher midi` transcribes a recording or filters existing MIDI. Pick instruments by name or number and save separate files with `--split`.
 - `./cipher verify`, `repair` and `export` make listening reports, save corrected WAVs and build sample packs with matching drums, cue points and credits. Each command returns versioned JSON with file paths or a structured error.
 - Very short hits and cues no longer break Digitakt pack exports.
 - Per-stem MIDI now uses basic-pitch's ONNX model on every OS. It writes the same notes as before, so Windows and Linux no longer install TensorFlow and macOS no longer installs coremltools. The first-launch download is smaller, and the security alerts for the old keras and protobuf are gone.
