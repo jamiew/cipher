@@ -83,6 +83,19 @@ Success prints one JSON object to stdout with `schema_version` (1), `status` (`o
 
 On failure the CLI exits 1 and prints JSON to stderr with `status: "error"`, `error.message` and `error.code` (`invalid_request`, `io_error` or `tool_failed`).
 
+## Homebrew trial
+
+The [formula](Formula/cipher.rb) targets the v0.2.0 CLI on Apple Silicon. It isn't in Homebrew core. To test before publishing a tap, configure Git for HTTPS access to this private repo, then run from a checkout:
+
+```bash
+brew tap-new local/cipher
+cp Formula/cipher.rb "$(brew --repository local/cipher)/Formula/"
+brew install --build-from-source local/cipher/cipher
+brew test local/cipher/cipher
+```
+
+This installs the locked audio stack without desktop or development packages. Model weights still download on first use. `cipher` runs the installed Python directly, not `uv run`. To test a new release, update both the tag and commit in the formula.
+
 ## Desktop app
 
 The app runs the same server inside the system web view: WebKit on macOS and Edge WebView2 on Windows. No browser ships with it. On Linux without GTK or Qt bindings, it opens your browser instead.
