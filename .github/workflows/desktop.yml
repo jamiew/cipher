@@ -23,11 +23,11 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            smoke: dist/macos/Cipher.app/Contents/MacOS/Cipher --smoke
+            launcher: dist/macos/Cipher.app/Contents/MacOS/Cipher
           - os: windows-latest
-            smoke: dist/windows/Cipher/Cipher.cmd --smoke
+            launcher: dist/windows/Cipher/Cipher.cmd
           - os: ubuntu-latest
-            smoke: dist/linux/Cipher/cipher --smoke
+            launcher: dist/linux/Cipher/cipher
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -69,7 +69,8 @@ jobs:
           CIPHER_HOME: ${{ runner.temp }}/cipher-home
         run: |
           status=0
-          ${{ matrix.smoke }} || status=$?
+          ${{ matrix.launcher }} --cli --help --json | jq -e '.commands.midi.example'
+          ${{ matrix.launcher }} --smoke || status=$?
           cat "$CIPHER_HOME/cipher.log" 2>/dev/null || true
           exit $status
       - uses: actions/upload-artifact@v7
