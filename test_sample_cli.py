@@ -114,6 +114,19 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
         assert arguments([name, "--json", str(request)]) == args
 
 
+def test_doctor_does_not_create_a_missing_library(tmp_path, monkeypatch, capsys):
+    import fs_utils
+
+    root = tmp_path / "missing" / "library"
+    monkeypatch.setattr(fs_utils, "DATA_ROOT", root)
+    monkeypatch.setenv("PATH", "")
+    assert main(["doctor"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert not result["optional_tools"]["whisperkit-cli"]
+    assert result["free_bytes"] > 0
+    assert not root.parent.exists()
+
+
 def test_errors_are_versioned_json(capsys):
     assert main(["verify", "--json", "-", "extra"]) == 1
     error = json.loads(capsys.readouterr().err)

@@ -111,6 +111,8 @@ The project `.mcp.json` also loads the optional Digitakt and Digitone servers in
 
 ## Optional extras
 
+`./cipher doctor` returns JSON with Python, FFmpeg and package versions, optional tools on `PATH` and free bytes on the library volume. It doesn't run models or list your songs. `status: "ok"` means the check ran. Look for `null` package versions and `false` tools before scheduling jobs. The launcher can still install dependencies on a fresh checkout.
+
 - **Lyrics:** `brew install whisperkit-cli`. Without it, Cipher skips lyrics. Its speech model (about 1.6 GB) downloads into `analysis/_cache/whisperkit` the first time.
 - **Full profile:** Dettato downloads its models on first use. No login required. It skips drums for recordings below 40 kHz.
 - **Tighter loops:** `brew install rubberband`. Without it, loops get one even stretch and drum hits sound a little softer.

@@ -77,6 +77,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         prog="cipher",
         usage="cipher COMMAND INPUT --out DIR [options]",
         description="Cipher | Transcribe audio, check, repair and package WAV samples.\n\n"
+        "Run cipher doctor for local dependencies and disk space.\n"
         "INPUT is one audio or MIDI file for midi, otherwise a WAV or folder of WAVs.\n"
         "Use a new folder outside the input tree. Paths start in the current directory.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -118,6 +119,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                 {
                     "schema_version": SCHEMA_VERSION,
                     "commands": catalog,
+                    "diagnostics": "cipher doctor",
                     "request": "cipher COMMAND --json FILE",
                     "stdin": "cipher COMMAND --json -",
                     "required": ["input", "out"],
@@ -233,9 +235,41 @@ def run(args: argparse.Namespace) -> dict:
     return {**result, "schema_version": SCHEMA_VERSION, "status": "ok", "command": args.command, "out": str(out)}
 
 
+def _doctor(argv: list[str]) -> dict:
+    import platform
+    from importlib.metadata import PackageNotFoundError, version
+
+    import imageio_ffmpeg
+
+    from fs_utils import DATA_ROOT
+
+    Parser(prog="cipher doctor", description="Check packages, tools and disk space.").parse_args(argv)
+    tools = ("rubberband", "whisperkit-cli", "elektroid-cli")
+    packages = {}
+    for name in ("dettato", "torch", "basic-pitch", "onnxruntime", "beatgrid", "beat-this", "demucs", "bs-roformer"):
+        try:
+            packages[name] = version(name)
+        except PackageNotFoundError:
+            packages[name] = None
+    disk = next(p for p in (DATA_ROOT, *DATA_ROOT.parents) if p.exists())
+    return {
+        "command": "doctor",
+        "schema_version": SCHEMA_VERSION,
+        "status": "ok",
+        "python": platform.python_version(),
+        "platform": sys.platform,
+        "architecture": platform.machine(),
+        "free_bytes": shutil.disk_usage(disk).free,
+        "ffmpeg": imageio_ffmpeg.get_ffmpeg_version(),
+        "packages": packages,
+        "optional_tools": {name: bool(shutil.which(name)) for name in tools},
+    }
+
+
 def main(argv: list[str]) -> int:
     try:
-        print(json.dumps(run(arguments(argv)), allow_nan=False))
+        result = _doctor(argv[1:]) if argv[:1] == ["doctor"] else run(arguments(argv))
+        print(json.dumps(result, allow_nan=False))
         return 0
     except ValueError as error:
         code, message = "invalid_request", str(error)
