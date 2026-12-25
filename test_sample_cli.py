@@ -126,12 +126,100 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
         main(["--help", "--json"])
     assert exit_status.value.code == 0
     commands = json.loads(capsys.readouterr().out)["commands"]
-    for name in ("inspect", "midi", "verify", "repair", "export"):
+    for name in ("inspect", "chords", "analyze", "stems", "midi", "verify", "repair", "export"):
         args = arguments(commands[name]["example"].split()[1:])
         assert args.command == name
         request = tmp_path / "request.json"
         request.write_text(json.dumps(commands[name]["json_example"]))
         assert arguments([name, "--json", str(request)]) == args
+
+
+def test_machine_help_describes_json_value_types_and_choices(capsys):
+    with pytest.raises(SystemExit):
+        main(["--help", "--json"])
+    commands = json.loads(capsys.readouterr().out)["commands"]
+    for command in commands.values():
+        schema = command["input_schema"]
+        assert set(schema["required"]) <= command["json_example"].keys() <= schema["properties"].keys()
+    props = commands["export"]["input_schema"]["properties"]
+    assert props["profile"]["default"] in props["profile"]["enum"]
+    assert props["slices"]["type"] == "integer"
+    assert props["bpm"]["type"] == "number"
+    midi = commands["midi"]["input_schema"]
+    assert set(midi["required"]) == {"input", "out"}
+    assert midi["properties"]["split"]["type"] == "boolean"
+    assert midi["properties"]["tracks"]["type"] == "string"
+
+
+def test_chord_timeline_spans_the_recording(tmp_path, capsys):
+    src = tmp_path / "triad.wav"
+    sr = 22050
+    t = np.arange(4 * sr) / sr
+    triad = np.sin(2 * np.pi * t[:, None] * np.array([261.63, 329.63, 392]))
+    sf.write(src, 0.2 * triad.sum(axis=1), sr)
+    out = tmp_path / "harmony"
+    assert main(["chords", str(src), "--out", str(out)]) == 0
+    row = json.loads(capsys.readouterr().out)["samples"][0]
+    chords = json.loads((out / row["path"]).read_text())
+    assert chords[0]["start"] == 0 and chords[-1]["end"] == 4
+    assert sum(c["end"] - c["start"] for c in chords if c["chord"] == "C") > 3
+    assert row["key"]["key"] == "C major"
+
+
+def test_invalid_stem_leaves_no_output(tmp_path, capsys):
+    src = tmp_path / "song.wav"
+    sf.write(src, np.zeros(8000), 8000)
+    out = tmp_path / "parts"
+    assert main(["stems", str(src), "--only", "vocals,unknown", "--out", str(out)]) == 1
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "invalid_request"
+    assert not out.exists()
+
+
+def test_incomplete_local_weights_never_download(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DETTATO_WEIGHTS", str(tmp_path))
+    folder = tmp_path / "dettato"
+    folder.mkdir()
+    (folder / "config.json").write_bytes(b"{}")
+    assert main(["models", "list"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert not result["ready"] and result["bytes"] == 2
+    stage = next(s for s in result["stages"] if s["stage"] == "transcriber")
+    assert stage["missing"] == ["model.safetensors"]
+    assert main(["models", "install", "dettato"]) == 1
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "io_error"
+    assert not (folder / "model.safetensors").exists()
+
+
+def test_doctor_does_not_create_a_missing_library(tmp_path, monkeypatch, capsys):
+    import fs_utils
+
+    root = tmp_path / "missing" / "library"
+    monkeypatch.setattr(fs_utils, "DATA_ROOT", root)
+    monkeypatch.setenv("PATH", "")
+    assert main(["doctor"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert not result["optional_tools"]["whisperkit-cli"]
+    assert result["free_bytes"] > 0
+    assert not root.parent.exists()
+
+
+def test_storage_counts_stems_separately_and_skips_links(tmp_path, monkeypatch, capsys):
+    import fs_utils
+
+    monkeypatch.setattr(fs_utils, "DATA_ROOT", tmp_path)
+    for folder in ("analysis/stems/model/song", "analysis/_cache", "analysis/song/samples", "exports"):
+        path = tmp_path / folder
+        path.mkdir(parents=True)
+        (path / "item").write_bytes(b"abc")
+    if sys.platform != "win32":
+        (tmp_path / "media").symlink_to(tmp_path / "exports", target_is_directory=True)
+        (tmp_path / "exports" / "alias").symlink_to(tmp_path / "exports" / "item")
+    assert main(["cache", "status"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["bytes"] == 12 and result["skipped"] == 0
+    assert result["groups"]["media"]["bytes"] == 0
+    assert result["groups"]["analysis"] == {"bytes": 3, "files": 1}
+    assert result["groups"]["stems"]["bytes"] == result["groups"]["cache"]["bytes"] == 3
 
 
 def test_errors_are_versioned_json(capsys):

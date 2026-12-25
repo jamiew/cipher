@@ -26,6 +26,12 @@ export PYTHONPYCACHEPREFIX="$CIPHER_HOME/pycache"
 export PATH
 mkdir -p "$CIPHER_HOME"
 
+if [ "${1:-}" = --cli ]; then
+  shift
+  exec "$RT/uv" run --project "$RT/app" --frozen --no-dev --python-preference only-managed \
+    python "$RT/app/sample_cli.py" "$@"
+fi
+
 if [ ! -x "$UV_PROJECT_ENVIRONMENT/bin/python" ] && [ "$(uname)" = Darwin ]; then
   osascript -e 'display notification "First launch: installing Python and the audio models. This takes a few minutes." with title "Cipher"' || true
 fi

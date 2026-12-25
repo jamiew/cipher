@@ -47,6 +47,20 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 
 `./cipher inspect song.wav` reads the header for duration in seconds, sample rate and channels. It supports formats readable by libsndfile, not video. `./cipher inspect song.mid` lists track numbers you can pass to `midi --tracks`. Neither runs a model or creates files. The JSON response has `out: null` and one entry in `samples`. Use each command's `required` list in `./cipher --help --json` rather than the legacy top-level export defaults.
 
+## Key and chord changes
+
+`./cipher chords song.wav --out harmony` runs the report's key and chord analysis without downloading models or separating stems. Read `samples[0].key` in stdout for the estimated key and alternatives. `harmony/chords.json` lists each chord with `start` and `end` in seconds. The detector chooses among 24 major and minor triads, even over drums or pauses.
+
+## Analyze a recording as JSON
+
+Run `./cipher analyze song.wav --profile full --out session` to create a new library without touching the current one. The same quick, standard and full profiles apply. Follow `session/events.jsonl` for progress. The result includes `key`, `bpm`, paths to the report and analysis JSON, and lists of MIDI files and curated samples. Optional steps can fail without failing the report. Check the returned files and `session/analysis.log` before assuming a part was found.
+
+To open the interactive report, run `CIPHER_HOME="$PWD/session" ./serve.sh`. Each new output folder starts fresh rather than reusing a previous separation.
+
+## Separate audio stems
+
+Run `./cipher stems song.wav --only vocals,bass --out parts` to get two stereo WAVs without generating a report. Omit `--only` for all six: vocals, drums, bass, guitar, piano and other. Vocals alone skip Demucs. Selecting any instrumental part still runs the full separation.
+
 ## Audio to MIDI
 
 ```bash
@@ -57,7 +71,15 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 
 Pass one audio or video file. Cipher detects tempo unless you set `--bpm`. Pass a MIDI file instead to keep its tempo map and skip transcription. Use a new output folder each time.
 
+For a smaller install, start with `./cipher midi song.mid --split --out parts` in a fresh checkout. Put the `.mid` or `.midi` file immediately after `midi`. This installs only the MIDI editing dependencies. Audio input, JSON requests and flags before the filename use the full environment. Switching back to editing doesn't uninstall the full stack.
+
 `--tracks` keeps matching tracks. `--exclude` removes matches after selection. Use comma-separated track numbers (starting at 1) or case-insensitive parts of names. The JSON result lists track numbers, names and note counts. Filtering changes the export, not what Dettato listens to.
+
+### Prepare Dettato for offline use
+
+Run `./cipher models list` to see which Dettato files are present and their sizes in bytes, without contacting Hugging Face. `./cipher models install dettato` fetches missing weights. Both return JSON with `ready`, `bytes` and `stages`. `ready` checks presence, not file integrity.
+
+If you set `DETTATO_WEIGHTS`, Cipher checks that folder instead and never downloads into it. For offline transcription, set `HF_HUB_OFFLINE=1` and supply `--bpm` so beat detection doesn't need a separate model.
 
 ## Check and export WAVs
 
@@ -78,6 +100,8 @@ echo '{"input":"loop.wav","out":"fixed","bpm":95,"bars":2}' | ./cipher repair --
 
 Use `--json request.json` or `--json -` instead of arguments with any command. Use `input` for the source and flag names without `--` for the other keys, e.g. `"hit": true`.
 
+Agents can read `./cipher --help --json | jq '.commands.midi.input_schema'` to build a request without scraping help text. Each command includes a JSON Schema for field types, required keys, defaults and choices. Cipher still checks file paths, numeric limits and combinations of flags when the request runs.
+
 Success prints one JSON object to stdout with `schema_version` (1), `status` (`ok`), `command`, `out` and `samples`. Each sample has an absolute `source` and a relative `path`. Use these fields to find files under `out`:
 
 - `midi`: `path` points to `mix.mid`. Each entry in `tracks` includes its own `path` when you use `--split`.
@@ -87,7 +111,22 @@ Success prints one JSON object to stdout with `schema_version` (1), `status` (`o
 
 On failure the CLI exits 1 and prints JSON to stderr with `status: "error"`, `error.message` and `error.code` (`invalid_request`, `io_error` or `tool_failed`).
 
+## Library storage
+
+`./cipher cache status` reports file counts and bytes for stems, `analysis/_cache`, remaining analysis files (including samples), media and exports. Set `CIPHER_HOME` to inspect a different library. The scan skips symbolic links and counts unreadable entries in `skipped`. These are logical sizes, not reclaimable space. It doesn't include external model caches or delete files.
+
 ## Desktop app
+
+The packaged launcher accepts `--cli` before any CLI command. It uses the app's Python environment without opening a window or sending results to the app log. First use still installs the audio libraries. Input and output paths start in your current directory.
+
+```bash
+# macOS
+/Applications/Cipher.app/Contents/MacOS/Cipher --cli midi song.mid --split --out parts
+# Linux, from the unpacked folder
+./cipher --cli --help --json
+# Windows (Command Prompt)
+Cipher.cmd --cli --help --json
+```
 
 The app runs the same server inside the system web view: WebKit on macOS and Edge WebView2 on Windows. No browser ships with it. On Linux without GTK or Qt bindings, it opens your browser instead.
 
@@ -114,6 +153,8 @@ Pick samples, choose Digitakt or Digitakt II, and click **Build pack**. You get 
 The project `.mcp.json` also loads the optional Digitakt and Digitone servers in MCP clients. It uses a local checkout at `$HOME/dev/mcp/digitakt-midi-mcp`; adjust that path if yours lives elsewhere. Neither device needs to be plugged in for the servers to start, and Cipher's app and web server stay independent of them. In OMP, run `/mcp reload` after adding the configuration, or `/mcp reconnect digitakt` after plugging in the device. These servers target the original machines, not Digitakt II or Digitone II.
 
 ## Optional extras
+
+`./cipher doctor` returns JSON with Python, FFmpeg and package versions, optional tools on `PATH` and free bytes on the library volume. It doesn't run models or list your songs. `status: "ok"` means the check ran. Look for `null` package versions and `false` tools before scheduling jobs. The launcher can still install dependencies on a fresh checkout.
 
 - **Lyrics:** `brew install whisperkit-cli`. Without it, Cipher skips lyrics. Its speech model (about 1.6 GB) downloads into `analysis/_cache/whisperkit` the first time.
 - **Full profile:** Dettato downloads its models on first use. No login required. It skips drums for recordings below 40 kHz.
