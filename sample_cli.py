@@ -76,7 +76,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
     parser = Parser(
         prog="cipher",
         usage="cipher COMMAND INPUT --out DIR [options]",
-        description="Cipher | Transcribe audio, check, repair and package WAV samples.\n\n"
+        description="Sonic Cipher | Transcribe audio, check, repair and package WAV samples.\n\n"
         "INPUT is one audio or MIDI file for midi, otherwise a WAV or folder of WAVs.\n"
         "Use a new folder outside the input tree. Paths start in the current directory.",
         formatter_class=argparse.RawDescriptionHelpFormatter,

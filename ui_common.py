@@ -5,15 +5,11 @@ import re
 
 FAVICON_SVG = (
     "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E"
-    "%3Crect width='64' height='64' rx='12' fill='%236a4fd8'/%3E"
-    "%3Cg fill='%23fbfaf7'%3E"
-    "%3Crect x='10' y='28' width='4' height='8' rx='2'/%3E"
-    "%3Crect x='18' y='22' width='4' height='20' rx='2'/%3E"
-    "%3Crect x='26' y='14' width='4' height='36' rx='2'/%3E"
-    "%3Crect x='34' y='20' width='4' height='24' rx='2'/%3E"
-    "%3Crect x='42' y='10' width='4' height='44' rx='2'/%3E"
-    "%3Crect x='50' y='26' width='4' height='12' rx='2'/%3E"
-    "%3C/g%3E%3C/svg%3E"
+    "%3Crect width='64' height='64' rx='12' fill='%23090909'/%3E"
+    "%3Cpath fill='none' stroke='%23ffce09' stroke-width='7' "
+    "d='M32 20C24 8 6 17 13 26C17 31 31 28 30 38S13 49 9 40"
+    "M54 45A14 14 0 1 1 54 25'/%3E"
+    "%3Cpath stroke='%23ffce09' stroke-width='4' d='M56 9L43 35'/%3E%3C/svg%3E"
 )
 
 _NAV_LINKS = (("Library", "/"), ("Samples", "/samples"), ("Digitakt Packs", "/digitakt"))
@@ -316,7 +312,7 @@ _KEYS_SCRIPT = """<script>
 
   async function shell(action) {
     const r = await fetch('/api/shell/' + action, { method: 'POST' });
-    const out = r.ok ? await r.json() : { message: 'That only works in the Cipher app' };
+    const out = r.ok ? await r.json() : { message: 'That only works in the Sonic Cipher app' };
     if (out.go) location.href = out.go; else if (out.message) cipherToast(out.message);
   }
   function analyzeUrl(url) {
@@ -473,7 +469,7 @@ def nav_bar(
     crumb = (
         f'<span class="cx-wide"><a href="/">library</a> /</span><span class="cx-here">{html.escape(here)}</span>'
         if here not in areas
-        else ""
+        else f'<a href="/" aria-label="Sonic Cipher"><img alt="" width="20" height="20" style="display:block" src="data:image/svg+xml;utf8,{FAVICON_SVG}"></a>'
     )
     links = "".join(
         f'<a href="{href}"{" aria-current=page" if label == here else ""}>{_link_text(label)}</a>'

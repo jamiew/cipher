@@ -12,7 +12,7 @@ set "RT=%~dp0runtime"
 
 "%RT%\uv.exe" sync --project "%RT%\app" --frozen --no-dev --python-preference only-managed
 if errorlevel 1 (
-  echo Cipher setup failed. See the messages above.
+  echo Sonic Cipher setup failed. See the messages above.
   pause
   exit /b 1
 )
@@ -23,4 +23,4 @@ if "%~1"=="--smoke" (
   exit /b
 )
 rem minimized console: analysis subprocesses share it instead of flashing their own
-start "Cipher" /min "%PY%" "%RT%\app\desktop.py" %*
+start "Sonic Cipher" /min "%PY%" "%RT%\app\desktop.py" %*

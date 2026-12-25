@@ -767,7 +767,7 @@ def _mast_info(port: int, n_songs: int) -> str:
     data = str(ROOT)
     data = "~" + data[len(home) :] if data.startswith(home) else data
     lines = [
-        f"cipher {APP_VERSION}" + (f" · {GIT_SHA}" if GIT_SHA else ""),
+        f"sonic cipher {APP_VERSION}" + (f" · {GIT_SHA}" if GIT_SHA else ""),
         f"python {platform.python_version()} · {sys.platform} {platform.machine()}",
         f"127.0.0.1:{port} · pid {os.getpid()}",
         data,
@@ -883,7 +883,8 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
     )
     empty = (
         (
-            '<p class="empty">No songs yet. Paste a YouTube link, choose an audio file, or try one of these.</p>'
+            '<div class="empty"><img src="/assets/needle.png" alt="" width="96" height="96">'
+            "<p>No songs yet. Paste a YouTube link, choose an audio file, or try one of these.</p></div>"
             f'<div class="suggestions">{suggestion_cards}</div>'
         )
         if not songs
@@ -902,7 +903,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
     )
 
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cipher · music analysis library</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sonic Cipher · music analysis library</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,{FAVICON_SVG}">
 <style>
   :root {{
@@ -934,8 +935,9 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
 
   /* MASTHEAD: a wide, short ribbon, plus a console readout in a browser */
   .mast{{display:flex;gap:20px;align-items:center;height:64px;margin:0 0 12px}}
+  .mast-logo{{height:90%;width:auto;border-radius:7px}}
   .mast-art{{flex:1;min-width:0;height:100%;display:block}}
-  .mast-info{{margin:0;font:10.5px/1.55 'JetBrains Mono',ui-monospace,Menlo,monospace;color:var(--ink-soft);text-align:right;white-space:pre}}
+  .mast-info{{margin:0;max-width:42%;overflow:hidden;text-overflow:ellipsis;font:10.5px/1.3 'JetBrains Mono',ui-monospace,Menlo,monospace;color:var(--ink-soft);text-align:right;white-space:pre}}
 
   /* ANALYZE: a grouped form, like a macOS settings pane. The rainbow edge is the one flourish. */
   .new-form{{position:relative;margin:0 0 32px;padding:16px 18px 14px;border-radius:10px;border:1.5px solid transparent;
@@ -1025,7 +1027,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
   @media (max-width:720px){{
     .wrap{{padding:8px 16px 48px}}
     .mast{{height:52px;gap:12px}}
-    .mast-info{{font-size:9px}}
+    .mast-info{{display:none}}
     .new-form{{padding:14px}}
     .new-form .row{{flex-direction:column;gap:8px}}
     .new-form input[type=url]{{flex:none;width:100%;height:38px}}
@@ -1045,6 +1047,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
 <div class="wrap">
 
 <header class="mast">
+  <img class="mast-logo" src="/assets/sonic-cipher.png" alt="Sonic Cipher" width="576" height="192">
   <canvas class="mast-art" aria-hidden="true"></canvas>
   {mast_info}
 </header>
@@ -1052,7 +1055,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
 <main>
 <form class="new-form" method="POST" action="/analyze">
   <h2>Analyze a song</h2>
-  <p class="sub">Paste a YouTube link, or bring your own audio. Cipher splits it into stems and cuts samples.</p>
+  <p class="sub">Paste a YouTube link or bring your own audio to split it into stems and cut samples.</p>
   <div class="row">
     <input type="url" name="url" placeholder="https://www.youtube.com/watch?v=…" required autofocus data-shortcut="url" aria-label="YouTube link">
     <button type="submit" class="go">Analyze</button>
@@ -1307,7 +1310,8 @@ def render_samples_browser() -> str:
     baked in so rows can show a readable name instead of the folder slug."""
     titles = {s["slug"]: s["title"] for s in list_songs()}
     page = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Samples · Cipher</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Samples · Sonic Cipher</title>
+<link rel="icon" href="/assets/icon.png">
 <style>
   :root {
     color-scheme: light dark;
@@ -2951,7 +2955,7 @@ def main():
     server = start_server(int(os.environ.get("PORT", "8765")))
     _refresh_stale_reports()
     # print/open 127.0.0.1, not localhost: we only bind IPv4 and localhost may resolve to ::1 first
-    print(f"→ Cipher server on http://127.0.0.1:{server.server_port}")
+    print(f"→ Sonic Cipher server on http://127.0.0.1:{server.server_port}")
     print(f"→ {len(list_songs())} songs in library  ·  {len(JOBS)} job(s) on file  ·  ctrl+c to stop")
     try:
         server.serve_forever()

@@ -45,7 +45,7 @@ def write_preview(out: Path, index: int, before: np.ndarray, after: np.ndarray, 
 _PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cipher · Listening report</title>
+<title>Sonic Cipher · Listening report</title>
 <style>
 :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif }
 body { max-width: 56rem; padding: 1rem; margin: auto }

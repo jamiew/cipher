@@ -27,7 +27,7 @@ export PATH
 mkdir -p "$CIPHER_HOME"
 
 if [ ! -x "$UV_PROJECT_ENVIRONMENT/bin/python" ] && [ "$(uname)" = Darwin ]; then
-  osascript -e 'display notification "First launch: installing Python and the audio models. This takes a few minutes." with title "Cipher"' || true
+  osascript -e 'display notification "First launch: installing Python and the audio models. This takes a few minutes." with title "Sonic Cipher"' || true
 fi
 
 exec "$RT/uv" run --project "$RT/app" --frozen --no-dev --python-preference only-managed \

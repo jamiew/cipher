@@ -1,8 +1,10 @@
-# Cipher
+# Sonic Cipher
 
-Paste a YouTube link and Cipher splits the song into stems, finds its key, chords and lyrics, and cuts a set of samples from every part.
+![Sonic Cipher and Needle at the sampler](docs/sonic-cipher-banner.webp)
 
-![Cipher demo](docs/demo.gif)
+Give Sonic Cipher a recording or a YouTube link. It splits the song into audio stems, transcribes MIDI and lyrics, finds the key and chords, and cuts samples from each part.
+
+[Watch the demo](docs/demo.gif) · [MIDI examples](#cipher-midi-examples) · [Models](#which-models-run-where)
 
 ## Quick start
 
@@ -39,21 +41,55 @@ make check                                           # lint, format, type and te
 
 Both take a profile: pick it next to the link box, or pass `--profile`.
 
-- **standard** (default) adds lyrics and MIDI for each stem.
-- **quick** skips both.
-- **full** adds [Dettato](https://github.com/kobimusic/dettato). Download `mix_dettato.mid` from the report’s MIDI section for separate instrument and drum tracks at the detected tempo. Notes keep their original timing.
+- **quick** tracks the bass line with pYIN and skips lyrics.
+- **standard** (default) adds lyrics and MIDI for each pitched audio stem.
+- **full** also transcribes the original mix into instrument and drum tracks.
 
-## Audio to MIDI
+## MIDI stems
+
+Audio stems let you hear the original sounds in isolation. MIDI stems give you editable notes you can play with your own sounds. Cipher keeps the performance timing instead of snapping notes to the beat.
+
+- **Standard** uses [Basic Pitch](https://github.com/spotify/basic-pitch) on the separated bass, guitar, piano, vocals and other stems. Download a `<stem>_basic_pitch.mid` file from the report. For a single-note bass line, try `bass.mid` instead.
+- **Full** adds [Dettato](https://github.com/kobimusic/dettato). It listens to the original recording, groups notes by instrument and detects drum hits. Download `mix_dettato.mid` from the report’s MIDI section. Instrument labels are estimates, so check the parts by ear.
+
+### `./cipher midi` examples
+
+Run from a source checkout. The CLI uses Dettato directly, without separating audio stems or building a report. `--split` writes one file per track alongside `mix.mid`.
 
 ```bash
-./cipher midi song.mp3 --out performance
+# Transcribe once and save every part.
+./cipher midi song.mp3 --split --out performance
+
+# Keep just bass and drums without running the model again.
 ./cipher midi performance/mix.mid --tracks bass,drums --split --out rhythm
+
+# Pick tracks by number from a Full report download.
+./cipher midi mix_dettato.mid --tracks 1,3 --out selected
+
+# Set the tempo and leave out the voice track.
 ./cipher midi song.wav --bpm 98 --exclude voice --out backing
 ```
 
-Pass one audio or video file. Cipher detects tempo unless you set `--bpm`. Pass a MIDI file instead to keep its tempo map and skip transcription. Use a new output folder each time.
+Use a new output folder each time. Cipher detects tempo for audio and video unless you set `--bpm`. MIDI input keeps its tempo map.
 
-`--tracks` keeps matching tracks. `--exclude` removes matches after selection. Use comma-separated track numbers (starting at 1) or case-insensitive parts of names. The JSON result lists track numbers, names and note counts. Filtering changes the export, not what Dettato listens to.
+The JSON result lists track numbers, names and note counts. Use those numbers (starting at 1) or case-insensitive parts of names. `--tracks` keeps matches, then `--exclude` removes matches. Each selector must match at least one track.
+
+## Which models run where?
+
+Cipher runs inference locally. Some models download weights on first use. The links below point to the projects and the weights on Hugging Face where available.
+
+| Feature | What Cipher uses |
+| --- | --- |
+| Vocal isolation | [Mel-Band RoFormer weights](https://huggingface.co/KimberleyJSN/melbandroformer) to pull vocals out of the original mix. |
+| Instrument isolation | [Demucs](https://github.com/facebookresearch/demucs) `htdemucs_6s` to split the remaining audio into drums, bass, guitar, piano and other. |
+| Tempo and beats | [beatgrid](https://github.com/tha23rd/beatgrid) for a steady grid and [Beat This!](https://github.com/CPJKU/beat_this) `final0` to follow tempo changes. Cipher compares their beat positions before picking a grid. |
+| Key and chords | [librosa](https://librosa.org/) measures the strength of each pitch class. Cipher compares those values with major and minor key profiles and chord templates. No model download. |
+| Bass line | [pYIN](https://librosa.org/doc/latest/api/generated/librosa.pyin.html) follows one pitch at a time on the isolated bass. |
+| Per-stem MIDI | [Spotify Basic Pitch](https://github.com/spotify/basic-pitch) runs its bundled ONNX model on each pitched stem. It can hear multiple notes at once, but doesn't transcribe drums. |
+| Lyrics and word timing | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) transcribes the isolated vocals using its default [Core ML model](https://huggingface.co/argmaxinc/whisperkit-coreml). Cipher doesn't pin a Whisper size. |
+| Full-mix MIDI | [Dettato](https://github.com/kobimusic/dettato) uses four models on the original recording, described below. |
+
+Dettato’s [transcriber](https://huggingface.co/kobimusic/dettato) finds pitches and note boundaries. The [repair model](https://huggingface.co/kobimusic/dettato-evidence) corrects missed or extra notes. The [grouper](https://huggingface.co/kobimusic/dettato-grouper) assigns notes to named instruments. A separate [drum model](https://huggingface.co/kobimusic/dettato-drums) maps hits to General MIDI drum keys. That's why the MIDI tracks don't always match the six audio stems.
 
 ## Check and export WAVs
 

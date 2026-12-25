@@ -31,7 +31,7 @@ from webview.menu import Menu, MenuAction, MenuSeparator
 import serve
 from job_store import ACTIVE_STATUSES
 
-HOME_TITLE = "Cipher · music analysis library"
+HOME_TITLE = "Sonic Cipher · music analysis library"
 SMOKE_TIMEOUT_S = 120
 ICON = Path(__file__).with_name("assets") / "icon.png"
 AUDIO_FILE_TYPES = ("Audio files (" + ";".join(f"*{e}" for e in sorted(serve.AUDIO_EXTENSIONS)) + ")",)
@@ -47,10 +47,10 @@ def _mac_identity() -> None:
     from AppKit import NSApplication, NSImage  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from Foundation import NSBundle, NSProcessInfo  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
-    NSProcessInfo.processInfo().setProcessName_("Cipher")
+    NSProcessInfo.processInfo().setProcessName_("Sonic Cipher")
     info = NSBundle.mainBundle().infoDictionary()
     if info is not None:
-        info["CFBundleName"] = "Cipher"
+        info["CFBundleName"] = "Sonic Cipher"
     app = NSApplication.sharedApplication()
     app.setApplicationIconImage_(NSImage.alloc().initWithContentsOfFile_(str(ICON)))
 
@@ -285,7 +285,12 @@ def _mac_show_about() -> None:
     from AppKit import NSAboutPanelOptionVersion as BUILD_KEY  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
     from AppKit import NSApp, NSImage  # pyright: ignore[reportAttributeAccessIssue, reportMissingImports]
 
-    options = {NAME_KEY: "Cipher", APP_VERSION_KEY: serve.APP_VERSION, BUILD_KEY: serve.GIT_SHA, "Copyright": COPYRIGHT}
+    options = {
+        NAME_KEY: "Sonic Cipher",
+        APP_VERSION_KEY: serve.APP_VERSION,
+        BUILD_KEY: serve.GIT_SHA,
+        "Copyright": COPYRIGHT,
+    }
     icon = NSImage.alloc().initWithContentsOfFile_(str(ICON))
     if icon is not None:
         options[ICON_KEY] = icon
@@ -502,7 +507,7 @@ def _track_title(window: webview.Window) -> None:
         slug = path.split("/")[-2]
         name = next((s["title"] for s in serve.list_songs() if s["slug"] == slug), slug)
     # Apple's guidance: title windows by their content, not the app name
-    window.set_title(name or "Cipher")
+    window.set_title(name or "Sonic Cipher")
 
 
 def main() -> int:
@@ -514,7 +519,7 @@ def main() -> int:
 
     server = serve.start_server(0)
     url = f"http://127.0.0.1:{server.server_port}/"
-    print(f"→ Cipher on {url}  ·  data in {serve.ROOT}")
+    print(f"→ Sonic Cipher on {url}  ·  data in {serve.ROOT}")
     thread = _serve(server)
 
     # reports link stems and MIDI files for download
@@ -523,7 +528,7 @@ def main() -> int:
     webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = True
     if sys.platform == "darwin":
         _mac_identity()
-    window = webview.create_window("Cipher", url, width=1280, height=860, min_size=(800, 600))
+    window = webview.create_window("Sonic Cipher", url, width=1280, height=860, min_size=(800, 600))
     if window is None:
         raise RuntimeError("pywebview did not create a window")
     shell = Shell(window, url)

@@ -149,10 +149,6 @@
   .topbar-brand:hover { color: var(--accent); }
   /* in the app the sidebar and window already say Cipher */
   html[data-shell=desktop] .topbar-brand { display: none; }
-  .topbar-brand-dot {
-    width: 0.55rem; height: 0.55rem; border-radius: 50%;
-    background: var(--accent); display: inline-block;
-  }
   .topbar-play {
     width: 2.4rem; height: 2.4rem; border-radius: 50%;
     background: var(--ink); color: var(--paper);
@@ -913,7 +909,7 @@
 <header class="topbar-wrap">
   <div class="topbar">
     <div class="topbar-nav">
-    <a class="topbar-brand" href="../../" title="back to all songs"><span class="topbar-brand-dot"></span>Cipher</a>
+    <a class="topbar-brand" href="../../" title="back to all songs"><img src="data:image/svg+xml;utf8,@@favicon_svg@@" width="21" height="21" alt="">Sonic Cipher</a>
     <nav class="topbar-tabs">
       <a class="tab" href="#sec-song" data-target="sec-song">Song</a>
       <a class="tab" href="#sec-stems" data-target="sec-stems">Stems</a>

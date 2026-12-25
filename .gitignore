@@ -36,6 +36,8 @@ dist/
 # digitakt packs
 exports/
 !assets/*.png
+!docs/sonic-cipher-banner.webp
+!docs/sonic-cipher-cover.webp
 
 # dev app bundle for ./app.sh
 .build/
