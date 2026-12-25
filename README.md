@@ -83,6 +83,23 @@ Success prints one JSON object to stdout with `schema_version` (1), `status` (`o
 
 On failure the CLI exits 1 and prints JSON to stderr with `status: "error"`, `error.message` and `error.code` (`invalid_request`, `io_error` or `tool_failed`).
 
+## Local MCP server
+
+For agents without shell access, add a stdio server to the client. Point it at a dedicated folder of trusted recordings. Use absolute paths for the checkout and the folder.
+
+```json
+{
+  "mcpServers": {
+    "cipher": {
+      "command": "uv",
+      "args": ["--directory", "/path/to/cipher", "run", "--no-default-groups", "--group", "mcp", "cipher_mcp.py", "/path/to/recordings"]
+    }
+  }
+}
+```
+
+`midi` transcribes a recording or selects tracks from existing MIDI. `verify`, `repair` and `export` each take one WAV. Use relative file paths and a new output folder name for every call. Results use the CLI's JSON format. The server doesn't listen on a network port. The agent can read supported files and create exports in the selected folder. This is not a sandbox for untrusted media.
+
 ## Desktop app
 
 The app runs the same server inside the system web view: WebKit on macOS and Edge WebView2 on Windows. No browser ships with it. On Linux without GTK or Qt bindings, it opens your browser instead.
