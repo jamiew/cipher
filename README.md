@@ -53,6 +53,8 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 
 Pass one audio or video file. Cipher detects tempo unless you set `--bpm`. Pass a MIDI file instead to keep its tempo map and skip transcription. Use a new output folder each time.
 
+For a smaller install, start with `./cipher midi song.mid --split --out parts` in a fresh checkout. Put the `.mid` or `.midi` file immediately after `midi`. This installs only the MIDI editing dependencies. Audio input, JSON requests and flags before the filename use the full environment. Switching back to editing doesn't uninstall the full stack.
+
 `--tracks` keeps matching tracks. `--exclude` removes matches after selection. Use comma-separated track numbers (starting at 1) or case-insensitive parts of names. The JSON result lists track numbers, names and note counts. Filtering changes the export, not what Dettato listens to.
 
 ## Check and export WAVs

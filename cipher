@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
 set -eu
 root=$(dirname "$0")
+# Existing MIDI needs no audio models. uv run leaves a full checkout's extra packages in place.
+if [[ ${1-} == midi && ${2-} =~ \.[mM][iI][dD]([iI])?$ && ${2-} != -* && ! -L $2 ]] ||
+   [[ $# == 0 || ${1-} == --help || ${1-} == -h ]]; then
+  exec uv run --project "$root" --only-group midi-edit python "$root/sample_cli.py" "$@"
+fi
 exec uv run --project "$root" python "$root/sample_cli.py" "$@"
