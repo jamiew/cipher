@@ -77,6 +77,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         prog="cipher",
         usage="cipher COMMAND INPUT --out DIR [options]",
         description="Cipher | Transcribe audio, check, repair and package WAV samples.\n\n"
+        "Use cipher models list or cipher models install dettato to manage MIDI weights.\n"
         "INPUT is one audio or MIDI file for midi, otherwise a WAV or folder of WAVs.\n"
         "Use a new folder outside the input tree. Paths start in the current directory.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -118,6 +119,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                 {
                     "schema_version": SCHEMA_VERSION,
                     "commands": catalog,
+                    "models": {"list": "cipher models list", "install": "cipher models install dettato"},
                     "request": "cipher COMMAND --json FILE",
                     "stdin": "cipher COMMAND --json -",
                     "required": ["input", "out"],
@@ -233,9 +235,21 @@ def run(args: argparse.Namespace) -> dict:
     return {**result, "schema_version": SCHEMA_VERSION, "status": "ok", "command": args.command, "out": str(out)}
 
 
+def _models(argv: list[str]) -> dict:
+    parser = Parser(prog="cipher models", description="Check or download Dettato weights without running inference.")
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("list", help="check the local cache without network access")
+    commands.add_parser("install", help="download missing weights").add_argument("model", choices=["dettato"])
+    args = parser.parse_args(argv)
+    from model_cache import dettato_cache
+
+    return {"schema_version": SCHEMA_VERSION, "status": "ok", "command": "models", **dettato_cache(args.action)}
+
+
 def main(argv: list[str]) -> int:
     try:
-        print(json.dumps(run(arguments(argv)), allow_nan=False))
+        result = _models(argv[1:]) if argv[:1] == ["models"] else run(arguments(argv))
+        print(json.dumps(result, allow_nan=False))
         return 0
     except ValueError as error:
         code, message = "invalid_request", str(error)

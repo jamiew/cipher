@@ -55,6 +55,12 @@ Pass one audio or video file. Cipher detects tempo unless you set `--bpm`. Pass 
 
 `--tracks` keeps matching tracks. `--exclude` removes matches after selection. Use comma-separated track numbers (starting at 1) or case-insensitive parts of names. The JSON result lists track numbers, names and note counts. Filtering changes the export, not what Dettato listens to.
 
+### Prepare Dettato for offline use
+
+Run `./cipher models list` to see which Dettato files are present and their sizes in bytes, without contacting Hugging Face. `./cipher models install dettato` fetches missing weights. Both return JSON with `ready`, `bytes` and `stages`. `ready` checks presence, not file integrity.
+
+If you set `DETTATO_WEIGHTS`, Cipher checks that folder instead and never downloads into it. For offline transcription, set `HF_HUB_OFFLINE=1` and supply `--bpm` so beat detection doesn't need a separate model.
+
 ## Check and export WAVs
 
 Run `./cipher` for examples, `./cipher verify --help` for command options or `./cipher --help --json` for machine-readable help. All three exit successfully without reading audio or writing files.

@@ -114,6 +114,21 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
         assert arguments([name, "--json", str(request)]) == args
 
 
+def test_incomplete_local_weights_never_download(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DETTATO_WEIGHTS", str(tmp_path))
+    folder = tmp_path / "dettato"
+    folder.mkdir()
+    (folder / "config.json").write_bytes(b"{}")
+    assert main(["models", "list"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert not result["ready"] and result["bytes"] == 2
+    stage = next(s for s in result["stages"] if s["stage"] == "transcriber")
+    assert stage["missing"] == ["model.safetensors"]
+    assert main(["models", "install", "dettato"]) == 1
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "io_error"
+    assert not (folder / "model.safetensors").exists()
+
+
 def test_errors_are_versioned_json(capsys):
     assert main(["verify", "--json", "-", "extra"]) == 1
     error = json.loads(capsys.readouterr().err)
