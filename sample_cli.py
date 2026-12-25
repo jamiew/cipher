@@ -77,6 +77,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         prog="cipher",
         usage="cipher COMMAND INPUT --out DIR [options]",
         description="Cipher | Transcribe audio, check, repair and package WAV samples.\n\n"
+        "Run several requests with cipher batch --json FILE (or - for stdin).\n"
         "INPUT is one audio or MIDI file for midi, otherwise a WAV or folder of WAVs.\n"
         "Use a new folder outside the input tree. Paths start in the current directory.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -118,6 +119,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                 {
                     "schema_version": SCHEMA_VERSION,
                     "commands": catalog,
+                    "batch": "cipher batch --json FILE",
                     "request": "cipher COMMAND --json FILE",
                     "stdin": "cipher COMMAND --json -",
                     "required": ["input", "out"],
@@ -135,19 +137,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         if len(argv) != 3:
             raise ValueError("Use cipher COMMAND --json FILE (or - for stdin)")
         data = json.loads(sys.stdin.read() if argv[2] == "-" else Path(argv[2]).read_text())
-        if not isinstance(data, dict) or not isinstance(data.get("input"), str):
-            raise ValueError("Expected an object with an input path")
-        source = data.pop("input")
-        argv = [argv[0]]
-        for key, value in data.items():
-            if key == ("split" if argv[0] == "midi" else "hit") and isinstance(value, bool):
-                if value:
-                    argv.append(f"--{key}")
-            elif type(value) in (str, int, float):
-                argv.append(f"--{key}={value}")
-            else:
-                raise ValueError(f"Invalid {key}")
-        argv.extend(["--", source])
+        argv = _request(argv[0], data)
     args = parser.parse_args(argv or ["--help"])
     if args.bpm is not None and not 1 <= args.bpm <= 1000:
         raise ValueError("BPM must be between 1 and 1000")
@@ -156,6 +146,23 @@ def arguments(argv: list[str]) -> argparse.Namespace:
     if args.bars is not None and (not args.bpm or not 1 <= args.bars <= 1024 or getattr(args, "hit", False)):
         raise ValueError("Use 1 to 1024 bars with --bpm and without --hit")
     return args
+
+
+def _request(command: str, data: dict) -> list[str]:
+    if not isinstance(data, dict) or not isinstance(data.get("input"), str):
+        raise ValueError("Expected an object with an input path")
+    argv = [command]
+    for key, value in data.items():
+        if key == "input":
+            continue
+        if key == ("split" if command == "midi" else "hit") and isinstance(value, bool):
+            if value:
+                argv.append(f"--{key}")
+        elif type(value) in (str, int, float):
+            argv.append(f"--{key}={value}")
+        else:
+            raise ValueError(f"Invalid {key}")
+    return [*argv, "--", data["input"]]
 
 
 def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path) -> dict:
@@ -233,10 +240,39 @@ def run(args: argparse.Namespace) -> dict:
     return {**result, "schema_version": SCHEMA_VERSION, "status": "ok", "command": args.command, "out": str(out)}
 
 
-def main(argv: list[str]) -> int:
+def _batch(argv: list[str]) -> dict:
+    parser = Parser(prog="cipher batch", description="Run a JSON array of command requests in order.")
+    parser.add_argument("--json", required=True, help="request array file or - for stdin")
+    path = parser.parse_args(argv).json
+    jobs = json.loads(sys.stdin.read() if path == "-" else Path(path).read_text())
+    if not isinstance(jobs, list) or not jobs:
+        raise ValueError("Supply a nonempty array of command requests")
+    results = []
+    for job in jobs:
+        command = job.pop("command", None) if isinstance(job, dict) else None
+        if not isinstance(command, str) or command not in COMMANDS:
+            results.append(_error("invalid_request", "Unknown batch command"))
+        else:
+            with redirect_stderr(io.StringIO()) as logs:
+                result = _execute([command], job)
+            if logs.tell():
+                result["log"] = logs.getvalue()
+            results.append(result)
+    status = "ok" if all(r["status"] == "ok" for r in results) else "error"
+    return {"schema_version": SCHEMA_VERSION, "command": "batch", "status": status, "results": results}
+
+
+def _error(code: str, message: str) -> dict:
+    return {"schema_version": SCHEMA_VERSION, "status": "error", "error": {"code": code, "message": message}}
+
+
+def _execute(argv: list[str], job: dict | None = None) -> dict:
     try:
-        print(json.dumps(run(arguments(argv)), allow_nan=False))
-        return 0
+        if job is not None:
+            argv = _request(argv[0], job)
+        if argv[:1] == ["batch"]:
+            return _batch(argv[1:])
+        return run(arguments(argv))
     except ValueError as error:
         code, message = "invalid_request", str(error)
     except (OSError, sf.SoundFileError) as error:
@@ -245,11 +281,14 @@ def main(argv: list[str]) -> int:
         code, message = "tool_failed", str(error)
     except subprocess.CalledProcessError as error:
         code, message = "tool_failed", f"{Path(str(error.cmd[0])).name} exited with {error.returncode}"
-    print(
-        json.dumps({"schema_version": SCHEMA_VERSION, "status": "error", "error": {"code": code, "message": message}}),
-        file=sys.stderr,
-    )
-    return 1
+    return _error(code, message)
+
+
+def main(argv: list[str]) -> int:
+    result = _execute(argv)
+    ok = result["status"] == "ok"
+    print(json.dumps(result, allow_nan=False), file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

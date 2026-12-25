@@ -114,6 +114,22 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
         assert arguments([name, "--json", str(request)]) == args
 
 
+def test_batch_keeps_successes_and_continues_after_errors(tmp_path, capsys):
+    src = tmp_path / "hit.wav"
+    sf.write(src, np.ones(2400) * 0.1, 48000)
+    first = tmp_path / "one"
+    last = tmp_path / "two"
+    job = {"command": "repair", "input": str(src), "out": str(first), "hit": True}
+    jobs = [job, job, {"command": "batch"}, {**job, "input": str(first / src.name), "out": str(last)}]
+    path = tmp_path / "batch.json"
+    path.write_text(json.dumps(jobs))
+    assert main(["batch", "--json", str(path)]) == 1
+    results = json.loads(capsys.readouterr().err)["results"]
+    assert [r["status"] for r in results] == ["ok", "error", "error", "ok"]
+    assert results[1]["error"]["code"] == "io_error"
+    assert (last / src.name).is_file()
+
+
 def test_errors_are_versioned_json(capsys):
     assert main(["verify", "--json", "-", "extra"]) == 1
     error = json.loads(capsys.readouterr().err)

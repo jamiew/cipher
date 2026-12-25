@@ -83,6 +83,19 @@ Success prints one JSON object to stdout with `schema_version` (1), `status` (`o
 
 On failure the CLI exits 1 and prints JSON to stderr with `status: "error"`, `error.message` and `error.code` (`invalid_request`, `io_error` or `tool_failed`).
 
+## Batch requests
+
+`./cipher batch --json jobs.json` runs a JSON array in order in one process, so MIDI jobs can reuse loaded models. Use `-` for stdin. For example:
+
+```json
+[
+  {"command":"midi","input":"song.wav","out":"all","bpm":98},
+  {"command":"midi","input":"all/mix.mid","out":"kit","tracks":"drums"}
+]
+```
+
+`results` contains one success or error per request, in order. A failed item doesn't undo earlier exports or stop later jobs. If any item fails, the whole summary goes to stderr and the exit code is 1. Otherwise it goes to stdout. Use fresh output folders when retrying.
+
 ## Desktop app
 
 The app runs the same server inside the system web view: WebKit on macOS and Edge WebView2 on Windows. No browser ships with it. On Linux without GTK or Qt bindings, it opens your browser instead.
