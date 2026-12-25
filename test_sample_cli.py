@@ -41,6 +41,26 @@ def test_midi_selection_preserves_timing_drums_and_source_order(tmp_path, capsys
         assert not dest.exists()
 
 
+def test_inspect_audio_and_selectable_midi_parts(tmp_path, capsys):
+    audio = tmp_path / "audio.wav"
+    sf.write(audio, np.zeros((8000, 2)), 16000)
+    assert main(["inspect", str(audio)]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["out"] is None
+    row = data["samples"][0]
+    assert (row["channels"], row["sample_rate"], row["duration"]) == (2, 16000, 0.5)
+    midi = pretty_midi.PrettyMIDI()
+    inst = pretty_midi.Instrument(0, is_drum=True)
+    inst.notes.append(pretty_midi.Note(80, 42, 0.25, 0.5))
+    midi.instruments.append(inst)
+    src = tmp_path / "beat.mid"
+    midi.write(str(src))
+    assert main(["inspect", str(src)]) == 0
+    row = json.loads(capsys.readouterr().out)["samples"][0]
+    assert row["tracks"] == [{"number": 1, "name": "drums", "notes": 1, "drums": True}]
+    assert set(tmp_path.iterdir()) == {audio, src}
+
+
 def test_nested_repair_preserves_original_and_existing_output(tmp_path):
     root = tmp_path / "hits"
     src = root / "kit" / "snare.WAV"
@@ -106,9 +126,9 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
         main(["--help", "--json"])
     assert exit_status.value.code == 0
     commands = json.loads(capsys.readouterr().out)["commands"]
-    for name in ("midi", "verify", "repair", "export"):
+    for name in ("inspect", "midi", "verify", "repair", "export"):
         args = arguments(commands[name]["example"].split()[1:])
-        assert args.command == name and args.out
+        assert args.command == name
         request = tmp_path / "request.json"
         request.write_text(json.dumps(commands[name]["json_example"]))
         assert arguments([name, "--json", str(request)]) == args

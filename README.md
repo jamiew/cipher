@@ -43,6 +43,10 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 - **quick** skips both.
 - **full** adds [Dettato](https://github.com/kobimusic/dettato). Download `mix_dettato.mid` from the report’s MIDI section for separate instrument and drum tracks at the detected tempo. Notes keep their original timing.
 
+## Inspect a recording or MIDI file
+
+`./cipher inspect song.wav` reads the header for duration in seconds, sample rate and channels. It supports formats readable by libsndfile, not video. `./cipher inspect song.mid` lists track numbers you can pass to `midi --tracks`. Neither runs a model or creates files. The JSON response has `out: null` and one entry in `samples`. Use each command's `required` list in `./cipher --help --json` rather than the legacy top-level export defaults.
+
 ## Audio to MIDI
 
 ```bash

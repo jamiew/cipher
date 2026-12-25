@@ -16,6 +16,7 @@ SCHEMA_VERSION = 1
 
 
 COMMANDS = {
+    "inspect": ("Read audio headers or MIDI tracks without writing files.", "cipher inspect song.wav"),
     "midi": (
         "Transcribe audio with Dettato or select tracks from existing MIDI.",
         "cipher midi song.mp3 --tracks bass,drums --split --out rhythm",
@@ -75,10 +76,10 @@ def arguments(argv: list[str]) -> argparse.Namespace:
     examples = "\n".join(f"  {example}" for _, example in COMMANDS.values())
     parser = Parser(
         prog="cipher",
-        usage="cipher COMMAND INPUT --out DIR [options]",
+        usage="cipher COMMAND INPUT [--out DIR] [options]",
         description="Cipher | Transcribe audio, check, repair and package WAV samples.\n\n"
-        "INPUT is one audio or MIDI file for midi, otherwise a WAV or folder of WAVs.\n"
-        "Use a new folder outside the input tree. Paths start in the current directory.",
+        "Inspect one audio or MIDI file without --out. For exports, use a new folder\n"
+        "outside the input tree. Paths start in the current directory.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"Examples\n{examples}\n\n{AUTOMATION}\n\nRun cipher COMMAND --help for flags or cipher --help --json for machine-readable help.",
     )
@@ -93,21 +94,22 @@ def arguments(argv: list[str]) -> argparse.Namespace:
             formatter_class=argparse.RawDescriptionHelpFormatter,
             epilog=f"Example\n  {example}\n\n{AUTOMATION}",
         )
-        cmd.add_argument(
-            "input", help="audio, video or MIDI file" if name == "midi" else "WAV file or folder (recursive)"
-        )
-        cmd.add_argument("--out", required=True, help="new folder outside the input tree")
+        inputs = {"inspect": "audio or MIDI file", "midi": "audio, video or MIDI file"}
+        cmd.add_argument("input", help=inputs.get(name, "WAV file or folder (recursive)"))
+        if name != "inspect":
+            cmd.add_argument("--out", required=True, help="new folder outside the input tree")
         if name == "midi":
             cmd.add_argument("--bpm", type=float, help="override detected audio tempo (not for MIDI input)")
             cmd.add_argument("--tracks", help="keep comma-separated name fragments or 1-based track numbers")
             cmd.add_argument("--exclude", help="drop matching tracks after selection, e.g. drums,voice")
             cmd.add_argument("--split", action="store_true", help="also write one MIDI per selected track")
-        else:
+        elif name != "inspect":
             sample_options(cmd, name)
         if argv == ["--help", "--json"]:
             request = vars(cmd.parse_args(example.split()[2:]))
             catalog[name] = {
                 "summary": summary,
+                "required": ["input"] if name == "inspect" else ["input", "out"],
                 "example": example,
                 "json_example": {key: value for key, value in request.items() if value is not None},
                 "help": cmd.format_help(),
@@ -149,6 +151,8 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                 raise ValueError(f"Invalid {key}")
         argv.extend(["--", source])
     args = parser.parse_args(argv or ["--help"])
+    if args.command == "inspect":
+        return args
     if args.bpm is not None and not 1 <= args.bpm <= 1000:
         raise ValueError("BPM must be between 1 and 1000")
     if args.command == "midi":
@@ -209,6 +213,18 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
 
 def run(args: argparse.Namespace) -> dict:
     source = Path(args.input).expanduser().resolve(strict=True)
+    if args.command == "inspect":
+        if not source.is_file():
+            raise ValueError("Supply one audio or MIDI file")
+        row: dict = {"source": str(source), "path": source.name, "bytes": source.stat().st_size}
+        if source.suffix.lower() in {".mid", ".midi"}:
+            from midi_export import inspect_midi
+
+            row.update(inspect_midi(source))
+        else:
+            info = sf.info(source)
+            row.update(format=info.format, channels=info.channels, sample_rate=info.samplerate, duration=info.duration)
+        return {"schema_version": SCHEMA_VERSION, "status": "ok", "command": "inspect", "out": None, "samples": [row]}
     out = Path(args.out).expanduser().absolute()
     if args.command == "midi":
         if not source.is_file():
