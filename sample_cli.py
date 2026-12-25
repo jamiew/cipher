@@ -3,6 +3,7 @@
 import argparse
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,7 @@ SCHEMA_VERSION = 1
 
 
 COMMANDS = {
+    "analyze": ("Analyze a recording in a new library.", "cipher analyze song.wav --profile quick --out session"),
     "midi": (
         "Transcribe audio with Dettato or select tracks from existing MIDI.",
         "cipher midi song.mp3 --tracks bass,drums --split --out rhythm",
@@ -77,7 +79,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         prog="cipher",
         usage="cipher COMMAND INPUT --out DIR [options]",
         description="Cipher | Transcribe audio, check, repair and package WAV samples.\n\n"
-        "INPUT is one audio or MIDI file for midi, otherwise a WAV or folder of WAVs.\n"
+        "Use one file for analyze or midi, otherwise a WAV or folder of WAVs.\n"
         "Use a new folder outside the input tree. Paths start in the current directory.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"Examples\n{examples}\n\n{AUTOMATION}\n\nRun cipher COMMAND --help for flags or cipher --help --json for machine-readable help.",
@@ -93,11 +95,12 @@ def arguments(argv: list[str]) -> argparse.Namespace:
             formatter_class=argparse.RawDescriptionHelpFormatter,
             epilog=f"Example\n  {example}\n\n{AUTOMATION}",
         )
-        cmd.add_argument(
-            "input", help="audio, video or MIDI file" if name == "midi" else "WAV file or folder (recursive)"
-        )
+        inputs = {"midi": "audio, video or MIDI file", "analyze": "local audio or video file"}
+        cmd.add_argument("input", help=inputs.get(name, "WAV file or folder (recursive)"))
         cmd.add_argument("--out", required=True, help="new folder outside the input tree")
-        if name == "midi":
+        if name == "analyze":
+            cmd.add_argument("--profile", choices=("quick", "standard", "full"), default="standard")
+        elif name == "midi":
             cmd.add_argument("--bpm", type=float, help="override detected audio tempo (not for MIDI input)")
             cmd.add_argument("--tracks", help="keep comma-separated name fragments or 1-based track numbers")
             cmd.add_argument("--exclude", help="drop matching tracks after selection, e.g. drums,voice")
@@ -149,6 +152,8 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                 raise ValueError(f"Invalid {key}")
         argv.extend(["--", source])
     args = parser.parse_args(argv or ["--help"])
+    if args.command == "analyze":
+        return args
     if args.bpm is not None and not 1 <= args.bpm <= 1000:
         raise ValueError("BPM must be between 1 and 1000")
     if args.command == "midi":
@@ -159,6 +164,38 @@ def arguments(argv: list[str]) -> argparse.Namespace:
 
 
 def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path) -> dict:
+    if args.command == "analyze":
+        source = files[0][0]
+        out = out.resolve()
+        events = out / "events.jsonl"
+        env = dict(os.environ, CIPHER_HOME=str(out), CIPHER_EVENT_LOG=str(events), PYTHONUTF8="1")
+        with (out / "analysis.log").open("wb") as log:
+            job = subprocess.run(
+                [sys.executable, Path(__file__).with_name("analyze.py"), source, "--profile", args.profile],
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+        lines = events.read_text(encoding="utf-8").splitlines() if events.exists() else []
+        last = json.loads(lines[-1]) if lines else {}
+        if job.returncode or last.get("stage") != "complete":
+            raise RuntimeError(last.get("error", "Analysis stopped before the report was ready"))
+        folder = Path(last["report"]).parent
+        summary = json.loads((folder / "analysis.json").read_text(encoding="utf-8"))
+        index = folder / "samples" / "index.json"
+        rows = json.loads(index.read_text(encoding="utf-8"))["samples"] if index.exists() else []
+        for row in rows:
+            row["source"] = str(source)
+            row["path"] = (index.parent / row["file"]).relative_to(out).as_posix()
+        return {
+            "report": (folder / "report.html").relative_to(out).as_posix(),
+            "analysis": (folder / "analysis.json").relative_to(out).as_posix(),
+            "key": summary["key"],
+            "bpm": summary["bpm"],
+            "midi": [p.relative_to(out).as_posix() for p in sorted((folder / "midi").glob("*.mid"))],
+            "samples": rows,
+        }
+
     if args.command == "midi":
         from midi_export import export_midi
 
@@ -210,9 +247,9 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
 def run(args: argparse.Namespace) -> dict:
     source = Path(args.input).expanduser().resolve(strict=True)
     out = Path(args.out).expanduser().absolute()
-    if args.command == "midi":
+    if args.command in {"midi", "analyze"}:
         if not source.is_file():
-            raise ValueError("Supply one audio, video or MIDI file")
+            raise ValueError("Supply one file")
         files = [(source, Path(source.name))]
     elif source.is_dir():
         if out.resolve().is_relative_to(source):

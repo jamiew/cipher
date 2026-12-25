@@ -43,6 +43,12 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 - **quick** skips both.
 - **full** adds [Dettato](https://github.com/kobimusic/dettato). Download `mix_dettato.mid` from the report’s MIDI section for separate instrument and drum tracks at the detected tempo. Notes keep their original timing.
 
+## Analyze a recording as JSON
+
+Run `./cipher analyze song.wav --profile full --out session` to create a new library without touching the current one. The same quick, standard and full profiles apply. Follow `session/events.jsonl` for progress. The result includes `key`, `bpm`, paths to the report and analysis JSON, and lists of MIDI files and curated samples. Optional steps can fail without failing the report. Check the returned files and `session/analysis.log` before assuming a part was found.
+
+To open the interactive report, run `CIPHER_HOME="$PWD/session" ./serve.sh`. Each new output folder starts fresh rather than reusing a previous separation.
+
 ## Audio to MIDI
 
 ```bash

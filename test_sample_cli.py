@@ -106,7 +106,7 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
         main(["--help", "--json"])
     assert exit_status.value.code == 0
     commands = json.loads(capsys.readouterr().out)["commands"]
-    for name in ("midi", "verify", "repair", "export"):
+    for name in ("analyze", "midi", "verify", "repair", "export"):
         args = arguments(commands[name]["example"].split()[1:])
         assert args.command == name and args.out
         request = tmp_path / "request.json"
