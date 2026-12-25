@@ -77,6 +77,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         prog="cipher",
         usage="cipher COMMAND INPUT --out DIR [options]",
         description="Cipher | Transcribe audio, check, repair and package WAV samples.\n\n"
+        "Run cipher cache status to measure library storage without changing files.\n"
         "INPUT is one audio or MIDI file for midi, otherwise a WAV or folder of WAVs.\n"
         "Use a new folder outside the input tree. Paths start in the current directory.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -118,6 +119,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                 {
                     "schema_version": SCHEMA_VERSION,
                     "commands": catalog,
+                    "cache": "cipher cache status",
                     "request": "cipher COMMAND --json FILE",
                     "stdin": "cipher COMMAND --json -",
                     "required": ["input", "out"],
@@ -233,9 +235,53 @@ def run(args: argparse.Namespace) -> dict:
     return {**result, "schema_version": SCHEMA_VERSION, "status": "ok", "command": args.command, "out": str(out)}
 
 
+def _cache_status(argv: list[str]) -> dict:
+    import stat
+
+    from fs_utils import DATA_ROOT
+
+    parser = Parser(prog="cipher cache", description="Measure file sizes in the current library.")
+    parser.add_argument("action", choices=["status"])
+    parser.parse_args(argv)
+    groups = {key: {"files": 0, "bytes": 0} for key in ("stems", "cache", "analysis", "media", "exports")}
+    skipped = 0
+
+    def inaccessible(error: OSError) -> None:
+        nonlocal skipped
+        skipped += 1
+
+    for folder in ("analysis", "media", "exports"):
+        base = DATA_ROOT / folder
+        if base.is_symlink() or not base.exists():
+            continue
+        for directory, _, names in base.walk(on_error=inaccessible):
+            parts = directory.relative_to(base).parts
+            group = folder
+            if folder == "analysis" and parts:
+                group = {"stems": "stems", "_cache": "cache"}.get(parts[0], folder)
+            for name in names:
+                try:
+                    info = (directory / name).lstat()
+                except OSError as error:
+                    inaccessible(error)
+                    continue
+                if stat.S_ISREG(info.st_mode):
+                    groups[group]["files"] += 1
+                    groups[group]["bytes"] += info.st_size
+    return {
+        "command": "cache",
+        "schema_version": SCHEMA_VERSION,
+        "status": "ok",
+        "groups": groups,
+        "bytes": sum(g["bytes"] for g in groups.values()),
+        "skipped": skipped,
+    }
+
+
 def main(argv: list[str]) -> int:
     try:
-        print(json.dumps(run(arguments(argv)), allow_nan=False))
+        result = _cache_status(argv[1:]) if argv[:1] == ["cache"] else run(arguments(argv))
+        print(json.dumps(result, allow_nan=False))
         return 0
     except ValueError as error:
         code, message = "invalid_request", str(error)

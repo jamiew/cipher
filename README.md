@@ -83,6 +83,10 @@ Success prints one JSON object to stdout with `schema_version` (1), `status` (`o
 
 On failure the CLI exits 1 and prints JSON to stderr with `status: "error"`, `error.message` and `error.code` (`invalid_request`, `io_error` or `tool_failed`).
 
+## Library storage
+
+`./cipher cache status` reports file counts and bytes for stems, `analysis/_cache`, remaining analysis files (including samples), media and exports. Set `CIPHER_HOME` to inspect a different library. The scan skips symbolic links and counts unreadable entries in `skipped`. These are logical sizes, not reclaimable space. It doesn't include external model caches or delete files.
+
 ## Desktop app
 
 The app runs the same server inside the system web view: WebKit on macOS and Edge WebView2 on Windows. No browser ships with it. On Linux without GTK or Qt bindings, it opens your browser instead.

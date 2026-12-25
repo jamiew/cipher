@@ -114,6 +114,25 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
         assert arguments([name, "--json", str(request)]) == args
 
 
+def test_storage_counts_stems_separately_and_skips_links(tmp_path, monkeypatch, capsys):
+    import fs_utils
+
+    monkeypatch.setattr(fs_utils, "DATA_ROOT", tmp_path)
+    for folder in ("analysis/stems/model/song", "analysis/_cache", "analysis/song/samples", "exports"):
+        path = tmp_path / folder
+        path.mkdir(parents=True)
+        (path / "item").write_bytes(b"abc")
+    if sys.platform != "win32":
+        (tmp_path / "media").symlink_to(tmp_path / "exports", target_is_directory=True)
+        (tmp_path / "exports" / "alias").symlink_to(tmp_path / "exports" / "item")
+    assert main(["cache", "status"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["bytes"] == 12 and result["skipped"] == 0
+    assert result["groups"]["media"]["bytes"] == 0
+    assert result["groups"]["analysis"] == {"bytes": 3, "files": 1}
+    assert result["groups"]["stems"]["bytes"] == result["groups"]["cache"]["bytes"] == 3
+
+
 def test_errors_are_versioned_json(capsys):
     assert main(["verify", "--json", "-", "extra"]) == 1
     error = json.loads(capsys.readouterr().err)
