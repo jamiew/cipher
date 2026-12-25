@@ -16,6 +16,7 @@ SCHEMA_VERSION = 1
 
 
 COMMANDS = {
+    "stems": ("Separate audio into WAV tracks.", "cipher stems song.wav --only vocals,bass --out parts"),
     "midi": (
         "Transcribe audio with Dettato or select tracks from existing MIDI.",
         "cipher midi song.mp3 --tracks bass,drums --split --out rhythm",
@@ -77,7 +78,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         prog="cipher",
         usage="cipher COMMAND INPUT --out DIR [options]",
         description="Cipher | Transcribe audio, check, repair and package WAV samples.\n\n"
-        "INPUT is one audio or MIDI file for midi, otherwise a WAV or folder of WAVs.\n"
+        "Use one file for stems or midi, otherwise a WAV or folder of WAVs.\n"
         "Use a new folder outside the input tree. Paths start in the current directory.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"Examples\n{examples}\n\n{AUTOMATION}\n\nRun cipher COMMAND --help for flags or cipher --help --json for machine-readable help.",
@@ -93,11 +94,15 @@ def arguments(argv: list[str]) -> argparse.Namespace:
             formatter_class=argparse.RawDescriptionHelpFormatter,
             epilog=f"Example\n  {example}\n\n{AUTOMATION}",
         )
-        cmd.add_argument(
-            "input", help="audio, video or MIDI file" if name == "midi" else "WAV file or folder (recursive)"
-        )
+        inputs = {"midi": "audio, video or MIDI file", "stems": "audio or video file"}
+        cmd.add_argument("input", help=inputs.get(name, "WAV file or folder (recursive)"))
         cmd.add_argument("--out", required=True, help="new folder outside the input tree")
-        if name == "midi":
+        if name == "stems":
+            from separate import STEM_NAMES
+
+            names = ",".join(STEM_NAMES)
+            cmd.add_argument("--only", default=names, help=f"comma-separated stems: {names}")
+        elif name == "midi":
             cmd.add_argument("--bpm", type=float, help="override detected audio tempo (not for MIDI input)")
             cmd.add_argument("--tracks", help="keep comma-separated name fragments or 1-based track numbers")
             cmd.add_argument("--exclude", help="drop matching tracks after selection, e.g. drums,voice")
@@ -149,6 +154,8 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                 raise ValueError(f"Invalid {key}")
         argv.extend(["--", source])
     args = parser.parse_args(argv or ["--help"])
+    if args.command == "stems":
+        return args
     if args.bpm is not None and not 1 <= args.bpm <= 1000:
         raise ValueError("BPM must be between 1 and 1000")
     if args.command == "midi":
@@ -159,6 +166,16 @@ def arguments(argv: list[str]) -> argparse.Namespace:
 
 
 def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path) -> dict:
+    if args.command == "stems":
+        import separate
+
+        stems = list(dict.fromkeys(name.strip().lower() for name in args.only.split(",")))
+        if not set(stems).issubset(separate.STEM_NAMES):
+            raise ValueError("Choose stems from " + ", ".join(separate.STEM_NAMES))
+        source = files[0][0]
+        subprocess.run([sys.executable, separate.__file__, source, out, *stems], check=True, capture_output=True)
+        return {"samples": [{"source": str(source), "path": f"{stem}.wav", "stem": stem} for stem in stems]}
+
     if args.command == "midi":
         from midi_export import export_midi
 
@@ -210,9 +227,9 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
 def run(args: argparse.Namespace) -> dict:
     source = Path(args.input).expanduser().resolve(strict=True)
     out = Path(args.out).expanduser().absolute()
-    if args.command == "midi":
+    if args.command in {"midi", "stems"}:
         if not source.is_file():
-            raise ValueError("Supply one audio, video or MIDI file")
+            raise ValueError("Supply one file")
         files = [(source, Path(source.name))]
     elif source.is_dir():
         if out.resolve().is_relative_to(source):

@@ -106,12 +106,21 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
         main(["--help", "--json"])
     assert exit_status.value.code == 0
     commands = json.loads(capsys.readouterr().out)["commands"]
-    for name in ("midi", "verify", "repair", "export"):
+    for name in ("stems", "midi", "verify", "repair", "export"):
         args = arguments(commands[name]["example"].split()[1:])
         assert args.command == name and args.out
         request = tmp_path / "request.json"
         request.write_text(json.dumps(commands[name]["json_example"]))
         assert arguments([name, "--json", str(request)]) == args
+
+
+def test_invalid_stem_leaves_no_output(tmp_path, capsys):
+    src = tmp_path / "song.wav"
+    sf.write(src, np.zeros(8000), 8000)
+    out = tmp_path / "parts"
+    assert main(["stems", str(src), "--only", "vocals,unknown", "--out", str(out)]) == 1
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "invalid_request"
+    assert not out.exists()
 
 
 def test_errors_are_versioned_json(capsys):
