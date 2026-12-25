@@ -71,6 +71,25 @@ def sample_options(cmd: argparse.ArgumentParser, name: str) -> None:
         cmd.add_argument("--hit", action="store_true", help="trim to one attack, not a phrase")
 
 
+def _request_schema(cmd: argparse.ArgumentParser) -> dict:
+    """Derive the request shape from the flags so agents don't have to parse prose."""
+    properties = {}
+    required = []
+    for action in cmd._actions:
+        if action.dest == "help":
+            continue
+        kind = "boolean" if action.nargs == 0 else {int: "integer", float: "number"}.get(action.type, "string")
+        prop: dict[str, object] = {"type": kind, "description": (action.help or "").replace("%%", "%")}
+        if action.choices is not None:
+            prop["enum"] = list(action.choices)
+        if action.default is not None:
+            prop["default"] = action.default
+        if action.required:
+            required.append(action.dest)
+        properties[action.dest] = prop
+    return {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
+
+
 def arguments(argv: list[str]) -> argparse.Namespace:
     examples = "\n".join(f"  {example}" for _, example in COMMANDS.values())
     parser = Parser(
@@ -110,6 +129,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                 "summary": summary,
                 "example": example,
                 "json_example": {key: value for key, value in request.items() if value is not None},
+                "input_schema": _request_schema(cmd),
                 "help": cmd.format_help(),
             }
     if catalog:

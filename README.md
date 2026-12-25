@@ -74,6 +74,8 @@ echo '{"input":"loop.wav","out":"fixed","bpm":95,"bars":2}' | ./cipher repair --
 
 Use `--json request.json` or `--json -` instead of arguments with any command. Use `input` for the source and flag names without `--` for the other keys, e.g. `"hit": true`.
 
+Agents can read `./cipher --help --json | jq '.commands.midi.input_schema'` to build a request without scraping help text. Each command includes a JSON Schema for field types, required keys, defaults and choices. Cipher still checks file paths, numeric limits and combinations of flags when the request runs.
+
 Success prints one JSON object to stdout with `schema_version` (1), `status` (`ok`), `command`, `out` and `samples`. Each sample has an absolute `source` and a relative `path`. Use these fields to find files under `out`:
 
 - `midi`: `path` points to `mix.mid`. Each entry in `tracks` includes its own `path` when you use `--split`.

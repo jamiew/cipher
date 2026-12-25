@@ -114,6 +114,23 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
         assert arguments([name, "--json", str(request)]) == args
 
 
+def test_machine_help_describes_json_value_types_and_choices(capsys):
+    with pytest.raises(SystemExit):
+        main(["--help", "--json"])
+    commands = json.loads(capsys.readouterr().out)["commands"]
+    for command in commands.values():
+        schema = command["input_schema"]
+        assert set(schema["required"]) <= command["json_example"].keys() <= schema["properties"].keys()
+    props = commands["export"]["input_schema"]["properties"]
+    assert props["profile"]["default"] in props["profile"]["enum"]
+    assert props["slices"]["type"] == "integer"
+    assert props["bpm"]["type"] == "number"
+    midi = commands["midi"]["input_schema"]
+    assert set(midi["required"]) == {"input", "out"}
+    assert midi["properties"]["split"]["type"] == "boolean"
+    assert midi["properties"]["tracks"]["type"] == "string"
+
+
 def test_errors_are_versioned_json(capsys):
     assert main(["verify", "--json", "-", "extra"]) == 1
     error = json.loads(capsys.readouterr().err)
