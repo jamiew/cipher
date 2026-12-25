@@ -1,17 +1,36 @@
 """Select instrument parts without running separation or re-transcribing existing MIDI."""
 
 import re
+import subprocess
 import sys
+import tempfile
 from contextlib import redirect_stdout
 from pathlib import Path
 
 import pretty_midi
 
 
-def _read(src: Path, bpm: float | None) -> pretty_midi.PrettyMIDI:
+def _native(src: Path, model: Path, bpm: float) -> pretty_midi.PrettyMIDI:
+    import imageio_ffmpeg
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # Preserve source rate: upsampling low-rate audio would enable spurious drum detection.
+        wav = Path(tmp) / "input.wav"
+        subprocess.run(
+            [imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-v", "error", "-i", src, "-vn", "-ac", "1", wav],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(["dettato_cli", model, wav, "-o", tmp], check=True, capture_output=True)
+        midi = pretty_midi.PrettyMIDI(initial_tempo=bpm)
+        midi.instruments = pretty_midi.PrettyMIDI(str(wav.with_suffix(".mid"))).instruments
+        return midi
+
+
+def _read(src: Path, bpm: float | None, gguf: str | None) -> pretty_midi.PrettyMIDI:
     if src.suffix.lower() in {".mid", ".midi"}:
-        if bpm is not None:
-            raise ValueError("MIDI input keeps its tempo map. Use --bpm with audio only.")
+        if bpm is not None or gguf is not None:
+            raise ValueError("MIDI input skips transcription. Use --bpm and --gguf with audio only.")
         try:
             return pretty_midi.PrettyMIDI(str(src))
         except (EOFError, IndexError, KeyError) as error:
@@ -19,16 +38,21 @@ def _read(src: Path, bpm: float | None) -> pretty_midi.PrettyMIDI:
 
     # Keep third-party progress messages off the CLI's JSON stream.
     with redirect_stdout(sys.stderr):
-        import analyze
-        import beats
-
+        model = Path(gguf).expanduser().resolve(strict=True) if gguf else None
         if bpm is None:
+            import analyze
+            import beats
+
             y, sr = analyze.load_audio(src)
             try:
                 bpm = float(beats.track(src, y, sr)["bpm"])
             except ValueError as error:
                 raise ValueError("Could not detect tempo. Supply --bpm for short or unmetered audio.") from error
-        return analyze.transcribe_mix(src, bpm)
+        if model is not None:
+            return _native(src, model, bpm)
+        from analyze import transcribe_mix
+
+        return transcribe_mix(src, bpm)
 
 
 def _matching(names: list[str], selectors: str) -> set[int]:
@@ -48,8 +72,10 @@ def _matching(names: list[str], selectors: str) -> set[int]:
     return matches
 
 
-def export_midi(src: Path, out: Path, bpm: float | None, tracks: str | None, exclude: str | None, split: bool) -> dict:
-    midi = _read(src, bpm)
+def export_midi(
+    src: Path, out: Path, bpm: float | None, tracks: str | None, exclude: str | None, split: bool, gguf: str | None
+) -> dict:
+    midi = _read(src, bpm, gguf)
     names = [
         "drums" if i.is_drum else i.name or pretty_midi.program_to_instrument_name(i.program) for i in midi.instruments
     ]

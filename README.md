@@ -55,6 +55,16 @@ Pass one audio or video file. Cipher detects tempo unless you set `--bpm`. Pass 
 
 `--tracks` keeps matching tracks. `--exclude` removes matches after selection. Use comma-separated track numbers (starting at 1) or case-insensitive parts of names. The JSON result lists track numbers, names and note counts. Filtering changes the export, not what Dettato listens to.
 
+### Try native MIDI inference
+
+Build `dettato_cli` from [dettato.cpp](https://github.com/hidude562/dettato.cpp/tree/705b4f283fc9dd4b4b89e6388a72e6ac961a0cc0), put it on `PATH` and use its `py/fetch.py` to download the [GGUF weights](https://huggingface.co/kobimusic/dettato-gguf). Then run:
+
+```bash
+./cipher midi song.wav --gguf models/dettato-f16.gguf --bpm 96 --split --out native
+```
+
+This replaces transcription only. Supply `--bpm` to skip Python beat tracking too. The CLI still installs the usual dependencies. Notes and instrument labels can differ from Python Dettato. Omit `--gguf` to use the default backend.
+
 ## Check and export WAVs
 
 Run `./cipher` for examples, `./cipher verify --help` for command options or `./cipher --help --json` for machine-readable help. All three exit successfully without reading audio or writing files.

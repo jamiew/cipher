@@ -99,6 +99,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         cmd.add_argument("--out", required=True, help="new folder outside the input tree")
         if name == "midi":
             cmd.add_argument("--bpm", type=float, help="override detected audio tempo (not for MIDI input)")
+            cmd.add_argument("--gguf", help="use dettato_cli on PATH with these local GGUF weights")
             cmd.add_argument("--tracks", help="keep comma-separated name fragments or 1-based track numbers")
             cmd.add_argument("--exclude", help="drop matching tracks after selection, e.g. drums,voice")
             cmd.add_argument("--split", action="store_true", help="also write one MIDI per selected track")
@@ -164,7 +165,7 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
 
         # A failed request must emit only the structured error, not model download logs.
         with redirect_stderr(io.StringIO()) as logs:
-            result = export_midi(files[0][0], out, args.bpm, args.tracks, args.exclude, args.split)
+            result = export_midi(files[0][0], out, args.bpm, args.tracks, args.exclude, args.split, args.gguf)
         sys.stderr.write(logs.getvalue())
         return result
 
