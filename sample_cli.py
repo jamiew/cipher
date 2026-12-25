@@ -16,6 +16,7 @@ SCHEMA_VERSION = 1
 
 
 COMMANDS = {
+    "chords": ("Find key and timed chord changes without separating stems.", "cipher chords song.wav --out harmony"),
     "midi": (
         "Transcribe audio with Dettato or select tracks from existing MIDI.",
         "cipher midi song.mp3 --tracks bass,drums --split --out rhythm",
@@ -77,7 +78,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         prog="cipher",
         usage="cipher COMMAND INPUT --out DIR [options]",
         description="Cipher | Transcribe audio, check, repair and package WAV samples.\n\n"
-        "INPUT is one audio or MIDI file for midi, otherwise a WAV or folder of WAVs.\n"
+        "Use a recording for chords, audio or MIDI for midi, otherwise a WAV or folder of WAVs.\n"
         "Use a new folder outside the input tree. Paths start in the current directory.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"Examples\n{examples}\n\n{AUTOMATION}\n\nRun cipher COMMAND --help for flags or cipher --help --json for machine-readable help.",
@@ -93,16 +94,15 @@ def arguments(argv: list[str]) -> argparse.Namespace:
             formatter_class=argparse.RawDescriptionHelpFormatter,
             epilog=f"Example\n  {example}\n\n{AUTOMATION}",
         )
-        cmd.add_argument(
-            "input", help="audio, video or MIDI file" if name == "midi" else "WAV file or folder (recursive)"
-        )
+        inputs = {"midi": "audio, video or MIDI file", "chords": "audio or video file"}
+        cmd.add_argument("input", help=inputs.get(name, "WAV file or folder (recursive)"))
         cmd.add_argument("--out", required=True, help="new folder outside the input tree")
         if name == "midi":
             cmd.add_argument("--bpm", type=float, help="override detected audio tempo (not for MIDI input)")
             cmd.add_argument("--tracks", help="keep comma-separated name fragments or 1-based track numbers")
             cmd.add_argument("--exclude", help="drop matching tracks after selection, e.g. drums,voice")
             cmd.add_argument("--split", action="store_true", help="also write one MIDI per selected track")
-        else:
+        elif name != "chords":
             sample_options(cmd, name)
         if argv == ["--help", "--json"]:
             request = vars(cmd.parse_args(example.split()[2:]))
@@ -149,6 +149,8 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                 raise ValueError(f"Invalid {key}")
         argv.extend(["--", source])
     args = parser.parse_args(argv or ["--help"])
+    if args.command == "chords":
+        return args
     if args.bpm is not None and not 1 <= args.bpm <= 1000:
         raise ValueError("BPM must be between 1 and 1000")
     if args.command == "midi":
@@ -159,6 +161,19 @@ def arguments(argv: list[str]) -> argparse.Namespace:
 
 
 def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path) -> dict:
+    if args.command == "chords":
+        from analyze import detect_chords, detect_key, load_audio
+
+        src = files[0][0]
+        y, sr = load_audio(src)
+        if len(y) < sr or not np.isfinite(y).all() or not np.any(y):
+            raise ValueError("Supply at least one second of non-silent, finite audio")
+        key = detect_key(y, sr)
+        chords = detect_chords(y, sr)
+        path = out / "chords.json"
+        path.write_text(json.dumps(chords, allow_nan=False))
+        return {"samples": [{"source": str(src), "path": path.name, "key": key, "duration_sec": len(y) / sr}]}
+
     if args.command == "midi":
         from midi_export import export_midi
 
@@ -210,9 +225,9 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
 def run(args: argparse.Namespace) -> dict:
     source = Path(args.input).expanduser().resolve(strict=True)
     out = Path(args.out).expanduser().absolute()
-    if args.command == "midi":
+    if args.command in {"midi", "chords"}:
         if not source.is_file():
-            raise ValueError("Supply one audio, video or MIDI file")
+            raise ValueError("Supply one file")
         files = [(source, Path(source.name))]
     elif source.is_dir():
         if out.resolve().is_relative_to(source):

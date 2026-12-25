@@ -41,6 +41,21 @@ def test_midi_selection_preserves_timing_drums_and_source_order(tmp_path, capsys
         assert not dest.exists()
 
 
+def test_chord_timeline_spans_the_recording(tmp_path, capsys):
+    src = tmp_path / "triad.wav"
+    sr = 22050
+    t = np.arange(4 * sr) / sr
+    triad = np.sin(2 * np.pi * t[:, None] * np.array([261.63, 329.63, 392]))
+    sf.write(src, 0.2 * triad.sum(axis=1), sr)
+    out = tmp_path / "harmony"
+    assert main(["chords", str(src), "--out", str(out)]) == 0
+    row = json.loads(capsys.readouterr().out)["samples"][0]
+    chords = json.loads((out / row["path"]).read_text())
+    assert chords[0]["start"] == 0 and chords[-1]["end"] == 4
+    assert sum(c["end"] - c["start"] for c in chords if c["chord"] == "C") > 3
+    assert row["key"]["key"] == "C major"
+
+
 def test_nested_repair_preserves_original_and_existing_output(tmp_path):
     root = tmp_path / "hits"
     src = root / "kit" / "snare.WAV"
@@ -106,7 +121,7 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
         main(["--help", "--json"])
     assert exit_status.value.code == 0
     commands = json.loads(capsys.readouterr().out)["commands"]
-    for name in ("midi", "verify", "repair", "export"):
+    for name in ("chords", "midi", "verify", "repair", "export"):
         args = arguments(commands[name]["example"].split()[1:])
         assert args.command == name and args.out
         request = tmp_path / "request.json"
