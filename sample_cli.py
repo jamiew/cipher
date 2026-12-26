@@ -20,7 +20,10 @@ COMMANDS = {
     "chords": ("Find key and timed chord changes without separating stems.", "cipher chords song.wav --out harmony"),
     "analyze": ("Analyze a recording in a new library.", "cipher analyze song.wav --profile quick --out session"),
     "stems": ("Separate audio into WAV tracks.", "cipher stems song.wav --only vocals,bass --out parts"),
-    "inspect": ("Read audio headers or MIDI tracks without writing files.", "cipher inspect song.wav"),
+    "inspect": (
+        "Read audio headers, spot old records or list MIDI tracks without writing files.",
+        "cipher inspect song.wav",
+    ),
     "midi": (
         "Transcribe audio with Dettato or select tracks from existing MIDI.",
         "cipher midi song.mp3 --tracks bass,drums --split --out rhythm",
@@ -74,6 +77,12 @@ def sample_options(cmd: argparse.ArgumentParser, name: str) -> None:
         cmd.add_argument("--drums", help="matching drum WAV or parallel folder")
     else:
         cmd.add_argument("--hit", action="store_true", help="trim to one attack, not a phrase")
+
+
+def old_record_option(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument(
+        "--old-record", action="store_true", help="take off clicks and hiss first; saves them as crackle.wav"
+    )
 
 
 def _request_schema(cmd: argparse.ArgumentParser) -> dict:
@@ -140,8 +149,10 @@ def arguments(argv: list[str]) -> argparse.Namespace:
 
             names = ",".join(STEM_NAMES)
             cmd.add_argument("--only", default=names, help=f"comma-separated stems: {names}")
+            old_record_option(cmd)
         elif name == "analyze":
             cmd.add_argument("--profile", choices=("quick", "standard", "full"), default="standard")
+            old_record_option(cmd)
         elif name not in inputs:
             sample_options(cmd, name)
         if argv == ["--help", "--json"]:
@@ -185,9 +196,10 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         source = data.pop("input")
         argv = [argv[0]]
         for key, value in data.items():
-            if key == ("split" if argv[0] == "midi" else "hit") and isinstance(value, bool):
+            switch = {"midi": "split", "stems": "old_record", "analyze": "old_record"}.get(argv[0], "hit")
+            if key == switch and isinstance(value, bool):
                 if value:
-                    argv.append(f"--{key}")
+                    argv.append(f"--{key.replace('_', '-')}")
             elif type(value) in (str, int, float):
                 argv.append(f"--{key}={value}")
             else:
@@ -224,9 +236,10 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
         out = out.resolve()
         events = out / "events.jsonl"
         env = dict(os.environ, CIPHER_HOME=str(out), CIPHER_EVENT_LOG=str(events), PYTHONUTF8="1")
+        old = ["--old-record"] if args.old_record else []
         with (out / "analysis.log").open("wb") as log:
             job = subprocess.run(
-                [sys.executable, Path(__file__).with_name("analyze.py"), source, "--profile", args.profile],
+                [sys.executable, Path(__file__).with_name("analyze.py"), source, "--profile", args.profile, *old],
                 env=env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -247,6 +260,7 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
             "analysis": (folder / "analysis.json").relative_to(out).as_posix(),
             "key": summary["key"],
             "bpm": summary["bpm"],
+            "old_record_likely": summary["old_record_likely"],
             "midi": [p.relative_to(out).as_posix() for p in sorted((folder / "midi").glob("*.mid"))],
             "samples": rows,
         }
@@ -258,7 +272,10 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
         if not set(stems).issubset(separate.STEM_NAMES):
             raise ValueError("Choose stems from " + ", ".join(separate.STEM_NAMES))
         source = files[0][0]
-        subprocess.run([sys.executable, separate.__file__, source, out, *stems], check=True, capture_output=True)
+        old = ["--old-record"] if args.old_record else []
+        subprocess.run([sys.executable, separate.__file__, source, out, *stems, *old], check=True, capture_output=True)
+        if args.old_record:
+            stems.append("crackle")
         return {"samples": [{"source": str(source), "path": f"{stem}.wav", "stem": stem} for stem in stems]}
 
     if args.command == "midi":
@@ -320,8 +337,11 @@ def run(args: argparse.Namespace) -> dict:
 
             row.update(inspect_midi(source))
         else:
+            import old_record
+
             info = sf.info(source)
             row.update(format=info.format, channels=info.channels, sample_rate=info.samplerate, duration=info.duration)
+            row["old_record_likely"] = old_record.likely(source)
         return {"schema_version": SCHEMA_VERSION, "status": "ok", "command": "inspect", "out": None, "samples": [row]}
     out = Path(args.out).expanduser().absolute()
     if args.command in {"midi", "stems", "analyze", "chords"}:

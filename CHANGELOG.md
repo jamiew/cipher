@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Old record** takes clicks and hiss off a transfer before splitting the stems, and saves them as a Crackle stem. Tick it when you analyze a song, or pass `--old-record` to `./cipher analyze` or `stems`. Song pages suggest it when a recording sounds like an old record, and `./cipher inspect` reports `old_record_likely`.
+
 ## 0.2.0 (2026-12-25)
 
 - Full analysis now uses Dettato instead of MuScriptor for multitrack MIDI. It runs locally without a Hugging Face login.
