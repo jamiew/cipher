@@ -211,6 +211,41 @@ def test_runner_retries_one_segmentation_fault(tmp_path, monkeypatch, retry_outc
         assert job["error"] == "Analysis crashed with SIGSEGV after one automatic retry."
 
 
+def test_bass_blend_preserves_the_combined_stems():
+    import numpy as np
+
+    from separate import _blend_bass
+
+    bass = np.array([[0.6, -0.4], [0.1, 0.5]])
+    other = np.array([[0.2, 0.1], [-0.2, -0.3]])
+    original = bass + other
+    stems = {"bass": bass, "other": other}
+    _blend_bass(stems, np.array([[0.2, 0.2], [-0.3, 0.5]]))
+    np.testing.assert_allclose(stems["bass"], [[0.4, -0.1], [-0.1, 0.5]])
+    np.testing.assert_allclose(stems["bass"] + stems["other"], original)
+
+
+def test_optional_model_rejects_corruption_and_reuses_verified_weights_offline(tmp_path, monkeypatch):
+    import hashlib
+
+    from model_cache import optional_weights
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    src = tmp_path / "weights.bin"
+    digest = hashlib.sha256(b"valid").hexdigest()
+    src.write_bytes(b"partial")
+    assert optional_weights(src.as_uri(), digest) is None
+    src.write_bytes(b"valid")
+    path = optional_weights(src.as_uri(), digest)
+    assert path and path.read_bytes() == b"valid"
+    src.unlink()
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    assert optional_weights(src.as_uri(), digest) == path
+    path.write_bytes(b"corrupt")
+    assert optional_weights(src.as_uri(), digest) is None
+
+
 def test_basic_pitch_transcribes_a_pitched_stem(tmp_path):
     """Runs basic-pitch's ONNX model, the only one installed, on a held A3."""
     sr = 44100

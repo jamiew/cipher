@@ -167,7 +167,9 @@ def test_machine_help_describes_json_value_types_and_choices(capsys):
     assert midi["properties"]["tracks"]["type"] == "string"
 
 
-def test_chord_timeline_spans_the_recording(tmp_path, capsys):
+def test_chord_timeline_spans_the_recording_offline(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     src = tmp_path / "triad.wav"
     sr = 22050
     t = np.arange(4 * sr) / sr

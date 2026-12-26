@@ -72,7 +72,9 @@ For example, `Bob Dylan - Lay, Lady, Lay - drums loop 2bar 89bpm Amaj 61.30-66.6
 
 ## Key and chord changes
 
-`./cipher chords song.wav --out harmony` runs the report's key and chord analysis without downloading models or separating stems. Read `samples[0].key` in stdout for the estimated key and alternatives. `harmony/chords.json` lists each chord with `start` and `end` in seconds. The detector chooses among 24 major and minor triads, even over drums or pauses.
+`./cipher chords song.wav --out harmony` finds the key and chords without separating stems. Read `samples[0].key` in stdout for the estimated key and alternatives. `harmony/chords.json` lists each chord with `start` and `end` in seconds. The detector chooses among 24 major and minor triads, even over drums or pauses.
+
+Cipher uses [S-KEY](https://huggingface.co/musetric/skey-onnx) for the overall key in both reports and the CLI. It downloads about 330 KB on first use. Without the weights, Cipher estimates the key from the recording’s pitch distribution instead.
 
 ## Analyze a recording as JSON
 
@@ -82,7 +84,11 @@ To open the interactive report, run `CIPHER_HOME="$PWD/session" ./serve.sh`. Eac
 
 ## Separate audio stems
 
-Run `./cipher stems song.wav --only vocals,bass --out parts` to get two stereo WAVs without generating a report. Omit `--only` for all six: vocals, drums, bass, guitar, piano and other. Vocals alone skip Demucs. Selecting any instrumental part still runs the full separation.
+Run `./cipher stems song.wav --only vocals,bass --out parts` to get two stereo WAVs without generating a report. Omit `--only` for all six: vocals, drums, bass, guitar, piano and other.
+
+[RoFormer](https://huggingface.co/KimberleyJSN/melbandroformer) isolates vocals. [Demucs](https://github.com/facebookresearch/demucs) splits the rest. When you request bass or other, Cipher averages the Demucs bass with [SCNet small](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v.1.0.6) and adjusts other to preserve the mix. SCNet downloads about 42 MB once. If unavailable, Cipher keeps the Demucs split.
+
+Set `HF_HUB_OFFLINE=1` to use only cached S-KEY and SCNet weights. Other models still need their own caches.
 
 ## Audio to MIDI
 

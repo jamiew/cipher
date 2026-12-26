@@ -63,6 +63,8 @@ def test_only_a_crackly_mono_transfer_without_bass_sounds_old(tmp_path, seconds)
 
 
 def test_switching_the_mode_separates_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     src = tmp_path / "song.wav"
     sf.write(src, np.zeros((SR, 2)), SR)
     runs = []
