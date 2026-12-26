@@ -10,7 +10,7 @@ Paste a YouTube link and Cipher splits the song into stems, finds its key, chord
 
 **From source:** you need [uv](https://docs.astral.sh/uv/). The scripts are for macOS and Linux.
 
-Until Pillow releases its ImageMath security fix, Cipher builds a patched revision from source. You need a C compiler, JPEG and zlib headers. On macOS install the Xcode command line tools and `brew install jpeg-turbo`. On Debian or Ubuntu use `sudo apt install build-essential libjpeg-dev zlib1g-dev`. On Windows use MSVC and the [desktop workflow's vcpkg setup](.github/workflows/desktop.yml).
+Until Pillow releases its ImageMath security fix, Cipher builds a patched revision from source. You need a C compiler, JPEG and zlib headers. On macOS install the Xcode command line tools and `brew install jpeg-turbo`. On Debian or Ubuntu use `sudo apt install build-essential libjpeg-dev zlib1g-dev`. On Windows use MSVC, run `vcpkg install zlib:x64-windows-static-md libjpeg-turbo:x64-windows-static-md`, and set `ZLIB_ROOT` and `JPEG_ROOT` to vcpkg's `installed\x64-windows-static-md` folder. If zlib's library is named `libzs.lib` there, copy it to `zlib.lib`.
 
 ```bash
 ./serve.sh                     # opens http://127.0.0.1:8765 in your browser
@@ -148,7 +148,7 @@ On macOS the toolbar sits in the title bar next to the traffic lights, follows l
 
 - It keeps its library in `~/Library/Application Support/Cipher` on macOS, `%LOCALAPPDATA%\Cipher` on Windows and `~/.local/share/Cipher` on Linux. Set `CIPHER_HOME` to use another folder, such as this repo.
 - The Mac build is only ad-hoc signed, so macOS blocks it the first time. Allow it under System Settings → Privacy & Security.
-- To release, bump `version` in `pyproject.toml` and push a matching tag, such as `v0.2.0`. CI builds all three and attaches them to a draft release. It doesn't test them, so open a build before you publish. Add `--smoke` to its launcher for a quick check that opens the window and quits.
+- CI doesn't build the app. To release, bump `version` in `pyproject.toml`, run the build on each OS you want to ship, and attach the archives from `dist/` to a GitHub release with a matching tag, such as `v0.2.0`. Add `--smoke` to a build's launcher for a quick check that opens the window and quits.
 
 ## Digitakt packs
 
