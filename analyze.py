@@ -1,4 +1,4 @@
-"""Music analysis pipeline: stems (RoFormer + Demucs) + beat grid (beatgrid / Beat This!) + key/chords/bass-MIDI (librosa) + polyphonic MIDI (Basic Pitch)."""
+"""Music analysis pipeline for stems, beat grids, keys, chords and MIDI."""
 
 import argparse
 import json
@@ -22,7 +22,8 @@ import pretty_midi
 import names
 import runtime_env  # noqa: F401  # configure caches before third-party imports
 import separate
-from fs_utils import DATA_ROOT, STEM_MODEL, resolve_stored_input, stem_folder
+from fs_utils import DATA_ROOT, STEM_MODEL, atomic_build_directory, resolve_stored_input, stem_folder
+from model_cache import optional_weights
 from telemetry import emit
 from ui_common import FAVICON_SVG, display_title
 
@@ -59,7 +60,7 @@ os.environ["PATH"] = os.path.dirname(imageio_ffmpeg.get_ffmpeg_exe()) + os.paths
 
 SR = 22050  # librosa default; fine for analysis
 STEM_NAMES = separate.STEM_NAMES
-PIPELINE_CACHE_VERSION = 3  # 3: RoFormer vocals, beatgrid / Beat This! grid
+PIPELINE_CACHE_VERSION = 4  # S-KEY and SCNet bass
 
 
 def _source_signature(path: Path) -> dict:
@@ -145,38 +146,60 @@ def run_stems(input_path: Path, stems_dir: Path) -> Path:
     signature = _source_signature(input_path)
     if _complete_stem_cache(expected) and manifest_path.exists():
         try:
-            if json.loads(manifest_path.read_text()).get("source") == signature:
+            manifest = json.loads(manifest_path.read_text())
+            if manifest.get("source") == signature and (manifest.get("scnet") or not separate.bass_weights()):
                 print(f"  [skip] complete stem cache at {expected}")
                 return expected
         except OSError, json.JSONDecodeError:
             pass
-    if expected.exists():
-        shutil.rmtree(expected)
-    expected.mkdir(parents=True)
-    info = separate.separate(input_path, expected)
-    print(f"  vocals {info['seconds']['vocals']:.0f} s, demucs {info['seconds']['demucs']:.0f} s")
-    if not _complete_stem_cache(expected):
-        raise RuntimeError(f"Separation did not produce all {len(STEM_NAMES)} stems at {expected}")
-    manifest_path.write_text(json.dumps({"source": signature, "model": STEM_MODEL}, indent=2))
+
+    def build(folder: Path):
+        seconds = separate.separate(input_path, folder)["seconds"]
+        print("  " + ", ".join(f"{name} {value:.0f} s" for name, value in seconds.items()))
+        if not _complete_stem_cache(folder):
+            raise RuntimeError(f"Separation did not produce all {len(STEM_NAMES)} stems at {expected}")
+        data = {"source": signature, "model": STEM_MODEL, "scnet": "scnet" in seconds}
+        (folder / manifest_path.name).write_text(json.dumps(data, indent=2))
+
+    atomic_build_directory(expected, build)
     return expected
 
 
 def detect_key(y: np.ndarray, sr: int) -> dict:
-    """Krumhansl–Schmuckler key estimation from chroma."""
-    chroma = librosa.feature.chroma_cqt(y=y, sr=sr)
-    avg = chroma.mean(axis=1)
-    correlations = []
-    for i in range(12):
-        maj = np.corrcoef(np.roll(KRUMHANSL_MAJOR, i), avg)[0, 1]
-        minr = np.corrcoef(np.roll(KRUMHANSL_MINOR, i), avg)[0, 1]
-        correlations.append((PITCH_CLASSES[i] + " major", maj))
-        correlations.append((PITCH_CLASSES[i] + " minor", minr))
-    correlations.sort(key=lambda x: x[1], reverse=True)
-    best, score = correlations[0]
+    """S-KEY on the whole recording, or chroma profiles without the weights."""
+    peak = max(float(y.max()), -float(y.min()))
+    weights = None
+    if sr == SR and len(y) >= sr and peak > 0:
+        weights = optional_weights(
+            "https://huggingface.co/musetric/skey-onnx/resolve/9d90d2a9ff6679df1d64000f4fa750643f247643/skey.onnx",
+            "5113c1378c1007c8559fcb767593366ba9794397b060535eb80a113db50530fc",
+        )
+    if weights:
+        import onnxruntime as ort
+
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 1
+        session = ort.InferenceSession(str(weights), options, providers=["CPUExecutionProvider"])
+        probs = session.run(["probs"], {"audio": np.divide(y, peak, dtype=np.float32)[None, :]})[0]
+        # The pinned export starts its major classes on A and its minor classes on B.
+        labels = [
+            PITCH_CLASSES[(root + i) % 12] + mode for root, mode in [(9, " major"), (11, " minor")] for i in range(12)
+        ]
+        scores = list(zip(labels, np.asarray(probs), strict=True))
+    else:
+        avg = librosa.feature.chroma_cqt(y=y, sr=sr).mean(axis=1)
+        scores = []
+        varying = np.ptp(avg) > 0
+        for i, note in enumerate(PITCH_CLASSES):
+            for mode, profile in [(" major", KRUMHANSL_MAJOR), (" minor", KRUMHANSL_MINOR)]:
+                score = np.corrcoef(np.roll(profile, i), avg)[0, 1] if varying else 0.0
+                scores.append((note + mode, score))
+    scores.sort(key=lambda x: x[1], reverse=True)
+    best, score = scores[0]
     return {
         "key": best,
         "confidence": float(score),
-        "alternatives": [{"key": k, "score": float(s)} for k, s in correlations[:5]],
+        "alternatives": [{"key": k, "score": float(s)} for k, s in scores[:5]],
     }
 
 
@@ -1453,7 +1476,7 @@ def main(input_path: str, profile: str = "standard"):
     print(f"→ output:    {out}/")
 
     # 1. stems
-    emit("stems", 10, "Separating 6 stems (RoFormer vocals, Demucs for the rest)", slug=slug)
+    emit("stems", 10, "Separating 6 stems", slug=slug)
     print("\n[1/5] stem separation…")
     stems_root = DATA_ROOT / "analysis" / "stems"
     stem_dir = run_stems(src, stems_root)

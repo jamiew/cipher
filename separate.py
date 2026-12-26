@@ -1,9 +1,4 @@
-"""Six stems: Mel-Band RoFormer takes the vocals, Demucs htdemucs_6s splits what's left.
-
-RoFormer vocals are about 2 dB cleaner than Demucs's, and Demucs is still best on bass and is the
-only model here with guitar and piano stems. Splitting the instrumental (mix - vocals) rather than
-the mix keeps the stems summing to the song. Measured on MUSDB18 and our songs: docs/stems-and-grids.md.
-"""
+"""RoFormer vocals, Demucs instruments and a second bass estimate from SCNet."""
 
 from __future__ import annotations
 
@@ -16,6 +11,8 @@ from typing import Any
 
 import numpy as np
 import soundfile as sf
+
+from model_cache import optional_weights
 
 STEM_NAMES = ("drums", "bass", "vocals", "guitar", "piano", "other")
 SR = 44100
@@ -155,7 +152,57 @@ def run_demucs_float(wav: Path, out_dir: Path, model: str = "htdemucs_6s") -> Pa
     return out_dir / model / wav.stem
 
 
-def split(mix: np.ndarray, work: Path) -> tuple[dict[str, np.ndarray], dict]:
+def bass_weights() -> Path | None:
+    return optional_weights(
+        "https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v.1.0.6/scnet_checkpoint_musdb18.ckpt",
+        "1bc0d1abb20bfdf966dcd07637bafd03e4bc13653d09ef18bc9b3e342eafe2aa",
+    )
+
+
+def _scnet_bass(inst: np.ndarray, weights: Path) -> np.ndarray:
+    """Average four overlapping predictions per sample using SCNet small's 11-second window."""
+    import torch
+
+    from scnet import SCNet
+
+    model = SCNet()
+    model.load_state_dict(torch.load(weights, map_location="cpu", weights_only=True))
+    device = _device()
+    model.to(device).eval()
+    size = 11 * SR
+    step = size // 4
+    border = size - step if inst.shape[1] > 2 * (size - step) else 0
+    if border:
+        inst = np.pad(inst, ((0, 0), (border, border)), mode="reflect")
+    n = inst.shape[1]
+    out = np.zeros_like(inst)
+    count = np.zeros(n, np.float32)
+    window = _fade_window(size)
+    with torch.inference_mode():
+        for start in range(0, n, step):
+            part = inst[:, start : start + size]
+            length = part.shape[1]
+            if length < size:
+                part = np.pad(part, ((0, 0), (0, size - length)), mode="reflect" if length > size // 2 else "constant")
+            bass = model(torch.from_numpy(part[None]).to(device))[0, 1].cpu().numpy()
+            w = window[:length]
+            if not start:
+                w = w.copy()
+                w[: size // 10] = 1
+            out[:, start : start + length] += bass[:, :length] * w
+            count[start : start + length] += w
+    out /= count
+    return out[:, border : n - border]
+
+
+def _blend_bass(stems: dict[str, np.ndarray], estimate: np.ndarray) -> None:
+    # Transfer only the difference so the combined stems still sound the same.
+    delta = (estimate - stems["bass"]) * 0.5
+    stems["bass"] += delta
+    stems["other"] -= delta
+
+
+def split(mix: np.ndarray, work: Path, *, refine_bass: bool = True) -> tuple[dict[str, np.ndarray], dict]:
     """The six stems of a (2, n) mix, float and unscaled, plus seconds per step. `work` holds Demucs's files."""
     t0 = time.time()
     vocals = roformer_vocals(mix)
@@ -163,7 +210,8 @@ def split(mix: np.ndarray, work: Path) -> tuple[dict[str, np.ndarray], dict]:
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     inst_wav = work / "instrumental.wav"
-    sf.write(inst_wav, (mix - vocals).T, SR, subtype="FLOAT")
+    instrumental = mix - vocals
+    sf.write(inst_wav, instrumental.T, SR, subtype="FLOAT")
     demucs_dir = run_demucs_float(inst_wav, work)
     n = mix.shape[1]
     stems = {k: _fit(sf.read(demucs_dir / f"{k}.wav", dtype="float32", always_2d=True)[0].T, n) for k in STEM_NAMES}
@@ -171,7 +219,12 @@ def split(mix: np.ndarray, work: Path) -> tuple[dict[str, np.ndarray], dict]:
     # what Demucs still hears as voice in the instrumental is mostly horns, organ and reverb: keep it with the band
     stems["other"] = stems["other"] + stems["vocals"]
     stems["vocals"] = vocals
-    return stems, {"vocals": round(t1 - t0, 1), "demucs": round(time.time() - t1, 1)}
+    seconds = {"vocals": round(t1 - t0, 1), "demucs": round(time.time() - t1, 1)}
+    if refine_bass and (weights := bass_weights()):
+        start = time.monotonic()
+        _blend_bass(stems, _scnet_bass(instrumental, weights))
+        seconds["scnet"] = round(time.monotonic() - start, 1)
+    return stems, seconds
 
 
 def separate(src: Path, dest: Path, only: tuple[str, ...] = STEM_NAMES) -> dict:
@@ -182,7 +235,7 @@ def separate(src: Path, dest: Path, only: tuple[str, ...] = STEM_NAMES) -> dict:
         stems = {"vocals": roformer_vocals(mix)}
         seconds = {"vocals": time.perf_counter() - start}
     else:
-        stems, seconds = split(mix, dest / ".work")
+        stems, seconds = split(mix, dest / ".work", refine_bass="bass" in only or "other" in only)
     for k in only:
         v = stems[k]
         peak = float(np.abs(v).max()) if v.size else 0.0
