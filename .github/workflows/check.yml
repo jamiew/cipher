@@ -2,7 +2,13 @@ name: Check
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A newer push to a PR cancels the older run
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

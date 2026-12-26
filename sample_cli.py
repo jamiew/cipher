@@ -3,6 +3,7 @@
 import argparse
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,10 @@ SCHEMA_VERSION = 1
 
 
 COMMANDS = {
+    "chords": ("Find key and timed chord changes without separating stems.", "cipher chords song.wav --out harmony"),
+    "analyze": ("Analyze a recording in a new library.", "cipher analyze song.wav --profile quick --out session"),
+    "stems": ("Separate audio into WAV tracks.", "cipher stems song.wav --only vocals,bass --out parts"),
+    "inspect": ("Read audio headers or MIDI tracks without writing files.", "cipher inspect song.wav"),
     "midi": (
         "Transcribe audio with Dettato or select tracks from existing MIDI.",
         "cipher midi song.mp3 --tracks bass,drums --split --out rhythm",
@@ -71,18 +76,47 @@ def sample_options(cmd: argparse.ArgumentParser, name: str) -> None:
         cmd.add_argument("--hit", action="store_true", help="trim to one attack, not a phrase")
 
 
+def _request_schema(cmd: argparse.ArgumentParser) -> dict:
+    """Derive the request shape from the flags so agents don't have to parse prose."""
+    properties = {}
+    required = []
+    for action in cmd._actions:
+        if action.dest == "help":
+            continue
+        kind = "boolean" if action.nargs == 0 else {int: "integer", float: "number"}.get(action.type, "string")
+        prop: dict[str, object] = {"type": kind, "description": (action.help or "").replace("%%", "%")}
+        if action.choices is not None:
+            prop["enum"] = list(action.choices)
+        if action.default is not None:
+            prop["default"] = action.default
+        if action.required:
+            required.append(action.dest)
+        properties[action.dest] = prop
+    return {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
+
+
 def arguments(argv: list[str]) -> argparse.Namespace:
     examples = "\n".join(f"  {example}" for _, example in COMMANDS.values())
     parser = Parser(
         prog="cipher",
-        usage="cipher COMMAND INPUT --out DIR [options]",
+        usage="cipher COMMAND INPUT [--out DIR] [options]",
         description="Cipher | Transcribe audio, check, repair and package WAV samples.\n\n"
-        "INPUT is one audio or MIDI file for midi, otherwise a WAV or folder of WAVs.\n"
-        "Use a new folder outside the input tree. Paths start in the current directory.",
+        "Use cipher models list or cipher models install dettato to manage MIDI weights.\n"
+        "Run cipher doctor for local dependencies and disk space.\n"
+        "Run cipher cache status to measure library storage without changing files.\n"
+        "Inspect one audio or MIDI file without --out. For exports, use a new folder\n"
+        "outside the input tree. Paths start in the current directory.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"Examples\n{examples}\n\n{AUTOMATION}\n\nRun cipher COMMAND --help for flags or cipher --help --json for machine-readable help.",
     )
     commands = parser.add_subparsers(dest="command", required=True, title="commands", metavar="COMMAND")
+    inputs = {
+        "inspect": "audio or MIDI file",
+        "midi": "audio, video or MIDI file",
+        "analyze": "local audio or video file",
+        "stems": "audio or video file",
+        "chords": "audio or video file",
+    }
     catalog = {}
     for name, (summary, example) in COMMANDS.items():
         cmd = commands.add_parser(
@@ -93,23 +127,31 @@ def arguments(argv: list[str]) -> argparse.Namespace:
             formatter_class=argparse.RawDescriptionHelpFormatter,
             epilog=f"Example\n  {example}\n\n{AUTOMATION}",
         )
-        cmd.add_argument(
-            "input", help="audio, video or MIDI file" if name == "midi" else "WAV file or folder (recursive)"
-        )
-        cmd.add_argument("--out", required=True, help="new folder outside the input tree")
+        cmd.add_argument("input", help=inputs.get(name, "WAV file or folder (recursive)"))
+        if name != "inspect":
+            cmd.add_argument("--out", required=True, help="new folder outside the input tree")
         if name == "midi":
             cmd.add_argument("--bpm", type=float, help="override detected audio tempo (not for MIDI input)")
             cmd.add_argument("--tracks", help="keep comma-separated name fragments or 1-based track numbers")
             cmd.add_argument("--exclude", help="drop matching tracks after selection, e.g. drums,voice")
             cmd.add_argument("--split", action="store_true", help="also write one MIDI per selected track")
-        else:
+        elif name == "stems":
+            from separate import STEM_NAMES
+
+            names = ",".join(STEM_NAMES)
+            cmd.add_argument("--only", default=names, help=f"comma-separated stems: {names}")
+        elif name == "analyze":
+            cmd.add_argument("--profile", choices=("quick", "standard", "full"), default="standard")
+        elif name not in inputs:
             sample_options(cmd, name)
         if argv == ["--help", "--json"]:
             request = vars(cmd.parse_args(example.split()[2:]))
             catalog[name] = {
                 "summary": summary,
+                "required": ["input"] if name == "inspect" else ["input", "out"],
                 "example": example,
                 "json_example": {key: value for key, value in request.items() if value is not None},
+                "input_schema": _request_schema(cmd),
                 "help": cmd.format_help(),
             }
     if catalog:
@@ -118,6 +160,9 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                 {
                     "schema_version": SCHEMA_VERSION,
                     "commands": catalog,
+                    "models": {"list": "cipher models list", "install": "cipher models install dettato"},
+                    "diagnostics": "cipher doctor",
+                    "cache": "cipher cache status",
                     "request": "cipher COMMAND --json FILE",
                     "stdin": "cipher COMMAND --json -",
                     "required": ["input", "out"],
@@ -149,6 +194,8 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                 raise ValueError(f"Invalid {key}")
         argv.extend(["--", source])
     args = parser.parse_args(argv or ["--help"])
+    if args.command in {"inspect", "stems", "chords", "analyze"}:
+        return args
     if args.bpm is not None and not 1 <= args.bpm <= 1000:
         raise ValueError("BPM must be between 1 and 1000")
     if args.command == "midi":
@@ -159,6 +206,65 @@ def arguments(argv: list[str]) -> argparse.Namespace:
 
 
 def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path) -> dict:
+    if args.command == "chords":
+        from analyze import detect_chords, detect_key, load_audio
+
+        src = files[0][0]
+        y, sr = load_audio(src)
+        if len(y) < sr or not np.isfinite(y).all() or not np.any(y):
+            raise ValueError("Supply at least one second of non-silent, finite audio")
+        key = detect_key(y, sr)
+        chords = detect_chords(y, sr)
+        path = out / "chords.json"
+        path.write_text(json.dumps(chords, allow_nan=False))
+        return {"samples": [{"source": str(src), "path": path.name, "key": key, "duration_sec": len(y) / sr}]}
+
+    if args.command == "analyze":
+        source = files[0][0]
+        out = out.resolve()
+        events = out / "events.jsonl"
+        env = dict(os.environ, CIPHER_HOME=str(out), CIPHER_EVENT_LOG=str(events), PYTHONUTF8="1")
+        with (out / "analysis.log").open("wb") as log:
+            job = subprocess.run(
+                [sys.executable, Path(__file__).with_name("analyze.py"), source, "--profile", args.profile],
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+        lines = events.read_text(encoding="utf-8").splitlines() if events.exists() else []
+        last = json.loads(lines[-1]) if lines else {}
+        if job.returncode or last.get("stage") != "complete":
+            raise RuntimeError(last.get("error", "Analysis stopped before the report was ready"))
+        folder = Path(last["report"]).parent
+        summary = json.loads((folder / "analysis.json").read_text(encoding="utf-8"))
+        index = folder / "samples" / "index.json"
+        rows = json.loads(index.read_text(encoding="utf-8"))["samples"] if index.exists() else []
+        import names
+
+        song = names.load_song(folder.parent, folder.name)
+        for row in rows:
+            row["filename"] = names.library_file(song, row)
+            row["source"] = str(source)
+            row["path"] = (index.parent / row["file"]).relative_to(out).as_posix()
+        return {
+            "report": (folder / "report.html").relative_to(out).as_posix(),
+            "analysis": (folder / "analysis.json").relative_to(out).as_posix(),
+            "key": summary["key"],
+            "bpm": summary["bpm"],
+            "midi": [p.relative_to(out).as_posix() for p in sorted((folder / "midi").glob("*.mid"))],
+            "samples": rows,
+        }
+
+    if args.command == "stems":
+        import separate
+
+        stems = list(dict.fromkeys(name.strip().lower() for name in args.only.split(",")))
+        if not set(stems).issubset(separate.STEM_NAMES):
+            raise ValueError("Choose stems from " + ", ".join(separate.STEM_NAMES))
+        source = files[0][0]
+        subprocess.run([sys.executable, separate.__file__, source, out, *stems], check=True, capture_output=True)
+        return {"samples": [{"source": str(source), "path": f"{stem}.wav", "stem": stem} for stem in stems]}
+
     if args.command == "midi":
         from midi_export import export_midi
 
@@ -209,10 +315,22 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
 
 def run(args: argparse.Namespace) -> dict:
     source = Path(args.input).expanduser().resolve(strict=True)
-    out = Path(args.out).expanduser().absolute()
-    if args.command == "midi":
+    if args.command == "inspect":
         if not source.is_file():
-            raise ValueError("Supply one audio, video or MIDI file")
+            raise ValueError("Supply one audio or MIDI file")
+        row: dict = {"source": str(source), "path": source.name, "bytes": source.stat().st_size}
+        if source.suffix.lower() in {".mid", ".midi"}:
+            from midi_export import inspect_midi
+
+            row.update(inspect_midi(source))
+        else:
+            info = sf.info(source)
+            row.update(format=info.format, channels=info.channels, sample_rate=info.samplerate, duration=info.duration)
+        return {"schema_version": SCHEMA_VERSION, "status": "ok", "command": "inspect", "out": None, "samples": [row]}
+    out = Path(args.out).expanduser().absolute()
+    if args.command in {"midi", "stems", "analyze", "chords"}:
+        if not source.is_file():
+            raise ValueError("Supply one file")
         files = [(source, Path(source.name))]
     elif source.is_dir():
         if out.resolve().is_relative_to(source):
@@ -233,9 +351,96 @@ def run(args: argparse.Namespace) -> dict:
     return {**result, "schema_version": SCHEMA_VERSION, "status": "ok", "command": args.command, "out": str(out)}
 
 
+def _models(argv: list[str]) -> dict:
+    parser = Parser(prog="cipher models", description="Check or download Dettato weights without running inference.")
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("list", help="check the local cache without network access")
+    commands.add_parser("install", help="download missing weights").add_argument("model", choices=["dettato"])
+    args = parser.parse_args(argv)
+    from model_cache import dettato_cache
+
+    return {"schema_version": SCHEMA_VERSION, "status": "ok", "command": "models", **dettato_cache(args.action)}
+
+
+def _doctor(argv: list[str]) -> dict:
+    import platform
+    from importlib.metadata import PackageNotFoundError, version
+
+    import imageio_ffmpeg
+
+    from fs_utils import DATA_ROOT
+
+    Parser(prog="cipher doctor", description="Check packages, tools and disk space.").parse_args(argv)
+    tools = ("rubberband", "whisperkit-cli", "elektroid-cli")
+    packages = {}
+    for name in ("dettato", "torch", "basic-pitch", "onnxruntime", "beatgrid", "beat-this", "demucs", "bs-roformer"):
+        try:
+            packages[name] = version(name)
+        except PackageNotFoundError:
+            packages[name] = None
+    disk = next(p for p in (DATA_ROOT, *DATA_ROOT.parents) if p.exists())
+    return {
+        "command": "doctor",
+        "schema_version": SCHEMA_VERSION,
+        "status": "ok",
+        "python": platform.python_version(),
+        "platform": sys.platform,
+        "architecture": platform.machine(),
+        "free_bytes": shutil.disk_usage(disk).free,
+        "ffmpeg": imageio_ffmpeg.get_ffmpeg_version(),
+        "packages": packages,
+        "optional_tools": {name: bool(shutil.which(name)) for name in tools},
+    }
+
+
+def _cache_status(argv: list[str]) -> dict:
+    import stat
+
+    from fs_utils import DATA_ROOT
+
+    parser = Parser(prog="cipher cache", description="Measure file sizes in the current library.")
+    parser.add_argument("action", choices=["status"])
+    parser.parse_args(argv)
+    groups = {key: {"files": 0, "bytes": 0} for key in ("stems", "cache", "analysis", "media", "exports")}
+    skipped = 0
+
+    def inaccessible(error: OSError) -> None:
+        nonlocal skipped
+        skipped += 1
+
+    for folder in ("analysis", "media", "exports"):
+        base = DATA_ROOT / folder
+        if base.is_symlink() or not base.exists():
+            continue
+        for directory, _, names in base.walk(on_error=inaccessible):
+            parts = directory.relative_to(base).parts
+            group = folder
+            if folder == "analysis" and parts:
+                group = {"stems": "stems", "_cache": "cache"}.get(parts[0], folder)
+            for name in names:
+                try:
+                    info = (directory / name).lstat()
+                except OSError as error:
+                    inaccessible(error)
+                    continue
+                if stat.S_ISREG(info.st_mode):
+                    groups[group]["files"] += 1
+                    groups[group]["bytes"] += info.st_size
+    return {
+        "command": "cache",
+        "schema_version": SCHEMA_VERSION,
+        "status": "ok",
+        "groups": groups,
+        "bytes": sum(g["bytes"] for g in groups.values()),
+        "skipped": skipped,
+    }
+
+
 def main(argv: list[str]) -> int:
     try:
-        print(json.dumps(run(arguments(argv)), allow_nan=False))
+        utility = {"models": _models, "doctor": _doctor, "cache": _cache_status}.get(argv[0]) if argv else None
+        result = utility(argv[1:]) if utility else run(arguments(argv))
+        print(json.dumps(result, allow_nan=False))
         return 0
     except ValueError as error:
         code, message = "invalid_request", str(error)
@@ -253,4 +458,5 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    # cmd.exe passes the original %* even after SHIFT.
+    sys.exit(main(sys.argv[2:] if sys.argv[1:2] == ["--cli"] else sys.argv[1:]))

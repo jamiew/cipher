@@ -128,7 +128,9 @@ def test_pack_holds_device_ready_wavs_and_a_matching_zip(library, tmp_path, mode
     assert pack["name"] == "My Pack"
     by_name = {s["name"]: s for s in pack["samples"]}
     assert set(by_name) == {"drum loop 2bar 90bpm", "drum hit"}
-    loop = Path(pack["dir"]) / "Song" / "drum loop 2bar 90bpm.wav"
+    loop = Path(pack["dir"]) / "Song" / "Song - drums loop 2bar 90bpm 2.70-8.10 [x1].wav"
+    hit = by_name["drum hit"]
+    assert (hit["recording_id"], hit["start_sec"], hit["end_sec"]) == ("x1", 2.7, 2.9)
     info = sf.info(str(loop))
     assert (info.samplerate, info.channels, info.subtype) == (48_000, channels, "PCM_16")
     assert info.frames == round(2 * 240 / 90 * 48_000)  # exactly two bars at 90 bpm
@@ -137,13 +139,18 @@ def test_pack_holds_device_ready_wavs_and_a_matching_zip(library, tmp_path, mode
     if channels == 2:
         assert np.abs(y[:, 1]).max() < np.abs(y[:, 0]).max() * 0.7
     with zipfile.ZipFile(tmp_path / "exports" / pack["zip"]) as z:
-        assert sorted(z.namelist()) == ["My Pack/Song/drum hit.wav", "My Pack/Song/drum loop 2bar 90bpm.wav"]
+        assert sorted(z.namelist()) == [
+            "My Pack/Song/Song - drums loop 2bar 90bpm 2.70-8.10 [x1].wav",
+            "My Pack/Song/Song - drums one-shot 2.70-2.90 [x1].wav",
+        ]
 
 
 def test_same_label_twice_gets_numbered(library, tmp_path):
     item = {"song": "song-x1", "file": "drums/oneshots/001.wav"}
     pack = digitakt.build_pack("p", [item, item], "digitakt", library, tmp_path / "exports")
     assert [s["name"] for s in pack["samples"]] == ["drum hit 1", "drum hit 2"]
+    assert all((Path(pack["dir"]) / s["path"]).is_file() for s in pack["samples"])
+    assert len({s["path"] for s in pack["samples"]}) == 2
 
 
 @pytest.mark.parametrize(
@@ -199,7 +206,10 @@ def test_every_chain_slice_line_lands_on_a_zero(library, tmp_path):
         "p", [loop, hit, hit], "digitakt2", library, tmp_path / "exports", chain_hits=True, slices_per_bar=8
     )
     chains = {s["path"]: s for s in pack["samples"] if s["kind"] == "chain"}
-    assert set(chains) == {"Song/drum loop 2bar 90bpm 16 slices.wav", "chains/hit chain 4 slices.wav"}
+    assert set(chains) == {
+        "Song/Song - drums loop 2bar 16 slices 90bpm 2.70-8.10 [x1].wav",
+        "chains/hit chain 4 slices.wav",
+    }
     for path, row in chains.items():
         y, _ = sf.read(str(Path(pack["dir"]) / path), always_2d=True)
         lines = [round(k * len(y) / row["slices"]) for k in range(1, row["slices"])]

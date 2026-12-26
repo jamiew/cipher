@@ -7,22 +7,26 @@ import sys
 from pathlib import Path
 from typing import Any, Literal
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 
-def server(root: Path) -> FastMCP:
+def server(root: Path) -> MCPServer:
     root = root.resolve(strict=True)
     if not root.is_dir():
         raise ValueError("Choose a folder of recordings")
-    app = FastMCP("Cipher")
+    app = MCPServer("Cipher")
 
-    def execute(command: str, source: str, out: str, **options) -> dict:
+    def execute(command: str, source: str, out: str | None = None, **options) -> dict:
         path = (root / source).resolve()
         if Path(source).is_absolute() or not path.is_relative_to(root) or not path.is_file():
-            raise ValueError("Choose a file in the configured folder")
-        if not out or Path(out).name != out or out in {".", ".."} or (root / out).is_symlink() or (root / out).exists():
-            raise ValueError("Choose a new output folder name")
-        payload = {"input": str(path), "out": str(root / out)}
+            raise ToolError("Choose a file in the configured folder")
+        payload = {"input": str(path)}
+        if out is not None:
+            dest = root / out
+            if not out or Path(out).name != out or out in {".", ".."} or dest.is_symlink() or dest.exists():
+                raise ToolError("Choose a new output folder name")
+            payload["out"] = str(dest)
         payload.update({k: v for k, v in options.items() if v is not None})
         # Isolate model logs from the protocol stream and release GPU memory after each job.
         result = subprocess.run(
@@ -35,9 +39,24 @@ def server(root: Path) -> FastMCP:
             try:
                 message = json.loads(result.stderr)["error"]["message"]
             except json.JSONDecodeError as error:
-                raise RuntimeError(f"{command} exited with code {result.returncode}") from error
-            raise ValueError(message)
+                raise ToolError(f"{command} exited with code {result.returncode}") from error
+            raise ToolError(message)
         return json.loads(result.stdout)
+
+    @app.tool()
+    def inspect(source: str) -> dict[str, Any]:
+        """Read an audio file's length and format, or list a MIDI file's tracks. Writes nothing."""
+        return execute("inspect", source)
+
+    @app.tool()
+    def chords(source: str, out: str) -> dict[str, Any]:
+        """Estimate the key and write timed chord changes from a recording."""
+        return execute("chords", source, out)
+
+    @app.tool()
+    def stems(source: str, out: str, only: str | None = None) -> dict[str, Any]:
+        """Separate a recording into WAVs. Omit only for all stems, or list some, e.g. vocals,bass. Takes minutes."""
+        return execute("stems", source, out, only=only)
 
     @app.tool()
     def midi(
