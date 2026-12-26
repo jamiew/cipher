@@ -22,7 +22,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-          # same uv as the Desktop workflow, which shares this cache
+          # the uv the desktop app bundles
           version-file: uv.lock
       - run: sudo apt-get update && sudo apt-get install -y libjpeg-dev zlib1g-dev
       - run: uv sync --locked

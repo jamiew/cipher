@@ -1,13 +1,9 @@
 """The beat grid: beatgrid's exact tempo for steady music, Beat This!'s beats for music that drifts.
 
-Both come from phrase-dj's grid benchmark (1,171 songs against djay Pro's grids, PR #9 there):
-- beatgrid (github.com/tha23rd/beatgrid) fits one exact tempo, or a few: 94-98% of beats within 15 ms
-  of djay's on dance, hip hop and drum & bass, but about half on a live band.
-- Beat This! (github.com/CPJKU/beat_this) places every beat on its own, so it follows a drummer.
-  Its beats land 7.6 ms late and wobble on its 20 ms frames, so they're moved earlier, smoothed,
-  and each bar is held at one tempo.
-We keep beatgrid's grid when 85% of its beats agree with Beat This!'s within 25 ms, else Beat This!'s.
-librosa's tracker, which this replaces, put 1% of beats within 15 ms of djay's.
+beatgrid fits one exact tempo, or a few. Beat This! places every beat on its own, so it follows a
+drummer, but its beats land late and wobble on its 20 ms frames. So they're moved earlier, smoothed,
+and each bar is held at one tempo. We keep beatgrid's grid when most of its beats agree with
+Beat This!'s, else Beat This!'s. Scores and what we tried: docs/beat-grid.md.
 """
 
 from __future__ import annotations

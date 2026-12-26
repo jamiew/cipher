@@ -1,0 +1,59 @@
+# What scan.py searches for. Add a topic when Cipher starts to care about something new.
+#
+# arxiv: phrases looked for in abstracts (sound and audio categories only)
+# tags: Hugging Face model tags
+# phrases: searched on Hacker News, GitHub, X and Reddit
+
+[topics.stems]
+arxiv = ["music source separation", "stem separation", "singing voice separation"]
+tags = ["music-source-separation", "audio-source-separation"]
+phrases = ["music source separation", "stem separation", "roformer"]
+
+[topics.beats]
+arxiv = ["beat tracking", "downbeat", "tempo estimation"]
+tags = ["beat-tracking", "downbeat-tracking"]
+phrases = ["beat tracking", "downbeat detection"]
+
+[topics.harmony]
+arxiv = ["chord recognition", "key estimation", "tonality estimation", "music structure analysis"]
+tags = ["key-detection", "chord-recognition", "music-structure-analysis"]
+phrases = ["chord recognition", "musical key detection", "music structure analysis"]
+
+[topics.midi]
+arxiv = ["music transcription", "drum transcription"]
+tags = ["music-transcription", "audio-to-midi", "drum-transcription"]
+phrases = ["music transcription", "audio to MIDI", "drum transcription"]
+
+[topics.lyrics]
+arxiv = ["lyrics transcription", "lyrics alignment"]
+tags = ["lyrics-transcription", "lyrics-alignment"]
+phrases = ["lyrics transcription", "lyrics alignment"]
+
+[topics.restoration]
+arxiv = ["music restoration", "audio restoration", "audio declipping", "historical recordings"]
+tags = ["audio-restoration", "music-restoration"]
+phrases = ["audio restoration", "music restoration", "vinyl crackle"]
+
+# Projects we use or nearly used. The scan reports new releases, new pushes and archived repos.
+[watch]
+github = [
+    "KimberleyJensen/Mel-Band-Roformer-Vocal-Model",
+    "facebookresearch/demucs",
+    "ZFTurbo/Music-Source-Separation-Training",
+    "CPJKU/beat_this",
+    "CPJKU/explore_this",
+    "tha23rd/beatgrid",
+    "deezer/skey",
+    "kobimusic/dettato",
+    "hidude562/dettato.cpp",
+    "spotify/basic-pitch",
+    "argmaxinc/argmax-oss-swift",
+]
+huggingface = [
+    "KimberleyJSN/melbandroformer",
+    "musetric/skey-onnx",
+    "kobimusic/dettato",
+    "kobimusic/dettato-drums",
+    "facebook/DeFormer",
+    "ssmall256/mlx-audio-separator",
+]

@@ -5,6 +5,8 @@ across all other stems. more_samples.py reuses the candidate finders for its on-
   - bass/guitar/piano/other emit 1/2/4-bar phrases. NO sub-bar slices.
   - vocals emit phrases bounded by silences.
   - every cut at a bar boundary must fall near a real onset.
+
+What we tried before: docs/samples.md.
 """
 
 from __future__ import annotations

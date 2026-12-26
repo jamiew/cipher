@@ -1,5 +1,7 @@
 # Stems and beat grids: what Cipher took from phrase-dj
 
+> **A snapshot from November 2026.** For what Cipher uses today, see [stems](stems.md) and [beat grid](beat-grid.md).
+
 Jamie, with Claude · 2026-11-26 · ideas and benchmarks from phrase-dj's stem bench (PR #7) and [beat grid PR #9](https://github.com/evanroth/phrase-dj/pull/9)
 
 **The short version:** Cipher now splits vocals with Mel-Band RoFormer and everything else with Demucs, and builds its beat grid from beatgrid + Beat This! instead of librosa. Stems are cleaner on every stem, and beats line up with djay Pro's far more often. The costs: separation is slower, and horn-led instrumentals leak into the vocal stem.

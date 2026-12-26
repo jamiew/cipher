@@ -1,4 +1,4 @@
-"""RoFormer vocals, Demucs instruments and a second bass estimate from SCNet."""
+"""RoFormer vocals, Demucs instruments and a second bass estimate from SCNet. Scores and what we tried: docs/stems.md."""
 
 from __future__ import annotations
 

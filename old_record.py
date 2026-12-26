@@ -1,4 +1,5 @@
-"""Old record mode: spot transfers of old records, and take their clicks and hiss off before separation."""
+"""Old record mode: spot transfers of old records, and take their clicks and hiss off before separation.
+Measurements and what we tried: docs/old-records.md."""
 
 from __future__ import annotations
 

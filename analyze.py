@@ -1,4 +1,4 @@
-"""Music analysis pipeline for stems, beat grids, keys, chords and MIDI."""
+"""Music analysis pipeline for stems, beat grids, keys, chords and MIDI. Why each model: docs/README.md."""
 
 import argparse
 import json
@@ -172,7 +172,8 @@ def run_stems(input_path: Path, stems_dir: Path, old: bool = False) -> Path:
 
 
 def detect_key(y: np.ndarray, sr: int) -> dict:
-    """S-KEY on the whole recording, or chroma profiles without the weights."""
+    """S-KEY on the whole recording, or chroma profiles without the weights.
+    The two put `confidence` on different scales (docs/key-and-chords.md)."""
     peak = max(float(y.max()), -float(y.min()))
     weights = None
     if sr == SR and len(y) >= sr and peak > 0:
@@ -359,7 +360,7 @@ PITCHED_STEMS = ("bass", "guitar", "piano", "other", "vocals")
 
 
 def run_basic_pitch(stem_dir: Path, out_dir: Path, bpm: float) -> list[Path]:
-    """Polyphonic transcription of each pitched Demucs stem to MIDI."""
+    """Polyphonic transcription of each pitched stem to MIDI."""
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     missing: list[tuple[str, Path, Path]] = []
@@ -900,7 +901,7 @@ def render_report(
             return "basic-pitch"
         if name == "mix_dettato.mid":
             return "dettato"
-        if name.endswith("_muscriptor.mid"):
+        if name.endswith("_muscriptor.mid"):  # reports made before Dettato
             return "muscriptor"
         return "pyin" if name == "bass.mid" else "midi"
 

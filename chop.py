@@ -102,7 +102,7 @@ def _compute_song_gain(stems: dict[str, np.ndarray], sr: int) -> tuple[float, fl
     return gain=1.0."""
     if not stems:
         return 1.0, -120.0, 0.0, False
-    # all stems are same length & sr from demucs; sum into a mono mix
+    # all stems have the same length and rate; sum into a mono mix
     length = min(s.shape[0] for s in stems.values())
     mix = np.zeros(length, dtype=np.float32)
     for s in stems.values():
@@ -627,8 +627,8 @@ def chop_stems(stem_dir: Path, out_dir: Path, beat_times: list[float], analysis:
 def _cli():
     import argparse
 
-    ap = argparse.ArgumentParser(description="Cut the curated sample set from demucs stems.")
-    ap.add_argument("stem_dir", help="dir with bass.wav, drums.wav, etc. (a demucs output folder)")
+    ap = argparse.ArgumentParser(description="Cut the curated sample set from a song's stems.")
+    ap.add_argument("stem_dir", help="dir with bass.wav, drums.wav, etc. (a stems folder)")
     ap.add_argument("beats_txt", help="path to beats.txt (one float per line)")
     ap.add_argument("out_dir", help="samples dir to (re)build")
     ap.add_argument(
