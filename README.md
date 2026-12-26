@@ -148,7 +148,7 @@ On macOS the toolbar sits in the title bar next to the traffic lights, follows l
 
 - It keeps its library in `~/Library/Application Support/Cipher` on macOS, `%LOCALAPPDATA%\Cipher` on Windows and `~/.local/share/Cipher` on Linux. Set `CIPHER_HOME` to use another folder, such as this repo.
 - The Mac build is only ad-hoc signed, so macOS blocks it the first time. Allow it under System Settings → Privacy & Security.
-- CI builds and smoke-tests all three on every push. To release, bump `version` in `pyproject.toml` and push a matching tag, such as `v0.2.0`. CI attaches the builds to a draft release for you to publish.
+- To release, bump `version` in `pyproject.toml` and push a matching tag, such as `v0.2.0`. CI builds all three and attaches them to a draft release. It doesn't test them, so open a build before you publish. Add `--smoke` to its launcher for a quick check that opens the window and quits.
 
 ## Digitakt packs
 

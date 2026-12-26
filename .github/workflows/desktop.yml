@@ -1,16 +1,13 @@
 name: Desktop
 
-# Builds the desktop app on each OS, runs the tests there, and launches the
-# built app once (--smoke) to check its first-run install and window.
-# Pushing a v* tag also attaches the builds to a draft GitHub release.
-# Builds are only uploaded as artifacts for tags and manual runs, and expire
-# after 7 days, so ordinary pushes don't fill the account's artifact storage.
+# Builds the desktop app on each OS. Pushing a v* tag attaches the builds to a
+# draft GitHub release. Runs only for tags and by hand, because Mac and Windows
+# runners are expensive. Nothing here opens the app, so try a build before you
+# publish the draft.
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -21,13 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            launcher: dist/macos/Cipher.app/Contents/MacOS/Cipher
-          - os: windows-latest
-            launcher: dist/windows/Cipher/Cipher.cmd
-          - os: ubuntu-latest
-            launcher: dist/linux/Cipher/cipher
+        os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -35,9 +26,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-          # the uv the app bundles (from uv.lock). Another uv version keeps its
-          # own cache, so the smoke test would download every wheel a second
-          # time and fill the Linux runner's disk.
+          # the uv the app bundles
           version-file: uv.lock
       - name: Install Pillow build libraries
         if: runner.os == 'Windows'
@@ -57,24 +46,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libjpeg-dev zlib1g-dev
       - run: uv sync --locked
-      - run: uv run pytest
-        env:
-          # Windows defaults to cp1252 text files. The launchers set this
-          # themselves, so the smoke test below runs without it.
-          PYTHONUTF8: "1"
       - run: uv run python packaging/build.py
-      - name: Smoke test the built app
-        shell: bash
-        env:
-          CIPHER_HOME: ${{ runner.temp }}/cipher-home
-        run: |
-          status=0
-          ${{ matrix.launcher }} --cli --help --json | jq -e '.commands.midi.example'
-          ${{ matrix.launcher }} --smoke || status=$?
-          cat "$CIPHER_HOME/cipher.log" 2>/dev/null || true
-          exit $status
       - uses: actions/upload-artifact@v7
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
           name: cipher-${{ matrix.os }}
           path: |
