@@ -1834,7 +1834,7 @@ function spCardHtml(i) {
     + '<button type="button" class="sp-star" data-i="' + i + '" aria-pressed="false" title="Star (S)" aria-label="Star ' + spEsc(label) + '" hidden>☆</button>'
     + '<button type="button" class="sp-drop" data-i="' + i + '" title="Drop (X)" aria-label="Drop ' + spEsc(label) + '" hidden>✕</button>'
     + '<button type="button" class="sp-more" data-i="' + i + '" title="cut more samples that sound like this one">Similar</button>'
-    + '<a class="sp-dl" href="' + spEsc(s.url) + '" download title="download wav">WAV</a></span></div>'
+    + '<a class="sp-dl" href="' + spEsc(s.url) + '" download="' + spEsc(s.filename) + '" title="download wav">WAV</a></span></div>'
     + '</div>';
 }
 const spGroupHtml = (stem, n) => '<div class="sp-group" data-stem="' + spEsc(stem) + '"><h3 class="sp-group-h">' + spEsc(stem)
@@ -1959,7 +1959,7 @@ async function spInsert(files) {
   for (const file of files) {
     const r = mine.get(file);
     if (!r || have.has(file)) continue;
-    const s = { file, url: 'samples/' + file, stem: r.stem, mode: r.mode,
+    const s = { file, url: 'samples/' + file, filename: r.filename, stem: r.stem, mode: r.mode,
       start: Math.round((r.start_sec || 0) * 1000) / 1000, dur: Math.round((r.dur_sec || 0) * 1000) / 1000,
       bars: r.bars ?? null, beats: r.beats ?? null, origin: r.origin || 'curated', like_of: r.like_of || null,
       generation: r.generation || 1, recut_of: r.recut_of || null, note: r.note || null };

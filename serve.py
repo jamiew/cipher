@@ -1276,7 +1276,10 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
 
 def _aggregate_samples() -> dict:
     """Walk analysis/*/samples/index.json and collect every sample row into one list.
-    Each row gets `song_slug` + a serveable `audio_url` so the browser can preview directly."""
+    Each row gets `song_slug` + a serveable `audio_url` so the browser can preview directly,
+    and the `filename` it downloads as."""
+    import names  # lazy: pulls in librosa
+
     rows: list[dict] = []
     saved = marks.load(ROOT / "analysis")
     for idx_path in sorted((ROOT / "analysis").glob("*/samples/index.json")):
@@ -1286,6 +1289,7 @@ def _aggregate_samples() -> dict:
         except Exception:
             continue
         samples = data.get("samples", [])
+        song = names.load_song(ROOT / "analysis", song_slug)
         for e in samples:
             # one malformed row must not 500 the whole list
             if not isinstance(e, dict) or not isinstance(e.get("file"), str):
@@ -1293,6 +1297,7 @@ def _aggregate_samples() -> dict:
             row = dict(e)
             row["song_slug"] = song_slug
             row["audio_url"] = f"/analysis/{song_slug}/samples/{e['file']}"
+            row["filename"] = names.library_file(song, e)
             # your edits ride along; the original row is untouched
             mark = saved.get(marks.key(song_slug, e["file"]), {})
             row["star"] = bool(mark.get("star"))
@@ -1819,9 +1824,6 @@ function refresh() {
 function rowHtml(r) {
   const widthScore = Math.max(2, Math.round((r.score||0) * 40));
   const title = esc(songTitle(r.song_slug)), stemName = esc(human(r.stem)), name = `${title} ${stemName}`, on = isPlaying(r._i);
-  // download filename: <song>_<stem>_<mode>_<basename> keeps it identifiable on disk
-  const base = (r.file||'').split('/').pop();
-  const dlName = esc(`${r.song_slug}_${r.stem||'x'}_${r.mode||'x'}_${base}`);
   const trimmed = r.trim ? `<span class="tag" title="Trimmed. The original is ${num(r.dur_sec)} s.">trimmed</span>` : '';
   return `<tr data-i="${r._i}"${SEL === r._i ? ' class="sel" aria-current="true"' : ''}>
     <td class="c-ctl"><button type="button" class="preview${on ? ' playing' : ''}" data-play="${r._i}" aria-pressed="${on}" aria-label="Play ${name}">▶</button><button type="button" class="star${r.star ? ' on' : ''}" data-star="${r._i}" aria-pressed="${!!r.star}" title="Star (S)" aria-label="Star ${name}">${r.star ? '★' : '☆'}</button><button type="button" class="star drop" data-drop="${r._i}" title="${r.dropped ? 'Restore (X)' : 'Drop (X)'}" aria-label="${r.dropped ? 'Restore' : 'Drop'} ${name}">${r.dropped ? '↺' : '✕'}</button></td>
@@ -1838,7 +1840,7 @@ function rowHtml(r) {
     <td class="num c-tail">${num(r.tail_quality)}</td>
     <td class="num c-nov">${num(r.novelty)}</td>
     <td class="num c-sim">${r.dup_cluster_size||''}</td>
-    <td class="c-act"><a class="icon-btn" href="${esc(songLink(r))}" title="Open in song" aria-label="Open ${name} in its song">↗</a><a class="icon-btn" href="${esc(r.audio_url)}" download="${dlName}" title="Download" aria-label="Download ${name}">⬇</a><button type="button" class="icon-btn" data-info="${r._i}" title="Details" aria-label="Details for ${name}" aria-haspopup="dialog">ⓘ</button></td>
+    <td class="c-act"><a class="icon-btn" href="${esc(songLink(r))}" title="Open in song" aria-label="Open ${name} in its song">↗</a><a class="icon-btn" href="${esc(r.audio_url)}" download="${esc(r.filename)}" title="Download" aria-label="Download ${name}">⬇</a><button type="button" class="icon-btn" data-info="${r._i}" title="Details" aria-label="Details for ${name}" aria-haspopup="dialog">ⓘ</button></td>
   </tr>`;
 }
 const rowEl = i => $('tb').querySelector(`tr[data-i="${i}"]`);
@@ -2320,10 +2322,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def _get_chain_wav(self) -> None:
         """?song=&file=&model=: the sample as a Digitakt Slice machine file, from its saved
-        trim and chain, as a download named like "drum loop 1bar 129bpm chain 16 slices.wav"."""
+        trim and chain, as a download with its full name (see names.py)."""
         import soundfile as sf
 
         import digitakt  # lazy: pulls in librosa
+        import names
 
         q = parse_qs(urlsplit(self.path).query)
         model = q.get("model", ["digitakt2"])[0]
@@ -2342,10 +2345,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         buf = io.BytesIO()
         sf.write(buf, y, digitakt.SR, format="WAV", subtype="PCM_16")
         body = buf.getvalue()
-        name = f"{digitakt.label(sample, digitakt.loop_plan(sample))} chain {n} slices.wav"
+        song = names.load_song(ROOT / "analysis", sample["song"])
+        name = f"{names.sample_name(song, sample, bool(digitakt.loop_plan(sample)), f'chain {n} slices')}.wav"
+        plain = name.encode("ascii", "ignore").decode()  # headers are Latin-1, so other alphabets go in filename*
         self.send_response(200)
         self.send_header("Content-Type", "audio/wav")
-        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.send_header(
+            "Content-Disposition", f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
+        )
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

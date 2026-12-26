@@ -252,7 +252,11 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
         summary = json.loads((folder / "analysis.json").read_text(encoding="utf-8"))
         index = folder / "samples" / "index.json"
         rows = json.loads(index.read_text(encoding="utf-8"))["samples"] if index.exists() else []
+        import names
+
+        song = names.load_song(folder.parent, folder.name)
         for row in rows:
+            row["filename"] = names.library_file(song, row)
             row["source"] = str(source)
             row["path"] = (index.parent / row["file"]).relative_to(out).as_posix()
         return {

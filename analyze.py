@@ -19,6 +19,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pretty_midi
 
+import names
 import old_record
 import runtime_env  # noqa: F401  # configure caches before third-party imports
 import separate
@@ -744,6 +745,7 @@ def render_report(
     miss actually requires it. This keeps HMR rebuilds fast — template-only edits
     skip librosa.load entirely when ws_cache.json and the plot pngs are fresh."""
     t_render_start = time.perf_counter()
+    song = names.load_song(out.parent, out.name)
     duration = summary["duration_sec"]
     plots = out / "plots"
     plots.mkdir(exist_ok=True)
@@ -893,7 +895,7 @@ def render_report(
             f'<td class="midi-engine">{engine}</td>'
             f'<td class="midi-notes">{notes_str}</td>'
             # break long file names after an underscore, not mid-word, on narrow screens
-            f'<td><a href="midi/{m.name}" download>&#10515;&nbsp;{m.name.replace("_", "_<wbr>")}</a></td></tr>'
+            f'<td><a href="midi/{m.name}" download="{escape(names.track_name(song, f"{track} {engine} MIDI"))}.mid">&#10515;&nbsp;{m.name.replace("_", "_<wbr>")}</a></td></tr>'
         )
         if pm is not None and multitrack:
             insts = sorted(pm.instruments, key=lambda i: -len(i.notes))
@@ -1010,6 +1012,7 @@ def render_report(
                 {
                     "file": s["file"],
                     "url": f"samples/{s['file']}",
+                    "filename": names.library_file(song, s),
                     "stem": s["stem"],
                     "mode": s["mode"],
                     "start": round(float(s.get("start_sec", 0)), 3),
@@ -1069,7 +1072,7 @@ def render_report(
         f'<div class="stem-ws" id="ws-stem-{s["name"]}"></div>'
         f'<div class="stem-time" id="time-stem-{s["name"]}">0:00</div>'
         f'<div class="stem-acts">'
-        f'<a class="icon-btn" href="{s["url"]}" download title="Download {s["name"].capitalize()} as WAV" aria-label="Download {s["name"]} as WAV">{dl_icon}</a>'
+        f'<a class="icon-btn" href="{s["url"]}" download="{escape(names.track_name(song, f"{s['name']} stem"))}.wav" title="Download {s["name"].capitalize()} as WAV" aria-label="Download {s["name"]} as WAV">{dl_icon}</a>'
         f"{'' if s['name'] == 'crackle' else _stem_menu(s['name'], more_icon)}"
         f"</div>"
         f"</div>\n"
@@ -1299,8 +1302,9 @@ def render_report_from_cache(out: Path) -> str | None:
     return (out / "report.html").read_text()
 
 
-def download_youtube(url: str, target_dir: Path) -> Path:
-    """Download audio from a YouTube (or other yt-dlp-supported) URL into target_dir. Returns the resulting file path."""
+def download_youtube(url: str, target_dir: Path) -> tuple[Path, str]:
+    """Download audio from a YouTube (or other yt-dlp-supported) URL into target_dir. Returns the
+    resulting file path and the main artist the upload credits ("" when it doesn't say)."""
     target_dir.mkdir(parents=True, exist_ok=True)
     # use yt-dlp via its CLI for consistent behavior with --print after-download
     template = str(target_dir / "%(title)s [%(id)s].%(ext)s")
@@ -1320,7 +1324,7 @@ def download_youtube(url: str, target_dir: Path) -> Path:
                 "-o",
                 template,
                 "--print",
-                "after_move:filepath",
+                "after_move:%(filepath)s\t%(artists.0|)s",
                 "--no-simulate",
                 url,
             ],
@@ -1334,7 +1338,8 @@ def download_youtube(url: str, target_dir: Path) -> Path:
     lines = [ln for ln in result.stdout.strip().splitlines() if ln.strip()]
     if not lines:
         sys.exit(f"yt-dlp printed no output path for {url}")
-    return Path(lines[-1]).resolve()
+    path, _, performer = lines[-1].partition("\t")
+    return Path(path).resolve(), performer.strip()
 
 
 def _youtube_id(name: str) -> str | None:
@@ -1451,10 +1456,10 @@ def main(input_path: str, profile: str = "standard", old: bool = False):
     if input_path.startswith(("http://", "https://")):
         emit("download", 3, "Downloading the YouTube audio")
         print(f"→ downloading: {input_path}")
-        src = download_youtube(input_path, DATA_ROOT / "media")
+        src, performer = download_youtube(input_path, DATA_ROOT / "media")
         print(f"→ saved: {src.name}")
     else:
-        src = Path(input_path).resolve()
+        src, performer = Path(input_path).resolve(), ""
     if not src.exists():
         sys.exit(f"file not found: {src}")
     slug = slugify(src.name)
@@ -1550,6 +1555,8 @@ def main(input_path: str, profile: str = "standard", old: bool = False):
     # summary
     summary = {
         "input": str(src),
+        # Analyze Again starts from the local file, so keep what the download said
+        "performer": performer or names.load_song(out.parent, slug).performer,
         "duration_sec": duration,
         "key": key_info,
         "bpm": tempo_info["bpm"],
