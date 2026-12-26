@@ -43,6 +43,18 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 - **quick** skips both.
 - **full** adds [Dettato](https://github.com/kobimusic/dettato). Download `mix_dettato.mid` from the report’s MIDI section for separate instrument and drum tracks at the detected tempo. Notes keep their original timing.
 
+## File names
+
+Every sample you download or export is named so you can trace it back to its recording:
+
+`{performer} - {title} - {stem} {loop|one-shot|phrase} {bars}bar {bpm}bpm {key} {start}-{end} [{recording id}].wav`
+
+For example, `Bob Dylan - Lay, Lady, Lay - drums loop 2bar 89bpm Amaj 61.30-66.69 [abcDEF12345].wav`. Start and end are seconds in the original recording. A one-shot shows its note instead of bars. Anything Cipher doesn't know is left out.
+
+- The recording ID is the YouTube ID, or a one-word ID with a digit in brackets at the end of your own file's name, like `Song [DAHR-1234].mp3`. For your own files, put `Performer - Title` in the name too.
+- Stem and MIDI downloads follow the same pattern without a time range.
+- Files inside `analysis/` keep short names, because saved stars and trims point at them. In `./cipher analyze` output, each sample's `filename` is its full name.
+
 ## Inspect a recording or MIDI file
 
 `./cipher inspect song.wav` reads the header for duration in seconds, sample rate and channels. It supports formats readable by libsndfile, not video. `./cipher inspect song.mid` lists track numbers you can pass to `midi --tracks`. Neither runs a model or creates files. The JSON response has `out: null` and one entry in `samples`. Use each command's `required` list in `./cipher --help --json` rather than the legacy top-level export defaults.
@@ -143,11 +155,12 @@ On macOS the toolbar sits in the title bar next to the traffic lights, follows l
 Pick samples, choose Digitakt or Digitakt II, and click **Build pack**. You get a folder per song in `exports/<pack>/` and a zip you can drag into Elektron Transfer.
 
 - Files are 48 kHz, 16-bit and normalized to -1 dBFS. They're mono for Digitakt and stereo for Digitakt II.
-- Steady bar-length phrases become loops. Each bar is stretched onto the song's whole-number BPM and cut to the exact length, with names like `drum loop 2bar 89bpm`. Everything else keeps a plain name, like `drum hit` or `vocal phrase`.
+- Steady bar-length phrases become loops. Each bar is stretched onto the song's whole-number BPM and cut to the exact length, with short names like `drum loop 2bar 89bpm`. Everything else keeps a plain short name, like `drum hit` or `vocal phrase`.
 - Trims apply. **Add starred** picks everything you starred.
-- For the Slice machine, **Chain the hits** puts up to 64 one-shots in `chains/hit chain 16 slices.wav`. **Slice loops** adds a copy of each loop named like `drum loop 2bar 89bpm 32 slices`. On the Digitakt, load the file into a Slice track and set GRID to the number in its name.
-- A sample with its own chain from the trim bar also gets `<label> chain 16 slices.wav`. Cue pieces each start their own equal slice, padded with silence, so GRID still lines up.
-- **Send to Digitakt** uploads the pack to `+Drive/cipher/<pack>/` over USB. It needs `brew install elektroid` and the Digitakt plugged in. Close Elektron Transfer first, since both can't use the USB port at once.
+- For the Slice machine, **Chain the hits** puts up to 64 one-shots in `chains/hit chain 16 slices.wav`. **Slice loops** adds a copy of each loop with `32 slices` in its name. On the Digitakt, load the file into a Slice track and set GRID to the number in its name.
+- A sample with its own chain from the trim bar also gets a copy with `chain 16 slices` in its name. Cue pieces each start their own equal slice, padded with silence, so GRID still lines up.
+- Files get their full [names](#file-names). `pack.json` also lists each file's recording ID, exact start and end, and short name.
+- **Send to Digitakt** uploads the pack to `+Drive/cipher/<pack>/` over USB, under the short names so they stay readable on the device. It needs `brew install elektroid` and the Digitakt plugged in. Close Elektron Transfer first, since both can't use the USB port at once.
 - Sends skip files the Digitakt already has unchanged. Click **Send all again** to send everything anyway, for example after deleting files on the device. **Send to Digitakt** in a sample's trim bar (or T) sends just that sample to `+Drive/cipher/singles/<song>/`.
 
 The project `.mcp.json` also loads the optional Digitakt and Digitone servers in MCP clients. It uses a local checkout at `$HOME/dev/mcp/digitakt-midi-mcp`; adjust that path if yours lives elsewhere. Neither device needs to be plugged in for the servers to start, and Cipher's app and web server stay independent of them. In OMP, run `/mcp reload` after adding the configuration, or `/mcp reconnect digitakt` after plugging in the device. These servers target the original machines, not Digitakt II or Digitone II.
