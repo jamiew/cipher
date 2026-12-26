@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 import soundfile as sf
 
+import old_record
 from model_cache import optional_weights
 
 STEM_NAMES = ("drums", "bass", "vocals", "guitar", "piano", "other")
@@ -103,8 +104,8 @@ def roformer_vocals(mix: np.ndarray) -> np.ndarray:
     return out[:, lead : lead + n] / np.maximum(weight[lead : lead + n], 1e-6)
 
 
-def decode(path: Path) -> np.ndarray:
-    """Any audio or video file as (2, n) float32 at 44.1 kHz."""
+def decode(path: Path, start: float = 0, seconds: float | None = None) -> np.ndarray:
+    """Any audio or video file, or part of one, as (2, n) float32 at 44.1 kHz."""
     import imageio_ffmpeg
 
     proc = subprocess.run(
@@ -113,6 +114,9 @@ def decode(path: Path) -> np.ndarray:
             "-v",
             "error",
             "-nostdin",
+            "-ss",
+            str(start),
+            *(("-t", str(seconds)) if seconds else ()),
             "-i",
             str(path),
             "-vn",
@@ -227,17 +231,23 @@ def split(mix: np.ndarray, work: Path, *, refine_bass: bool = True) -> tuple[dic
     return stems, seconds
 
 
-def separate(src: Path, dest: Path, only: tuple[str, ...] = STEM_NAMES) -> dict:
-    """Write selected stems as 16-bit WAVs, scaling down only those that would clip."""
+def separate(src: Path, dest: Path, only: tuple[str, ...] = STEM_NAMES, old: bool = False) -> dict:
+    """Write selected stems as 16-bit WAVs, scaling down only those that would clip.
+    `old` cleans the recording first and saves what came off as crackle.wav."""
     mix = decode(src)
+    crackle = None
+    if old:
+        mix, crackle = old_record.clean(mix)
     if only == ("vocals",):
         start = time.perf_counter()
         stems = {"vocals": roformer_vocals(mix)}
         seconds = {"vocals": time.perf_counter() - start}
     else:
         stems, seconds = split(mix, dest / ".work", refine_bass="bass" in only or "other" in only)
-    for k in only:
-        v = stems[k]
+    written = {k: stems[k] for k in only}
+    if crackle is not None:
+        written["crackle"] = crackle
+    for k, v in written.items():
         peak = float(np.abs(v).max()) if v.size else 0.0
         sf.write(dest / f"{k}.wav", (v / peak if peak > 1.0 else v).T, SR, subtype="PCM_16")
     return {"seconds": seconds}
@@ -254,7 +264,8 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("dest", type=Path)
     parser.add_argument("stems", nargs="+", choices=STEM_NAMES)
+    parser.add_argument("--old-record", action="store_true")
     args = parser.parse_args()
     if any(args.dest.iterdir()):
         parser.error("Choose an empty output directory")
-    separate(args.source, args.dest, tuple(args.stems))
+    separate(args.source, args.dest, tuple(args.stems), args.old_record)

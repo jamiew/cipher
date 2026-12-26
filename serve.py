@@ -128,7 +128,7 @@ def _library_inputs() -> set[Path]:
     return {Path(s["input"]).resolve() for s in list_songs() if s["input"]}
 
 
-def _queue_job(src: str, is_url: bool, profile: str) -> str:
+def _queue_job(src: str, is_url: bool, profile: str, old_record: bool = False) -> str:
     """Start a detached analysis job for a validated source and return its id.
     A source that is already running returns that job instead of a second one."""
     source_key = _source_key(src)
@@ -146,6 +146,7 @@ def _queue_job(src: str, is_url: bool, profile: str) -> str:
         "src": src,
         "is_url": is_url,
         "profile": profile,
+        "old_record": old_record,
         "source_key": source_key,
         "status": "queued",
         "log": str(log_path),
@@ -370,6 +371,7 @@ def _song_meta(slug_dir: Path, aj: Path) -> dict:
         "report": f"analysis/{slug_dir.name}/report.html",
         "cover": f"analysis/{slug_dir.name}/{cover}" if cover else None,
         "mtime": aj.stat().st_mtime,
+        "old_record": bool(data.get("old_record")),
         "has_samples": (slug_dir / "samples").exists(),
         "has_lyrics": (slug_dir / "lyrics.json").exists(),
     }
@@ -576,7 +578,7 @@ def render_job_log(job: dict) -> str:
 <div class="bar-row">
   <div class="progress" id="progress" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><span id="bar"></span></div>
   <button type="button" class="push" id="cancel" hidden>Cancel</button>
-  <form method="POST" action="/analyze" id="retry" hidden><input type="hidden" name="{retry_field}" value="{html.escape(retry_value, quote=True)}"><button type="submit" class="push">Try Again</button></form>
+  <form method="POST" action="/analyze" id="retry" hidden><input type="hidden" name="{retry_field}" value="{html.escape(retry_value, quote=True)}">{OLD_RECORD_FIELD if job.get("old_record") else ""}<button type="submit" class="push">Try Again</button></form>
 </div>
 <div class="status"><span id="msg"></span><span id="elapsed"></span></div>
 <ol class="stages" id="stages"></ol>
@@ -780,6 +782,9 @@ def _songs_label(n: int) -> str:
     return f"{n} song{'s' if n != 1 else ''}"
 
 
+# keeps old record mode on when a song or a failed job runs again
+OLD_RECORD_FIELD = '<input type="hidden" name="old_record" value="1">'
+
 # "Analyze again" glyph over a song's artwork: a clockwise arrow
 _REANALYZE_ICON = (
     '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" '
@@ -830,6 +835,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
                 f'data-confirm-message="This cuts a fresh set of samples. Starred, trimmed and chained samples '
                 f'are kept as the older version, and each starred one gets a new version too." data-confirm-ok="Analyze">'
                 f'<input type="hidden" name="src" value="{html.escape(s["input"], quote=True)}">'
+                f"{OLD_RECORD_FIELD if s['old_record'] else ''}"
                 f'<button type="submit" title="Analyze Again" aria-label="Analyze again">{_REANALYZE_ICON}</button>'
                 f"</form>"
             )
@@ -958,6 +964,8 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
   }}
   .new-form .drop-row{{display:flex;align-items:center;gap:10px;margin-top:10px;padding:8px 10px;border:1px dashed var(--rule);border-radius:8px;color:var(--ink-soft);font-size:12px}}
   .new-form .drop-row .or{{flex:1}}
+  .new-form .old-rec{{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}}
+  .new-form .old-rec input{{margin:0;accent-color:var(--accent)}}
   .new-form select{{margin-left:auto;font:13px var(--ui);height:24px;padding:0 6px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:6px}}
   .new-form .file-pick{{font:13px/22px var(--ui);height:24px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);padding:0 10px;border-radius:6px;cursor:pointer;white-space:nowrap;box-shadow:0 1px 1px rgba(0,0,0,0.05)}}
   .new-form .file-pick:hover{{background:var(--paper-3)}}
@@ -1065,6 +1073,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
       <option value="quick">Quick</option>
       <option value="full">Full</option>
     </select>
+    <label class="old-rec" title="Takes off clicks and hiss before splitting the stems, and saves them as a Crackle stem"><input type="checkbox" name="old_record" value="1"> Old record</label>
   </div>
   <div class="upload-status" role="status" hidden></div>
 </form>
@@ -1126,11 +1135,12 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
   const status = form.querySelector('.upload-status');
   async function upload(file) {{
     const profile = form.querySelector('select[name=profile]').value;
+    const old = form.querySelector('input[name=old_record]').checked ? '&old_record=1' : '';
     status.hidden = false;
     status.textContent = 'Uploading ' + file.name + '…';
     form.classList.add('busy');
     try {{
-      const r = await fetch('/upload?name=' + encodeURIComponent(file.name) + '&profile=' + encodeURIComponent(profile),
+      const r = await fetch('/upload?name=' + encodeURIComponent(file.name) + '&profile=' + encodeURIComponent(profile) + old,
                             {{method: 'POST', body: file}});
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || r.statusText);
@@ -2826,7 +2836,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except ValueError as exc:
             self.send_error(400, str(exc))
             return
-        self._redirect_to_job(_queue_job(src, is_url, profile))
+        self._redirect_to_job(_queue_job(src, is_url, profile, params.get("old_record") == ["1"]))
 
     def _redirect_to_job(self, jid: str) -> None:
         self.send_response(303)
@@ -2883,7 +2893,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         os.replace(tmp, dest)
         print(f"  [upload] {dest.name} ({length / 1e6:.1f} MB)")
-        self._send_json(200, {"job": f"/jobs/{_queue_job(str(dest.resolve()), False, profile)}"})
+        jid = _queue_job(str(dest.resolve()), False, profile, qs.get("old_record") == ["1"])
+        self._send_json(200, {"job": f"/jobs/{jid}"})
 
     def _post_more_samples(self, body: str) -> None:
         """Cut more samples for one song (see more_samples.py). Runs in the request, one at a

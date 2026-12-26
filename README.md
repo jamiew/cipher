@@ -43,6 +43,17 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 - **quick** skips both.
 - **full** adds [Dettato](https://github.com/kobimusic/dettato). Download `mix_dettato.mid` from the report’s MIDI section for separate instrument and drum tracks at the detected tempo. Notes keep their original timing.
 
+### Old records
+
+Tick **Old record** next to the link box or on a song's page, or pass `--old-record`. Cipher takes off clicks and hiss before separating, so they don't end up in the drum stem. What it took off becomes a Crackle stem, so you can mix it back in. When a recording sounds like an old transfer, the song's page suggests the mode. It never turns on by itself.
+
+```bash
+./cipher inspect transfer.mp3                                # look for "old_record_likely": true
+./cipher stems transfer.mp3 --old-record --out parts         # six stems plus crackle.wav
+./cipher analyze transfer.mp3 --old-record --out session     # full report and samples
+echo '{"input":"transfer.mp3","out":"parts","only":"drums","old_record":true}' | ./cipher stems --json -
+```
+
 ## File names
 
 Every sample you download or export is named so you can trace it back to its recording:
@@ -57,7 +68,7 @@ For example, `Bob Dylan - Lay, Lady, Lay - drums loop 2bar 89bpm Amaj 61.30-66.6
 
 ## Inspect a recording or MIDI file
 
-`./cipher inspect song.wav` reads the header for duration in seconds, sample rate and channels. It supports formats readable by libsndfile, not video. `./cipher inspect song.mid` lists track numbers you can pass to `midi --tracks`. Neither runs a model or creates files. The JSON response has `out: null` and one entry in `samples`. Use each command's `required` list in `./cipher --help --json` rather than the legacy top-level export defaults.
+`./cipher inspect song.wav` reads the header for duration in seconds, sample rate and channels, and listens to a minute of it to set `old_record_likely`. It supports formats readable by libsndfile, not video. `./cipher inspect song.mid` lists track numbers you can pass to `midi --tracks`. Neither runs a model or creates files. The JSON response has `out: null` and one entry in `samples`. Use each command's `required` list in `./cipher --help --json` rather than the legacy top-level export defaults.
 
 ## Key and chord changes
 

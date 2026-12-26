@@ -272,7 +272,11 @@
     overflow: hidden; overflow-wrap: anywhere;
   }
   .mast-sub { margin: 4px 0 0; font-size: 13px; line-height: 1.3; color: var(--ink-soft); }
-  .mast-actions { margin: 12px 0 0; }
+  .mast-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 12px 0 0; }
+  .old-rec { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ink-soft); }
+  .old-rec input { margin: 0; accent-color: var(--accent); }
+  .old-hint { flex-basis: 100%; margin: 2px 0 0; font-size: 13px; color: var(--ink-soft); }
+  .old-hint b { color: var(--ink); font-weight: 600; }
   /* macOS push button */
   .push-btn {
     font-family: var(--font-ui); font-size: 13px; font-weight: 400; line-height: 1;
@@ -944,6 +948,8 @@
     <form class="mast-actions" method="POST" action="/analyze" data-confirm="Analyze this song again?" data-confirm-message="This takes a few minutes and cuts a fresh set of samples. Starred, trimmed and chained samples are kept as the older version, and each starred one gets a new version too. Other samples you dug or cut more of are replaced." data-confirm-ok="Analyze">
       <input type="hidden" name="src" value="@@reanalyze_src_attr@@">
       <button type="submit" class="push-btn">Analyze Again</button>
+      <label class="old-rec" title="Takes off clicks and hiss before splitting the stems, and saves them as a Crackle stem"><input type="checkbox" name="old_record" value="1" @@old_record_checked@@> Old record</label>
+      @@old_record_hint@@
     </form>
   </div>
 </header>
