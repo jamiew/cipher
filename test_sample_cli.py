@@ -134,6 +134,22 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
         assert arguments([name, "--json", str(request)]) == args
 
 
+def test_batch_keeps_successes_and_continues_after_errors(tmp_path, capsys):
+    src = tmp_path / "hit.wav"
+    sf.write(src, np.ones(2400) * 0.1, 48000)
+    first = tmp_path / "one"
+    last = tmp_path / "two"
+    job = {"command": "repair", "input": str(src), "out": str(first), "hit": True}
+    jobs = [job, job, {"command": "batch"}, {**job, "input": str(first / src.name), "out": str(last)}]
+    path = tmp_path / "batch.json"
+    path.write_text(json.dumps(jobs))
+    assert main(["batch", "--json", str(path)]) == 1
+    results = json.loads(capsys.readouterr().err)["results"]
+    assert [r["status"] for r in results] == ["ok", "error", "error", "ok"]
+    assert results[1]["error"]["code"] == "io_error"
+    assert (last / src.name).is_file()
+
+
 def test_machine_help_describes_json_value_types_and_choices(capsys):
     with pytest.raises(SystemExit):
         main(["--help", "--json"])
@@ -220,6 +236,26 @@ def test_storage_counts_stems_separately_and_skips_links(tmp_path, monkeypatch, 
     assert result["groups"]["media"]["bytes"] == 0
     assert result["groups"]["analysis"] == {"bytes": 3, "files": 1}
     assert result["groups"]["stems"]["bytes"] == result["groups"]["cache"]["bytes"] == 3
+
+
+def test_batch_skips_jobs_that_would_read_a_failed_jobs_old_files(tmp_path, capsys):
+    src = tmp_path / "hit.wav"
+    stale = tmp_path / "clean"
+    stale.mkdir()
+    for path in (src, stale / src.name):
+        sf.write(path, np.ones(2400) * 0.1, 48000)
+    jobs = [
+        {"command": "repair", "input": str(src), "out": str(stale), "hit": True},
+        {"command": "repair", "input": str(stale / src.name), "out": str(tmp_path / "next"), "hit": True},
+        {"command": "inspect", "input": str(src)},
+    ]
+    path = tmp_path / "batch.json"
+    path.write_text(json.dumps(jobs))
+    assert main(["batch", "--json", str(path)]) == 1
+    results = json.loads(capsys.readouterr().err)["results"]
+    assert [r["status"] for r in results] == ["error", "error", "ok"]
+    assert "earlier job" in results[1]["error"]["message"]
+    assert not (tmp_path / "next").exists()
 
 
 def test_errors_are_versioned_json(capsys):
