@@ -10,6 +10,11 @@ rem the code reads and writes UTF-8 text without naming the encoding; Windows de
 set "PYTHONUTF8=1"
 set "RT=%~dp0runtime"
 
+if "%~1"=="--cli" (
+  "%RT%\uv.exe" run --project "%RT%\app" --frozen --no-dev --python-preference only-managed python "%RT%\app\sample_cli.py" %*
+  exit /b
+)
+
 "%RT%\uv.exe" sync --project "%RT%\app" --frozen --no-dev --python-preference only-managed
 if errorlevel 1 (
   echo Cipher setup failed. See the messages above.

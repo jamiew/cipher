@@ -10,6 +10,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -156,8 +157,6 @@ def run_demucs_float(wav: Path, out_dir: Path, model: str = "htdemucs_6s") -> Pa
 
 def split(mix: np.ndarray, work: Path) -> tuple[dict[str, np.ndarray], dict]:
     """The six stems of a (2, n) mix, float and unscaled, plus seconds per step. `work` holds Demucs's files."""
-    import time
-
     t0 = time.time()
     vocals = roformer_vocals(mix)
     t1 = time.time()
@@ -175,10 +174,17 @@ def split(mix: np.ndarray, work: Path) -> tuple[dict[str, np.ndarray], dict]:
     return stems, {"vocals": round(t1 - t0, 1), "demucs": round(time.time() - t1, 1)}
 
 
-def separate(src: Path, dest: Path) -> dict:
-    """Write the six stems of `src` to `dest` as 16-bit WAVs (a stem that would clip is scaled down, as Demucs does)."""
-    stems, seconds = split(decode(src), dest / ".work")
-    for k, v in stems.items():
+def separate(src: Path, dest: Path, only: tuple[str, ...] = STEM_NAMES) -> dict:
+    """Write selected stems as 16-bit WAVs, scaling down only those that would clip."""
+    mix = decode(src)
+    if only == ("vocals",):
+        start = time.perf_counter()
+        stems = {"vocals": roformer_vocals(mix)}
+        seconds = {"vocals": time.perf_counter() - start}
+    else:
+        stems, seconds = split(mix, dest / ".work")
+    for k in only:
+        v = stems[k]
         peak = float(np.abs(v).max()) if v.size else 0.0
         sf.write(dest / f"{k}.wav", (v / peak if peak > 1.0 else v).T, SR, subtype="PCM_16")
     return {"seconds": seconds}
@@ -186,3 +192,16 @@ def separate(src: Path, dest: Path) -> dict:
 
 def _fit(x: np.ndarray, n: int) -> np.ndarray:
     return x[:, :n] if x.shape[1] >= n else np.pad(x, ((0, 0), (0, n - x.shape[1])))
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("source", type=Path)
+    parser.add_argument("dest", type=Path)
+    parser.add_argument("stems", nargs="+", choices=STEM_NAMES)
+    args = parser.parse_args()
+    if any(args.dest.iterdir()):
+        parser.error("Choose an empty output directory")
+    separate(args.source, args.dest, tuple(args.stems))

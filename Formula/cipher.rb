@@ -4,6 +4,7 @@ class Cipher < Formula
   url "https://github.com/jamiew/cipher.git",
       tag:      "v0.2.0",
       revision: "3ebe124ad7ca3e89df6fe70b7a2bafcad55e0e93"
+  head "https://github.com/jamiew/cipher.git", branch: "main"
 
   depends_on "pkgconf" => :build
   depends_on "rust" => :build
@@ -11,9 +12,14 @@ class Cipher < Formula
   depends_on "jpeg-turbo"
   depends_on "python@3.14"
 
+  # Torch, torchaudio and friends find each other through @rpath
+  preserve_rpath
+
   def install
-    python = Formula["python@3.14"].opt_bin/"python3.14"
+    python = formula_opt_bin("python@3.14")/"python3.14"
     libexec.install "pyproject.toml", "uv.lock", *Dir["*.py"].reject { |file| file.start_with?("test_") }
+    # Pillow builds from source and doesn't look inside Homebrew's build environment
+    ENV["JPEG_ROOT"] = formula_opt_prefix("jpeg-turbo").to_s
     ENV["UV_PROJECT_ENVIRONMENT"] = (libexec/"venv").to_s
     system "uv", "sync", "--project", libexec, "--python", python, "--no-python-downloads",
                  "--frozen", "--no-default-groups", "--link-mode", "copy"
@@ -26,6 +32,7 @@ class Cipher < Formula
 
   test do
     ENV["CIPHER_HOME"] = testpath.to_s
+    system libexec/"venv/bin/python", "-c", "import torchaudio, beat_this, beatgrid, demucs, dettato"
     system libexec/"venv/bin/python", "-c", <<~PYTHON
       import pretty_midi as pm
       song = pm.PrettyMIDI()

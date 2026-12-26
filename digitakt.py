@@ -30,6 +30,7 @@ import numpy as np
 import soundfile as sf
 
 import marks
+import names
 import notes
 from chop import loop_wrap, loop_wrap_ms
 from fs_utils import DATA_ROOT, atomic_build_directory
@@ -264,10 +265,16 @@ def sample_chain(sample: dict, chain: dict, channels: int, analysis_root: Path) 
     return hit_chain([_fade(y[a:b].copy(), 1, 3) for a, b in zip(edges, edges[1:])])
 
 
-def _provenance(sample: dict) -> dict:
-    """Where a pack file came from: the original sample, how Cipher found it, and your trim."""
+def _provenance(sample: dict, song: names.Song) -> dict:
+    """Where a pack file came from: its span in the recording, the original sample, how Cipher
+    found it, and your trim."""
+    start, dur = sample.get("start_sec"), sample.get("dur_sec")
     info = {
         "song": sample["song"],
+        "title": song.title,
+        "recording_id": song.recording_id,
+        "start_sec": start,
+        "end_sec": round(start + dur, 4) if start is not None and dur is not None else None,
         "source": sample["file"],
         "origin": sample.get("added_by") or "curated",
         "like_of": sample.get("like_of"),
@@ -286,11 +293,13 @@ def build_pack(
     chain_hits: bool = False,
     slices_per_bar: int = 0,
 ) -> dict:
-    """Write exports/<name>/<song>/<label>.wav and exports/<name>.zip; return the pack manifest.
+    """Write exports/<name>/<song>/ with one WAV per sample and exports/<name>.zip; return the
+    pack manifest. Files get the full names from names.py. Each manifest row's `name` is the
+    short one the Digitakt gets (see send_pack).
     `items` are {"song": slug, "file": manifest path} pairs from the library; saved trims apply,
-    and a sample with a saved chain also gets "<label> chain <N> slices.wav". `chain_hits` also
+    and a sample with a saved chain also gets a "chain <N> slices" copy. `chain_hits` also
     writes the one-shots as chains/hit chain <N> slices.wav. `slices_per_bar` also writes each
-    loop without its own chain as a slice-ready copy, "<label> <N> slices.wav"."""
+    loop without its own chain as a slice-ready "<N> slices" copy."""
     analysis_root = analysis_root or DATA_ROOT / "analysis"
     export_root = export_root or DATA_ROOT / "exports"
     if model not in MODELS:
@@ -311,9 +320,13 @@ def build_pack(
     if not samples:
         raise ValueError("Pick at least one sample")
 
-    titles = {s["song"]: song_title(analysis_root, s["song"]) for s in samples}
-    keys = [(titles[s["song"]], label(s, loop_plan(s))) for s in samples]
+    songs = {s["song"]: names.load_song(analysis_root, s["song"]) for s in samples}
+    titles = {slug: song_title(analysis_root, slug) for slug in songs}
+    loops = [loop_plan(s) for s in samples]
+    keys = [(titles[s["song"]], label(s, loop)) for s, loop in zip(samples, loops)]
     counts, seen = Counter(keys), Counter()
+    long_names = [names.sample_name(songs[s["song"]], s, bool(loop)) for s, loop in zip(samples, loops)]
+    copies = Counter(long_names)
     channels = MODELS[model][1]
     rows: list[dict] = []
 
@@ -324,18 +337,21 @@ def build_pack(
             sf.write(str(path), y, SR, subtype="PCM_16")
 
         hits: list[tuple[np.ndarray, dict]] = []
-        for sample, key in zip(samples, keys):
+        for sample, key, long_name in zip(samples, keys, long_names):
             seen[key] += 1
             folder, base = key
             stem = f"{base} {seen[key]}" if counts[key] > 1 else base
+            song = songs[sample["song"]]
+            copy = f" {seen[key]}" if copies[long_name] > 1 else ""
             y, loop = render(sample, channels, analysis_root)
-            save(f"{folder}/{stem}.wav", y)
+            rel = f"{folder}/{long_name}{copy}.wav"
+            save(rel, y)
             rows.append(
                 {
-                    "path": f"{folder}/{stem}.wav",
+                    "path": rel,
                     "name": stem,
                     "kind": "sample",
-                    **_provenance(sample),
+                    **_provenance(sample, song),
                     "loop": bool(loop),
                     "bars": loop["bars"] if loop else None,
                     "bpm": loop["bpm"] if loop else None,
@@ -344,7 +360,7 @@ def build_pack(
             )
             if sample.get("chain"):
                 cy, n = sample_chain(sample, sample["chain"], channels, analysis_root)
-                rel = f"{folder}/{stem} chain {n} slices.wav"
+                rel = f"{folder}/{names.sample_name(song, sample, bool(loop), f'chain {n} slices')}{copy}.wav"
                 save(rel, cy)
                 rows.append(
                     {
@@ -354,12 +370,12 @@ def build_pack(
                         "slices": n,
                         "slice_sec": round(len(cy) / SR / n, 4),
                         "seconds": round(len(cy) / SR, 3),
-                        "parts": [_provenance(sample)],
+                        "parts": [_provenance(sample, song)],
                     }
                 )
             elif loop and slices_per_bar:
                 n = min(GRIDS[-1], loop["bars"] * slices_per_bar)
-                rel = f"{folder}/{stem} {n} slices.wav"
+                rel = f"{folder}/{names.sample_name(song, sample, True, f'{n} slices')}{copy}.wav"
                 save(rel, sliced_loop(y, n))
                 rows.append(
                     {
@@ -369,11 +385,11 @@ def build_pack(
                         "slices": n,
                         "slice_sec": round(len(y) / SR / n, 4),
                         "seconds": round(len(y) / SR, 3),
-                        "parts": [_provenance(sample)],
+                        "parts": [_provenance(sample, song)],
                     }
                 )
             if chain_hits and sample.get("mode") == "oneshot" and not sample.get("chain"):
-                hits.append((y, _provenance(sample)))
+                hits.append((y, _provenance(sample, song)))
         chunks = [hits[i : i + GRIDS[-1]] for i in range(0, len(hits), GRIDS[-1])] if len(hits) > 1 else []
         for c, chunk in enumerate(chunks, 1):
             y, grid = hit_chain([h[0] for h in chunk])
@@ -441,11 +457,11 @@ def _uploader(device_id: str) -> Callable[..., None]:
     return run
 
 
-def _upload(files: list[tuple[Path, str]], device: dict, export_root: Path, force: bool) -> dict:
-    """Upload (local wav, +Drive folder) pairs, skipping any file this Digitakt already got
-    with the same content. Cipher can't list the +Drive reliably, so it keeps its own record
-    per device model in exports/.sent.json; `force` sends everything again (e.g. after you
-    deleted files on the device)."""
+def _upload(files: list[tuple[Path, str, str]], device: dict, export_root: Path, force: bool) -> dict:
+    """Upload (local wav, +Drive folder, name on the device) rows, skipping any file this
+    Digitakt already got with the same content. Cipher can't list the +Drive reliably, so it
+    keeps its own record per device model in exports/.sent.json; `force` sends everything
+    again (e.g. after you deleted files on the device)."""
     run = _uploader(device["id"])
     log_path = export_root / SENT_LOG
     try:
@@ -456,8 +472,8 @@ def _upload(files: list[tuple[Path, str]], device: dict, export_root: Path, forc
     made: set[str] = set()
     uploaded = skipped = 0
     try:
-        for wav, folder in files:
-            remote = f"{folder}/{wav.name}"
+        for wav, folder, name in files:
+            remote = f"{folder}/{name}.wav"
             digest = hashlib.sha1(wav.read_bytes()).hexdigest()
             if not force and sent.get(remote) == digest:
                 skipped += 1
@@ -465,7 +481,8 @@ def _upload(files: list[tuple[Path, str]], device: dict, export_root: Path, forc
             if folder not in made:
                 run("elektron:sample:mkdir", f"{device['id']}:{folder}")
                 made.add(folder)
-            run("elektron:sample:ul", str(wav), f"{device['id']}:{folder}")
+            with tempfile.TemporaryDirectory() as tmp:  # elektroid names the upload after the local file
+                run("elektron:sample:ul", shutil.copy(wav, Path(tmp) / f"{name}.wav"), f"{device['id']}:{folder}")
             sent[remote] = digest
             uploaded += 1
     finally:  # keep what did go through, even when a later upload fails
@@ -478,15 +495,15 @@ def _upload(files: list[tuple[Path, str]], device: dict, export_root: Path, forc
 
 def send_pack(pack: str, device: dict, export_root: Path | None = None, force: bool = False) -> dict:
     """Upload exports/<pack> to +Drive:/cipher/<pack>/<song>/ on the Digitakt, skipping files
-    it already has."""
+    it already has. Files go over under their short names: Elektron names are meant to fit 32
+    characters, and the device screen shows fewer."""
     export_root = (export_root or DATA_ROOT / "exports").resolve()
     pack_dir = (export_root / pack).resolve()
     if pack_dir.parent != export_root or not (pack_dir / "pack.json").is_file():
         raise ValueError(f"Unknown pack: {pack}")
     files = [
-        (wav, f"{DEVICE_DIR}/{pack_dir.name}/{folder.name}")
-        for folder in sorted(p for p in pack_dir.iterdir() if p.is_dir())
-        for wav in sorted(folder.glob("*.wav"))
+        (pack_dir / row["path"], f"{DEVICE_DIR}/{pack_dir.name}/{Path(row['path']).parent}", row["name"])
+        for row in json.loads((pack_dir / "pack.json").read_text())["samples"]
     ]
     return _upload(files, device, export_root, force) | {"dest": f"{DEVICE_DIR}/{pack_dir.name}"}
 
@@ -507,11 +524,12 @@ def send_sample(
     folder = f"{DEVICE_DIR}/{SINGLES_DIR}/{song_title(analysis_root, song)}"
     with tempfile.TemporaryDirectory() as tmp:
         y, _ = render(sample, channels, analysis_root)
-        files = [(Path(tmp) / f"{base}.wav", y)]
+        clips = [(base, y)]
         if mark.get("chain"):
             cy, n = sample_chain(sample, mark["chain"], channels, analysis_root)
-            files.append((Path(tmp) / f"{base} chain {n} slices.wav", cy))
-        for path, audio in files:
+            clips.append((f"{base} chain {n} slices", cy))
+        files = [(Path(tmp) / f"{name}.wav", folder, name) for name, _ in clips]
+        for (path, _, _), (_, audio) in zip(files, clips):
             sf.write(str(path), audio, SR, subtype="PCM_16")
-        result = _upload([(p, folder) for p, _ in files], device, export_root, force=False)
-    return result | {"dest": folder, "files": [p.name for p, _ in files]}
+        result = _upload(files, device, export_root, force=False)
+    return result | {"dest": folder, "files": [path.name for path, _, _ in files]}

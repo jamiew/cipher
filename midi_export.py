@@ -31,6 +31,19 @@ def _read(src: Path, bpm: float | None) -> pretty_midi.PrettyMIDI:
         return analyze.transcribe_mix(src, bpm)
 
 
+def _name(inst: pretty_midi.Instrument) -> str:
+    return "drums" if inst.is_drum else inst.name or pretty_midi.program_to_instrument_name(inst.program)
+
+
+def inspect_midi(src: Path) -> dict:
+    midi = _read(src, None)
+    tracks = [
+        {"number": i, "name": _name(inst), "notes": len(inst.notes), "drums": inst.is_drum}
+        for i, inst in enumerate(midi.instruments, 1)
+    ]
+    return {"format": "MIDI", "duration": float(midi.get_end_time()), "tracks": tracks}
+
+
 def _matching(names: list[str], selectors: str) -> set[int]:
     matches = set()
     for part in selectors.casefold().split(","):
@@ -50,9 +63,7 @@ def _matching(names: list[str], selectors: str) -> set[int]:
 
 def export_midi(src: Path, out: Path, bpm: float | None, tracks: str | None, exclude: str | None, split: bool) -> dict:
     midi = _read(src, bpm)
-    names = [
-        "drums" if i.is_drum else i.name or pretty_midi.program_to_instrument_name(i.program) for i in midi.instruments
-    ]
+    names = [_name(inst) for inst in midi.instruments]
     selected = set(range(1, len(names) + 1)) if tracks is None else _matching(names, tracks)
     if exclude is not None:
         selected -= _matching(names, exclude)

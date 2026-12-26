@@ -499,6 +499,11 @@ _TITLE_JUNK = re.compile(
 _FULL_WIDTH = str.maketrans({"？": "?", "！": "!", "：": ":", "｜": "|", "＂": '"'})
 
 
+def is_title_junk(text: str) -> bool:
+    """Whether `text` is nothing but one upload label, like "[4K]"."""
+    return bool(_TITLE_JUNK.fullmatch(text))
+
+
 def display_title(stem: str) -> str:
     """A song file's name as people would write it: no trailing YouTube id, no upload
     labels, normal punctuation, single spaces.
