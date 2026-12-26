@@ -552,3 +552,25 @@ def test_desktop_toolbar_has_subtitle_and_search_slot(server, monkeypatch):
     out = serve._with_chrome(page, "Samples", "154 samples")
     assert '<span class="cx-name">Samples</span><span class="cx-subtitle">154 samples</span>' in out
     assert '<div class="cx-search"></div>' in out
+
+
+def test_old_record_choice_reaches_the_job_and_sticks_when_analyzing_again(server):
+    def job(location):
+        return json.loads((server.root / ".jobs" / f"{location.rsplit('/', 1)[1]}.json").read_text())
+
+    url = "https://www.youtube.com/watch?v="
+    assert job(post_analyze(server, {"url": url + "aaaaaaaaaaa"})[1]["Location"])["old_record"] is False
+    on = post_analyze(server, {"url": url + "bbbbbbbbbbb", "old_record": "1"})[1]["Location"]
+    assert job(on)["old_record"] is True
+    assert 'name="old_record" value="1"' in request(server, "GET", on)[2].decode()
+    body = request(server, "POST", "/upload?name=a.mp3&profile=quick&old_record=1", {}, b"x")[2]
+    assert job(json.loads(body)["job"])["old_record"] is True
+
+    audio = server.root / "media" / "Song.mp3"
+    audio.write_bytes(b"x")
+    write_analysis(server.root, "song", str(audio))
+    hidden = '<input type="hidden" name="old_record" value="1">'
+    assert hidden not in request(server, "GET", "/")[2].decode()
+    path = server.root / "analysis" / "song" / "analysis.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"old_record": True}))
+    assert hidden in request(server, "GET", "/")[2].decode()

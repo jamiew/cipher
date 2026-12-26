@@ -305,3 +305,13 @@ def test_bad_file_does_not_leave_partial_pack(tmp_path):
     with pytest.raises(sf.SoundFileError):
         run(arguments(["export", str(folder), "--out", str(out)]))
     assert not out.exists()
+
+
+def test_old_record_switch_from_json(tmp_path):
+    request = tmp_path / "request.json"
+    for command, value in (("stems", True), ("analyze", False)):
+        request.write_text(json.dumps({"input": "a.wav", "out": "b", "old_record": value}))
+        assert arguments([command, "--json", str(request)]).old_record is value
+    request.write_text(json.dumps({"input": "a.wav", "out": "b", "old_record": True}))
+    with pytest.raises(ValueError):
+        arguments(["repair", "--json", str(request)])

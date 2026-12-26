@@ -51,6 +51,7 @@ def main(job_file: str) -> int:
                 job["src"],
                 "--profile",
                 profile,
+                *(["--old-record"] if job.get("old_record") else []),
             ]
             retried_native_crash = False
             for attempt in (1, 2):
