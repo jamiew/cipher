@@ -20,6 +20,7 @@ import numpy as np
 import pretty_midi
 
 import names
+import old_record
 import runtime_env  # noqa: F401  # configure caches before third-party imports
 import separate
 from fs_utils import DATA_ROOT, STEM_MODEL, resolve_stored_input, stem_folder
@@ -116,6 +117,7 @@ stem_colors = {
     "guitar.wav": "#f59e0b",
     "piano.wav": "#10b981",
     "other.wav": "#5b8def",
+    "crackle.wav": "#a3835b",
 }
 # section accent palette — same hue family as stem_colors so sections "rhyme" with the stems they highlight,
 # but rotated through 8 distinct hues so consecutive sections never collide.
@@ -138,14 +140,15 @@ def slugify(name: str) -> str:
     return re.sub(r"[-\s]+", "-", s)
 
 
-def run_stems(input_path: Path, stems_dir: Path) -> Path:
-    """Separate six stems (separate.py), reusing a complete cache for the same source. Returns the stem folder."""
+def run_stems(input_path: Path, stems_dir: Path, old: bool = False) -> Path:
+    """Separate six stems (separate.py), reusing a complete cache for the same source and mode. Returns the stem folder."""
     expected = stems_dir / STEM_MODEL / input_path.stem
     manifest_path = expected / ".cipher-source.json"
     signature = _source_signature(input_path)
     if _complete_stem_cache(expected) and manifest_path.exists():
         try:
-            if json.loads(manifest_path.read_text()).get("source") == signature:
+            manifest = json.loads(manifest_path.read_text())
+            if manifest.get("source") == signature and manifest.get("old_record", False) == old:
                 print(f"  [skip] complete stem cache at {expected}")
                 return expected
         except OSError, json.JSONDecodeError:
@@ -153,11 +156,11 @@ def run_stems(input_path: Path, stems_dir: Path) -> Path:
     if expected.exists():
         shutil.rmtree(expected)
     expected.mkdir(parents=True)
-    info = separate.separate(input_path, expected)
+    info = separate.separate(input_path, expected, old=old)
     print(f"  vocals {info['seconds']['vocals']:.0f} s, demucs {info['seconds']['demucs']:.0f} s")
     if not _complete_stem_cache(expected):
         raise RuntimeError(f"Separation did not produce all {len(STEM_NAMES)} stems at {expected}")
-    manifest_path.write_text(json.dumps({"source": signature, "model": STEM_MODEL}, indent=2))
+    manifest_path.write_text(json.dumps({"source": signature, "model": STEM_MODEL, "old_record": old}, indent=2))
     return expected
 
 
@@ -579,6 +582,19 @@ def _song_tags(
     return tags
 
 
+def _stem_menu(name: str, icon: str) -> str:
+    """The More menu on a stem: ways to cut samples from it."""
+    return (
+        f'<details class="stem-menu"><summary class="icon-btn" title="More" aria-label="More actions for {name}">{icon}</summary>'
+        f'<div class="menu" role="menu">'
+        f'<button type="button" role="menuitem" class="stem-cut" data-action="more" data-stem="{name}">Cut More Samples</button>'
+        f'<button type="button" role="menuitem" class="stem-cut" data-action="at" data-stem="{name}" '
+        f'title="Cut a hit and 1- and 2-bar samples right where this stem is playing">Cut Samples at Playhead</button>'
+        f'<button type="button" role="menuitem" class="stem-cut" data-action="whole" data-stem="{name}">Use Whole Stem as Sample</button>'
+        f"</div></details>"
+    )
+
+
 def _build_leadsheet(lyrics: list[dict] | None, prog: list[dict]) -> list[dict]:
     """Merge lyric lines and chord-progression entries into a single time-ordered list of rows.
 
@@ -903,7 +919,7 @@ def render_report(
                 )
     midi_rows_html = "".join(midi_rows) or '<tr><td colspan="4" class="midi-engine">(no MIDI extracted)</td></tr>'
     # custom stem order: rhythm section first, then leads, then catch-all
-    _stem_order = ["drums", "vocals", "bass", "guitar", "piano", "other"]
+    _stem_order = ["drums", "vocals", "bass", "guitar", "piano", "other", "crackle"]
     stem_files = sorted(
         Path(summary["stems_dir"]).glob("*.wav"),
         key=lambda p: (_stem_order.index(p.stem) if p.stem in _stem_order else len(_stem_order), p.stem),
@@ -926,6 +942,7 @@ def render_report(
         "guitar.wav": "guitar parts",
         "piano.wav": "piano / keys",
         "other.wav": "everything else",
+        "crackle.wav": "clicks and hiss taken off the record",
     }
     # audio-derived data (sections + main/stem peaks). this is the expensive bit
     # to recompute on every HMR rebuild, so cache it keyed on src/stem mtimes.
@@ -1056,13 +1073,7 @@ def render_report(
         f'<div class="stem-time" id="time-stem-{s["name"]}">0:00</div>'
         f'<div class="stem-acts">'
         f'<a class="icon-btn" href="{s["url"]}" download="{escape(names.track_name(song, f"{s['name']} stem"))}.wav" title="Download {s["name"].capitalize()} as WAV" aria-label="Download {s["name"]} as WAV">{dl_icon}</a>'
-        f'<details class="stem-menu"><summary class="icon-btn" title="More" aria-label="More actions for {s["name"]}">{more_icon}</summary>'
-        f'<div class="menu" role="menu">'
-        f'<button type="button" role="menuitem" class="stem-cut" data-action="more" data-stem="{s["name"]}">Cut More Samples</button>'
-        f'<button type="button" role="menuitem" class="stem-cut" data-action="at" data-stem="{s["name"]}" '
-        f'title="Cut a hit and 1- and 2-bar samples right where this stem is playing">Cut Samples at Playhead</button>'
-        f'<button type="button" role="menuitem" class="stem-cut" data-action="whole" data-stem="{s["name"]}">Use Whole Stem as Sample</button>'
-        f"</div></details>"
+        f"{'' if s['name'] == 'crackle' else _stem_menu(s['name'], more_icon)}"
         f"</div>"
         f"</div>\n"
         for s in stems_data
@@ -1205,6 +1216,13 @@ def render_report(
         "@@sharp_key@@": str(_sharp(key)),
         "@@bpm@@": format(bpm, ".0f"),
         "@@fmt_mss_duration@@": str(_fmt_mss(duration)),
+        "@@old_record_checked@@": "checked" if summary.get("old_record") else "",
+        "@@old_record_hint@@": (
+            '<p class="old-hint">This sounds like an old record. Tick <b>Old record</b> and analyze it again to '
+            "take off clicks and hiss.</p>"
+            if summary.get("old_record_likely") and not summary.get("old_record")
+            else ""
+        ),
         "@@reanalyze_src_attr@@": str(summary["input"].replace("&", "&amp;").replace('"', "&quot;")),
         "@@cover_img@@": str(
             f'<img class="mast-art" src="{cover.name}" alt="Cover art for {title_html}">' if cover else ""
@@ -1430,7 +1448,7 @@ def _ensure_cover(src: Path, out_dir: Path, key: str, bpm: float) -> Path | None
     return target_svg
 
 
-def main(input_path: str, profile: str = "standard"):
+def main(input_path: str, profile: str = "standard", old: bool = False):
     if profile not in {"quick", "standard", "full"}:
         raise ValueError(f"Unknown analysis profile: {profile}")
     emit("starting", 1, "Preparing analysis", source=input_path, profile=profile)
@@ -1454,9 +1472,14 @@ def main(input_path: str, profile: str = "standard"):
 
     # 1. stems
     emit("stems", 10, "Separating 6 stems (RoFormer vocals, Demucs for the rest)", slug=slug)
+    likely = old_record.likely(src)
+    if old:
+        print("→ old record mode: cleaning clicks and hiss first")
+    elif likely:
+        print("→ this sounds like an old record: try old record mode")
     print("\n[1/5] stem separation…")
     stems_root = DATA_ROOT / "analysis" / "stems"
-    stem_dir = run_stems(src, stems_root)
+    stem_dir = run_stems(src, stems_root, old)
     bass_wav = stem_dir / "bass.wav"
     vocals_wav = stem_dir / "vocals.wav"
 
@@ -1544,6 +1567,8 @@ def main(input_path: str, profile: str = "standard"):
         "n_chord_segments": len(chords),
         "stems_dir": str(stem_dir),
         "profile": profile,
+        "old_record": old,
+        "old_record_likely": likely,
         "pipeline_version": PIPELINE_CACHE_VERSION,
         "source": _source_signature(src),
     }
@@ -1634,9 +1659,10 @@ if __name__ == "__main__":
         choices=["quick", "standard", "full"],
         help="quick skips lyrics and polyphonic MIDI; full adds Dettato multitrack MIDI",
     )
+    ap.add_argument("--old-record", action="store_true", help="clean clicks and hiss before separating the stems")
     args = ap.parse_args()
     try:
-        main(args.input, args.profile)
+        main(args.input, args.profile, args.old_record)
     except BaseException as exc:
         emit("failed", 100, "Analysis failed", error=str(exc), error_type=type(exc).__name__)
         raise

@@ -153,3 +153,22 @@ def test_a_loud_vocal_stem_with_no_words_is_instrumental():
     assert "Vocals" in analyze._song_tags(levels, "C major", 100, 6, [], lyric_words=200)
     quiet_drums = levels | {"drums": -70.0}
     assert "No drums" in analyze._song_tags(quiet_drums, "C major", 100, 6, [], lyric_words=None)
+
+
+def test_old_record_is_suggested_until_it_is_on_and_crackle_cannot_be_sampled(tmp_path):
+    out = _song(tmp_path, "hello")
+    path = out / "analysis.json"
+    data = json.loads(path.read_text())
+    sf.write(Path(data["stems_dir"]) / "crackle.wav", _tone(4.0, 3000) * 0.01, SR)
+    for flags, hint, checked in (
+        ({}, False, False),
+        ({"old_record_likely": True}, True, False),
+        ({"old_record_likely": True, "old_record": True}, False, True),
+    ):
+        path.write_text(json.dumps(data | flags))
+        html = analyze.render_report_from_cache(out)
+        assert html is not None
+        assert ("sounds like an old record" in html) is hint
+        assert bool(re.search(r'name="old_record" value="1" checked', html)) is checked
+        assert 'data-action="more" data-stem="drums"' in html
+        assert 'data-stem="crackle"' not in html

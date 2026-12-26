@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Old record** takes clicks and hiss off a transfer before splitting the stems, and saves them as a Crackle stem. Tick it when you analyze a song, or pass `--old-record` to `./cipher analyze` or `stems`. Song pages suggest it when a recording sounds like an old record, and `./cipher inspect` reports `old_record_likely`.
 - Sample file names now lead back to the recording: performer, title, stem, loop or one-shot, BPM, key, start and end times, and the recording ID. This covers sample, chain, stem and MIDI downloads and Digitakt packs. Files sent to a Digitakt keep their short names.
 - YouTube downloads save the credited artist, so songs whose title leaves it out still get a performer in their file names. Songs you already have get it when you analyze their link again.
 - `pack.json` for Digitakt packs lists each sample's recording ID and exact start and end. `./cipher analyze` adds a `filename` to each sample.
