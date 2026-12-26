@@ -29,6 +29,7 @@ dependencies = [
 ]
 
 [dependency-groups]
+midi-edit = ["pretty-midi>=0.2.11", "soundfile>=0.14.0"]
 desktop = [
     "pywebview>=6.2.1",
 ]

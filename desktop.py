@@ -507,9 +507,7 @@ def _track_title(window: webview.Window) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--smoke", action="store_true", help="open the window, check the homepage renders, then quit (used by CI)"
-    )
+    parser.add_argument("--smoke", action="store_true", help="open the window, check the homepage renders, then quit")
     args = parser.parse_args()
 
     server = serve.start_server(0)

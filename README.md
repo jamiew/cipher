@@ -10,7 +10,7 @@ Paste a YouTube link and Cipher splits the song into stems, finds its key, chord
 
 **From source:** you need [uv](https://docs.astral.sh/uv/). The scripts are for macOS and Linux.
 
-Until Pillow releases its ImageMath security fix, Cipher builds a patched revision from source. You need a C compiler, JPEG and zlib headers. On macOS install the Xcode command line tools and `brew install jpeg-turbo`. On Debian or Ubuntu use `sudo apt install build-essential libjpeg-dev zlib1g-dev`. On Windows use MSVC and the [desktop workflow's vcpkg setup](.github/workflows/desktop.yml).
+Until Pillow releases its ImageMath security fix, Cipher builds a patched revision from source. You need a C compiler, JPEG and zlib headers. On macOS install the Xcode command line tools and `brew install jpeg-turbo`. On Debian or Ubuntu use `sudo apt install build-essential libjpeg-dev zlib1g-dev`. On Windows use MSVC, run `vcpkg install zlib:x64-windows-static-md libjpeg-turbo:x64-windows-static-md`, and set `ZLIB_ROOT` and `JPEG_ROOT` to vcpkg's `installed\x64-windows-static-md` folder. If zlib's library is named `libzs.lib` there, copy it to `zlib.lib`.
 
 ```bash
 ./serve.sh                     # opens http://127.0.0.1:8765 in your browser
@@ -43,6 +43,36 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 - **quick** skips both.
 - **full** adds [Dettato](https://github.com/kobimusic/dettato). Download `mix_dettato.mid` from the report’s MIDI section for separate instrument and drum tracks at the detected tempo. Notes keep their original timing.
 
+## File names
+
+Every sample you download or export is named so you can trace it back to its recording:
+
+`{performer} - {title} - {stem} {loop|one-shot|phrase} {bars}bar {bpm}bpm {key} {start}-{end} [{recording id}].wav`
+
+For example, `Bob Dylan - Lay, Lady, Lay - drums loop 2bar 89bpm Amaj 61.30-66.69 [abcDEF12345].wav`. Start and end are seconds in the original recording. A one-shot shows its note instead of bars. Anything Cipher doesn't know is left out.
+
+- The recording ID is the YouTube ID, or a one-word ID with a digit in brackets at the end of your own file's name, like `Song [DAHR-1234].mp3`. For your own files, put `Performer - Title` in the name too.
+- Stem and MIDI downloads follow the same pattern without a time range.
+- Files inside `analysis/` keep short names, because saved stars and trims point at them. In `./cipher analyze` output, each sample's `filename` is its full name.
+
+## Inspect a recording or MIDI file
+
+`./cipher inspect song.wav` reads the header for duration in seconds, sample rate and channels. It supports formats readable by libsndfile, not video. `./cipher inspect song.mid` lists track numbers you can pass to `midi --tracks`. Neither runs a model or creates files. The JSON response has `out: null` and one entry in `samples`. Use each command's `required` list in `./cipher --help --json` rather than the legacy top-level export defaults.
+
+## Key and chord changes
+
+`./cipher chords song.wav --out harmony` runs the report's key and chord analysis without downloading models or separating stems. Read `samples[0].key` in stdout for the estimated key and alternatives. `harmony/chords.json` lists each chord with `start` and `end` in seconds. The detector chooses among 24 major and minor triads, even over drums or pauses.
+
+## Analyze a recording as JSON
+
+Run `./cipher analyze song.wav --profile full --out session` to create a new library without touching the current one. The same quick, standard and full profiles apply. Follow `session/events.jsonl` for progress. The result includes `key`, `bpm`, paths to the report and analysis JSON, and lists of MIDI files and curated samples. Optional steps can fail without failing the report. Check the returned files and `session/analysis.log` before assuming a part was found.
+
+To open the interactive report, run `CIPHER_HOME="$PWD/session" ./serve.sh`. Each new output folder starts fresh rather than reusing a previous separation.
+
+## Separate audio stems
+
+Run `./cipher stems song.wav --only vocals,bass --out parts` to get two stereo WAVs without generating a report. Omit `--only` for all six: vocals, drums, bass, guitar, piano and other. Vocals alone skip Demucs. Selecting any instrumental part still runs the full separation.
+
 ## Audio to MIDI
 
 ```bash
@@ -53,7 +83,15 @@ Both take a profile: pick it next to the link box, or pass `--profile`.
 
 Pass one audio or video file. Cipher detects tempo unless you set `--bpm`. Pass a MIDI file instead to keep its tempo map and skip transcription. Use a new output folder each time.
 
+For a smaller install, start with `./cipher midi song.mid --split --out parts` in a fresh checkout. Put the `.mid` or `.midi` file immediately after `midi`. This installs only the MIDI editing dependencies. Audio input, JSON requests and flags before the filename use the full environment. Switching back to editing doesn't uninstall the full stack.
+
 `--tracks` keeps matching tracks. `--exclude` removes matches after selection. Use comma-separated track numbers (starting at 1) or case-insensitive parts of names. The JSON result lists track numbers, names and note counts. Filtering changes the export, not what Dettato listens to.
+
+### Prepare Dettato for offline use
+
+Run `./cipher models list` to see which Dettato files are present and their sizes in bytes, without contacting Hugging Face. `./cipher models install dettato` fetches missing weights. Both return JSON with `ready`, `bytes` and `stages`. `ready` checks presence, not file integrity.
+
+If you set `DETTATO_WEIGHTS`, Cipher checks that folder instead and never downloads into it. For offline transcription, set `HF_HUB_OFFLINE=1` and supply `--bpm` so beat detection doesn't need a separate model.
 
 ## Check and export WAVs
 
@@ -73,6 +111,8 @@ echo '{"input":"loop.wav","out":"fixed","bpm":95,"bars":2}' | ./cipher repair --
 - **Export:** `studio24` (default) writes 48 kHz stereo, 24-bit. `digitakt` and `digitakt2` use the device formats below. Optional `--drums` takes a matching WAV or a folder with the same relative names and durations. Each pair shares one gain adjustment. `--slices` embeds up to 64 equal WAV cue points. The ZIP includes the audio and `pack.json` with credits and markers. BPM and bars here are labels only.
 
 Use `--json request.json` or `--json -` instead of arguments with any command. Use `input` for the source and flag names without `--` for the other keys, e.g. `"hit": true`.
+
+Agents can read `./cipher --help --json | jq '.commands.midi.input_schema'` to build a request without scraping help text. Each command includes a JSON Schema for field types, required keys, defaults and choices. Cipher still checks file paths, numeric limits and combinations of flags when the request runs.
 
 Success prints one JSON object to stdout with `schema_version` (1), `status` (`ok`), `command`, `out` and `samples`. Each sample has an absolute `source` and a relative `path`. Use these fields to find files under `out`:
 
@@ -94,9 +134,24 @@ On failure the CLI exits 1 and prints JSON to stderr with `status: "error"`, `er
 ]
 ```
 
-`results` contains one success or error per request, in order. A failed item doesn't undo earlier exports or stop later jobs. If any item fails, the whole summary goes to stderr and the exit code is 1. Otherwise it goes to stdout. Use fresh output folders when retrying.
+`results` contains one success or error per request, in order. A failed item doesn't undo earlier exports or stop later jobs, but jobs that read from its output folder are skipped, so they can't pick up old files. If any item fails, the whole summary goes to stderr and the exit code is 1. Otherwise it goes to stdout.
+
+## Library storage
+
+`./cipher cache status` reports file counts and bytes for stems, `analysis/_cache`, remaining analysis files (including samples), media and exports. Set `CIPHER_HOME` to inspect a different library. The scan skips symbolic links and counts unreadable entries in `skipped`. These are logical sizes, not reclaimable space. It doesn't include external model caches or delete files.
 
 ## Desktop app
+
+The packaged launcher accepts `--cli` before any CLI command. It uses the app's Python environment without opening a window or sending results to the app log. First use still installs the audio libraries. Input and output paths start in your current directory.
+
+```bash
+# macOS
+/Applications/Cipher.app/Contents/MacOS/Cipher --cli midi song.mid --split --out parts
+# Linux, from the unpacked folder
+./cipher --cli --help --json
+# Windows (Command Prompt)
+Cipher.cmd --cli --help --json
+```
 
 The app runs the same server inside the system web view: WebKit on macOS and Edge WebView2 on Windows. No browser ships with it. On Linux without GTK or Qt bindings, it opens your browser instead.
 
@@ -106,23 +161,26 @@ On macOS the toolbar sits in the title bar next to the traffic lights, follows l
 
 - It keeps its library in `~/Library/Application Support/Cipher` on macOS, `%LOCALAPPDATA%\Cipher` on Windows and `~/.local/share/Cipher` on Linux. Set `CIPHER_HOME` to use another folder, such as this repo.
 - The Mac build is only ad-hoc signed, so macOS blocks it the first time. Allow it under System Settings → Privacy & Security.
-- CI builds and smoke-tests all three on every push. To release, bump `version` in `pyproject.toml` and push a matching tag, such as `v0.2.0`. CI attaches the builds to a draft release for you to publish.
+- CI doesn't build the app. To release, bump `version` in `pyproject.toml`, run the build on each OS you want to ship, and attach the archives from `dist/` to a GitHub release with a matching tag, such as `v0.2.0`. Add `--smoke` to a build's launcher for a quick check that opens the window and quits.
 
 ## Digitakt packs
 
 Pick samples, choose Digitakt or Digitakt II, and click **Build pack**. You get a folder per song in `exports/<pack>/` and a zip you can drag into Elektron Transfer.
 
 - Files are 48 kHz, 16-bit and normalized to -1 dBFS. They're mono for Digitakt and stereo for Digitakt II.
-- Steady bar-length phrases become loops. Each bar is stretched onto the song's whole-number BPM and cut to the exact length, with names like `drum loop 2bar 89bpm`. Everything else keeps a plain name, like `drum hit` or `vocal phrase`.
+- Steady bar-length phrases become loops. Each bar is stretched onto the song's whole-number BPM and cut to the exact length, with short names like `drum loop 2bar 89bpm`. Everything else keeps a plain short name, like `drum hit` or `vocal phrase`.
 - Trims apply. **Add starred** picks everything you starred.
-- For the Slice machine, **Chain the hits** puts up to 64 one-shots in `chains/hit chain 16 slices.wav`. **Slice loops** adds a copy of each loop named like `drum loop 2bar 89bpm 32 slices`. On the Digitakt, load the file into a Slice track and set GRID to the number in its name.
-- A sample with its own chain from the trim bar also gets `<label> chain 16 slices.wav`. Cue pieces each start their own equal slice, padded with silence, so GRID still lines up.
-- **Send to Digitakt** uploads the pack to `+Drive/cipher/<pack>/` over USB. It needs `brew install elektroid` and the Digitakt plugged in. Close Elektron Transfer first, since both can't use the USB port at once.
+- For the Slice machine, **Chain the hits** puts up to 64 one-shots in `chains/hit chain 16 slices.wav`. **Slice loops** adds a copy of each loop with `32 slices` in its name. On the Digitakt, load the file into a Slice track and set GRID to the number in its name.
+- A sample with its own chain from the trim bar also gets a copy with `chain 16 slices` in its name. Cue pieces each start their own equal slice, padded with silence, so GRID still lines up.
+- Files get their full [names](#file-names). `pack.json` also lists each file's recording ID, exact start and end, and short name.
+- **Send to Digitakt** uploads the pack to `+Drive/cipher/<pack>/` over USB, under the short names so they stay readable on the device. It needs `brew install elektroid` and the Digitakt plugged in. Close Elektron Transfer first, since both can't use the USB port at once.
 - Sends skip files the Digitakt already has unchanged. Click **Send all again** to send everything anyway, for example after deleting files on the device. **Send to Digitakt** in a sample's trim bar (or T) sends just that sample to `+Drive/cipher/singles/<song>/`.
 
 The project `.mcp.json` also loads the optional Digitakt and Digitone servers in MCP clients. It uses a local checkout at `$HOME/dev/mcp/digitakt-midi-mcp`; adjust that path if yours lives elsewhere. Neither device needs to be plugged in for the servers to start, and Cipher's app and web server stay independent of them. In OMP, run `/mcp reload` after adding the configuration, or `/mcp reconnect digitakt` after plugging in the device. These servers target the original machines, not Digitakt II or Digitone II.
 
 ## Optional extras
+
+`./cipher doctor` returns JSON with Python, FFmpeg and package versions, optional tools on `PATH` and free bytes on the library volume. It doesn't run models or list your songs. `status: "ok"` means the check ran. Look for `null` package versions and `false` tools before scheduling jobs. The launcher can still install dependencies on a fresh checkout.
 
 - **Lyrics:** `brew install whisperkit-cli`. Without it, Cipher skips lyrics. Its speech model (about 1.6 GB) downloads into `analysis/_cache/whisperkit` the first time.
 - **Full profile:** Dettato downloads its models on first use. No login required. It skips drums for recordings below 40 kHz.

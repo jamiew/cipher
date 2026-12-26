@@ -62,6 +62,7 @@ def test_report_fills_every_placeholder_and_keeps_its_data_script_intact(tmp_pat
     data = json.loads(blob.group(1))
     assert {s["name"] for s in data["stems"]} == {"drums", "vocals"}
     assert data["slug"] == "test-song-abc123"
+    assert 'download="Test Song - drums stem 120bpm Amin [abc123].wav"' in html
 
 
 def test_mix_download_lists_even_short_instrument_and_drum_parts(tmp_path):
