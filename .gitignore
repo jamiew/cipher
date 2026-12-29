@@ -53,6 +53,8 @@ exports/
 
 # dev app bundle for ./app.sh
 .build/
+!docs/cipher-banner.jpg
+!docs/cipher-sampler.jpg
 !docs/charts/*.png
 !docs/stems-and-grids/*.png
 docs/stems-and-grids/report/
