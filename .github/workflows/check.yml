@@ -26,8 +26,5 @@ jobs:
           version-file: uv.lock
       - run: sudo apt-get update && sudo apt-get install -y libjpeg-dev zlib1g-dev
       - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run basedpyright
-      - run: uv run pytest
+      - run: make check
       - run: ./cipher --help

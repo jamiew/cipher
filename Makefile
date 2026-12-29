@@ -10,6 +10,7 @@ test:
 	uv run pytest
 
 check:
+	uv run python check_repo.py
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run basedpyright

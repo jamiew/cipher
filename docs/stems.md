@@ -4,14 +4,6 @@
 
 **The short version:** three models share the work. Mel-Band RoFormer takes the vocals, Demucs splits the rest into five stems, and SCNet gives a second opinion on bass. Every stem is cleaner than with Demucs alone. The weak spots are horns that land in the vocal stem, quiet singing that goes missing, and piano.
 
-## What we use now
-
-1. **Vocals:** [Mel-Band RoFormer](https://huggingface.co/KimberleyJSN/melbandroformer) by Kimberley Jensen (913 MB, MIT, [paper](https://arxiv.org/abs/2310.01809)).
-2. **Drums, bass, guitar, piano, other:** [Demucs](https://github.com/facebookresearch/demucs) `htdemucs_6s`, run on the song minus the vocals.
-3. **Bass, again:** [SCNet small](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v.1.0.6) (42 MB, MIT, [paper](https://arxiv.org/abs/2401.13276)). Cipher averages its bass with Demucs's and moves the difference to "other".
-
-The stems still add up to the song, apart from tiny rounding and any stem turned down to avoid clipping. If SCNet can't download, Cipher keeps the Demucs bass.
-
 ## How well it works
 
 SDR measures how close a stem is to the real studio stem. Higher is cleaner, and every 3 dB halves the error.
@@ -67,6 +59,4 @@ Jamie also voted blind on 16 pairs, on laptop speakers. The SCNet bass won 2, ti
 - **BS-RoFormer-SW's license.** If it's settled, test its drums on more than 19 clips.
 - **[SubRoformer](https://arxiv.org/abs/2611.08130)**, if weights come out.
 
-## Test a change
-
-Use MUSDB18 test songs, since they come with the real stems. Score every stem, not only the one you're changing, and report how many clips got better and the worst drop. Then listen blind, at matched loudness. The full November report, with audio, is in [stems and beat grids](stems-and-grids.md).
+[Full benchmark with audio](stems-and-grids.md)

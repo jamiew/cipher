@@ -1,6 +1,6 @@
 # Next
 
-Read the [deep dive](docs/README.md) for a feature before changing its model. Untested leads are in [research](docs/research.md#leads).
+Untested leads are in [research](docs/research.md#leads).
 
 **Sound**
 
