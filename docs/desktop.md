@@ -6,6 +6,16 @@ On macOS the toolbar sits in the title bar next to the traffic lights, follows l
 
 The app keeps its library in `~/Library/Application Support/Cipher` on macOS, `%LOCALAPPDATA%\Cipher` on Windows and `~/.local/share/Cipher` on Linux. Set `CIPHER_HOME` to use another folder, such as this repo.
 
+## First launch
+
+The launcher includes uv, not a prebuilt Python environment. Install [Rust and Cargo](https://rustup.rs/) for beatgrid. The current source also builds a patched Pillow from source, so you need a C compiler and JPEG and zlib headers.
+
+- **macOS (Apple silicon):** install the Xcode command line tools and run `brew install jpeg-turbo`. If you use rustup, make sure Cargo is on the launcher's PATH.
+- **Debian or Ubuntu (x86-64):** `sudo apt install build-essential libjpeg-dev zlib1g-dev`.
+- **Windows (x64):** install MSVC and run `vcpkg install zlib:x64-windows-static-md libjpeg-turbo:x64-windows-static-md`. Set `ZLIB_ROOT` and `JPEG_ROOT` to vcpkg's `installed\x64-windows-static-md` folder. If zlib's library is named `libzs.lib`, copy it to `zlib.lib`.
+
+If the window never appears, check `cipher.log` in the library folder. The first installation needs internet access.
+
 ## Command line
 
 The packaged launcher accepts `--cli` before any CLI command. It uses the app's Python environment without opening a window or sending results to the app log. First use still installs the audio libraries. Input and output paths start in your current directory.

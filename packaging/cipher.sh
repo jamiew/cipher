@@ -10,7 +10,7 @@ case "$(uname)" in
     RT="$HERE/../Resources/runtime"
     DEFAULT_HOME="$HOME/Library/Application Support/Cipher"
     # Finder starts apps with a bare PATH; lyrics need Homebrew's whisperkit-cli
-    PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+    PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin"
     ;;
   *)
     RT="$HERE/runtime"

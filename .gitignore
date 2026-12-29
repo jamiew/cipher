@@ -10,6 +10,20 @@ media/
 *.flac
 *.m4a
 *.ogg
+*.aif
+*.aiff
+*.opus
+*.wave
+*.mid
+*.midi
+*.mov
+*.mkv
+.env
+.env.*
+.mcp.json
+python/
+pycache/
+cipher.log
 *.jpg
 *.jpeg
 *.png
@@ -41,5 +55,4 @@ exports/
 .build/
 !docs/charts/*.png
 !docs/stems-and-grids/*.png
-!docs/stems-and-grids/report/img/*.png
-!docs/stems-and-grids/report/audio/*.mp3
+docs/stems-and-grids/report/

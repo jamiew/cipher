@@ -11,6 +11,4 @@ Pick samples, choose Digitakt or Digitakt II, and click **Build pack**. You get 
 - **Send to Digitakt** uploads the pack to `+Drive/cipher/<pack>/` over USB, under the short names so they stay readable on the device. It needs `brew install elektroid` and the Digitakt plugged in. Close Elektron Transfer first, since both can't use the USB port at once.
 - Sends skip files the Digitakt already has unchanged. Click **Send all again** to send everything anyway, for example after deleting files on the device. **Send to Digitakt** in a sample's trim bar (or T) sends just that sample to `+Drive/cipher/singles/<song>/`.
 
-## Play the Digitakt from an agent
-
-The project `.mcp.json` also loads the optional Digitakt and Digitone servers in MCP clients. It uses a local checkout at `$HOME/dev/mcp/digitakt-midi-mcp`; adjust that path if yours lives elsewhere. Neither device needs to be plugged in for the servers to start, and Cipher's app and web server stay independent of them. In OMP, run `/mcp reload` after adding the configuration, or `/mcp reconnect digitakt` after plugging in the device. These servers target the original machines, not Digitakt II or Digitone II.
+Cipher sends files over USB. To play the device from an agent, configure a MIDI server separately in your MCP client.

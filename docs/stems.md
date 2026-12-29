@@ -69,4 +69,4 @@ Jamie also voted blind on 16 pairs, on laptop speakers. The SCNet bass won 2, ti
 
 ## Test a change
 
-Use MUSDB18 test songs, since they come with the real stems. Score every stem, not only the one you're changing, and report how many clips got better and the worst drop. Then listen blind, at matched loudness. The full November report, with audio, is in [stems and beat grids](stems-and-grids.md).
+Use MUSDB18 test songs, since they come with the real stems. Score every stem, not only the one you're changing, and report how many clips got better and the worst drop. Then listen blind, at matched loudness. See the [November benchmark](stems-and-grids.md).

@@ -10,9 +10,7 @@ Jamie, with Claude · 2026-11-26 · ideas and benchmarks from phrase-dj's stem b
 
 ![Beat grid before vs now](stems-and-grids/simple-grid.png)
 
-(Stems: SDR against the real studio stems of the 50 MUSDB18 test songs, higher is cleaner, every 3 dB halves the error. Grid: songs from Jamie's djay library, djay Pro's grid as the answer key.)
-
-The same before/after with audio previews (click tracks on each grid, looped bars, vocal and other stems) is in [stems-and-grids/report/index.html](stems-and-grids/report/index.html). Open it in a browser.
+We compared the stems to 50 MUSDB18 studio recordings. A 3 dB increase in SDR halves the error power. For timing, we compared the detected beats to djay Pro's grid.
 
 ## What changed
 
@@ -59,31 +57,7 @@ flowchart LR
 - What Demucs still hears as voice in the instrumental (horns, organ, reverb) goes to OTHER. Sending it to vocals instead scored 0.2 dB worse on vocals.
 - Best edges us out on drums (BS-RoFormer's drums). Trying that is a cheap next step.
 
-**On our songs.** No real stems here, so these charts show what moved, not what's right. Drums and bass barely changed (15-18 dB between old and new, nearly the same audio). Vocals moved more, and guitar, piano and other moved most, since the voice no longer bleeds into them.
-
-![Vocal stem level per song](stems-and-grids/songs-vocals.png)
-
-![How much each stem changed](stems-and-grids/songs-stem-change.png)
-
-The leak the phrase-dj report warned about is real. On instrumentals with horns or organ, the RoFormer hears the lead as a voice:
-
-| instrumental | vocal stem before | now |
-|---|---|---|
-| Miles Davis - So What (trumpet, sax) | -54 dB | -20 dB |
-| The Meters - Cissy Strut (organ) | -25 dB | -18 dB |
-| The Winstons - Amen Brother (horns) | -16 dB | -10 dB |
-
-Amen Brother's "vocals" are now the horn line, clean, where Demucs's were a faint smear. Good for a sampler, but it isn't a voice:
-
-![Amen Brother vocal stem](stems-and-grids/spectro-amen.png)
-
-![So What vocal stem](stems-and-grids/spectro-so-what.png)
-
-On a sung song, the new vocal stem is cleaner, with less band bleeding under the voice:
-
-![Ain't No Sunshine vocal stem](stems-and-grids/spectro-sunshine.png)
-
-![Samples cut per stem](stems-and-grids/songs-samples.png)
+**On 31 recordings without reference stems**, drums and bass changed least. On three instrumentals, the model mistook horns and organ for a voice. The vocal stem got 34, 7 and 6 dB louder respectively.
 
 Sample counts barely moved: 350 before, 359 now, on the 16 songs that had samples. (The other 15 were analysed before Cipher cut samples.) A few more vocal and bass phrases, fewer piano ones.
 
@@ -106,31 +80,9 @@ phrase-dj benchmarked 12 grid methods against djay Pro on 1,171 songs. librosa, 
 
 ![Which grid the hybrid kept](stems-and-grids/grid-picked.png)
 
-**On our songs.** 12 of 31 songs changed tempo. Most of the old values were librosa's stock tempos (123.0 BPM six times, 129.2 four times), and most of the new ones look right where I know the song:
+**Tempo changed on 12 of 31 recordings.** The old tracker often reported double the tempo. One estimate went from 162 to 78 BPM.
 
-| song | before | now | grid |
-|---|---|---|---|
-| Bill Withers - Ain't No Sunshine | 162 | 78 | Beat This! |
-| Ann Peebles - I Can't Stand the Rain | 162 | 80 | beatgrid |
-| Bob Dylan - Lay, Lady, Lay | 152 | 78 | Beat This! |
-| The Meters - Cissy Strut | 185 | 90 | Beat This! |
-| Led Zeppelin - Whole Lotta Love | 172 | 93 | Beat This! |
-| James Brown - Funky Drummer | 129 | 99 | Beat This! |
-| Nia Archives - Sober Feels | 112 | 170 | beatgrid |
-| FindMyName - rebel (k1ll the beat) | 86 | 170 | beatgrid |
-| Lorde - Million Dollar Bills | 108 | 82 | Beat This! |
-| Extase | 129 | 82 | Beat This! |
-| Seal - Kiss From A Rose | 129 | 124 | Beat This! |
-| Atoll | 123 | 118 | Beat This! |
-
-![Tempo before vs now](stems-and-grids/songs-bpm.png)
-
-**Where loops start.** Samples are cut on beats, so it matters where a beat sits against the drum hit. The old grid sat on the hits by construction (it was snapped there). Without the snap, 21 of 30 songs land between 6 ms before and 2 ms after the hit, which is fine. Four outliers in each direction:
-
-- **Late, 6-7 ms** (So What, Amen Brother, Cissy Strut, Victory Lap): live drummers on Beat This!'s grid. A loop starts a few ms into the hit and loses a sliver of the attack.
-- **Early, 10-21 ms** (CONFUSED!, Baddy On The Floor, Atoll, High-Flying): a loop starts with a sliver of the beat before.
-
-![Where a loop cut on a beat starts](stems-and-grids/songs-drum-lag.png)
+**Where loops start.** Without snapping, 21 of 30 grids landed between 6 ms before and 2 ms after a drum hit. Four landed 6 to 7 ms late, cutting off the attack. Four landed 10 to 21 ms early, catching the tail of the previous beat.
 
 **Song structure.** Sections come from chroma segmentation, so they didn't move; the bar grid under them did. Section changes now land on a bar line twice as often (13% → 29% of changes), but how many sections run whole 4-bar phrases didn't change (32%). Snapping section edges to the nearest bar line is a cheap next step now that bar 1 is mostly right.
 
@@ -167,6 +119,6 @@ phrase-dj benchmarked 12 grid methods against djay Pro on 1,171 songs. librosa, 
 | file | what |
 |---|---|
 | `separate.py`, `beats.py`, `attacks.py` | the new stems, grid and one-hit attack finder |
-| `stems-and-grids/` | every chart on this page, and the HTML report with audio previews |
+| `stems-and-grids/` | benchmark charts |
 
 The benchmark scripts were one-off and aren't kept; their inputs (phrase-dj's MUSDB18 excerpts and djay grids, and the old stems) live outside this repo or are gone.
