@@ -37,6 +37,22 @@ def bars(
 
 
 bars(
+    "fission.png",
+    "Stem quality on 10 MUSDB18 excerpts",
+    "Median SDR in dB (higher is cleaner)",
+    ["Vocals", "Drums", "Bass", "Other"],
+    {"Cipher": [12.74, 7.95, 4.87, 4.86], "Small": [12.75, 11.20, 7.88, 8.47], "Large": [15.11, 13, 8.54, 9.84]},
+    "%.1f",
+)
+bars(
+    "fission-time.png",
+    "Time to separate 98 seconds of audio on an M3 Max",
+    "Seconds (lower is faster)",
+    ["Cipher", "Small", "Large"],
+    {"Seconds": [39.33, 28.62, 2843.16]},
+    "%.1f",
+)
+bars(
     "stem-trials.png",
     "Stem quality against Cipher before SCNet, 19 clips",
     "Median change in dB (higher is cleaner)",

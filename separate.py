@@ -16,6 +16,8 @@ import old_record
 from model_cache import optional_weights
 
 STEM_NAMES = ("drums", "bass", "vocals", "guitar", "piano", "other")
+FISSION_STEMS = ("drums", "bass", "vocals", "other")
+FISSION_MODELS = {"fission-small": "v1-Small", "fission-large": "v1-Large"}
 SR = 44100
 
 # Kimberley Jensen's vocal Mel-Band RoFormer (MIT), in lucidrains' bs-roformer 0.3.10 layout
@@ -231,14 +233,34 @@ def split(mix: np.ndarray, work: Path, *, refine_bass: bool = True) -> tuple[dic
     return stems, seconds
 
 
-def separate(src: Path, dest: Path, only: tuple[str, ...] = STEM_NAMES, old: bool = False) -> dict:
+def fission(mix: np.ndarray, model: str, only: tuple[str, ...] = FISSION_STEMS) -> dict[str, np.ndarray]:
+    import torch
+    from stem_fission import StemSeparator
+
+    device = _device()
+    separator = StemSeparator.from_pretrained(
+        FISSION_MODELS[model], stems=only, device=device, dtype=torch.bfloat16 if device == "mps" else None
+    )
+    result = separator.separate(torch.from_numpy(mix), SR)
+    return {name: audio.numpy() for name, audio in result.items()}
+
+
+def separate(
+    src: Path, dest: Path, only: tuple[str, ...] | None = None, old: bool = False, *, model: str = "cipher"
+) -> dict:
     """Write selected stems as 16-bit WAVs, scaling down only those that would clip.
     `old` cleans the recording first and saves what came off as crackle.wav."""
     mix = decode(src)
     crackle = None
     if old:
         mix, crackle = old_record.clean(mix)
-    if only == ("vocals",):
+    if only is None:
+        only = STEM_NAMES if model == "cipher" else FISSION_STEMS
+    if model != "cipher":
+        start = time.perf_counter()
+        stems = fission(mix, model, only)
+        seconds = {model: time.perf_counter() - start}
+    elif only == ("vocals",):
         start = time.perf_counter()
         stems = {"vocals": roformer_vocals(mix)}
         seconds = {"vocals": time.perf_counter() - start}
@@ -265,7 +287,8 @@ if __name__ == "__main__":
     parser.add_argument("dest", type=Path)
     parser.add_argument("stems", nargs="+", choices=STEM_NAMES)
     parser.add_argument("--old-record", action="store_true")
+    parser.add_argument("--model", choices=("cipher", *FISSION_MODELS), default="cipher")
     args = parser.parse_args()
     if any(args.dest.iterdir()):
         parser.error("Choose an empty output directory")
-    separate(args.source, args.dest, tuple(args.stems), args.old_record)
+    separate(args.source, args.dest, tuple(args.stems), args.old_record, model=args.model)

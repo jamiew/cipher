@@ -1,6 +1,6 @@
 # Stems
 
-*Last checked 2026-12-26.*
+*Last checked 2026-12-29.*
 
 **The short version:** three models share the work. Mel-Band RoFormer takes the vocals, Demucs splits the rest into five stems, and SCNet gives a second opinion on bass. Every stem is cleaner than with Demucs alone. The weak spots are horns that land in the vocal stem, quiet singing that goes missing, and piano.
 
@@ -33,6 +33,26 @@ SCNet came later and was tested on 19 other clips, so it isn't in that table:
 | BS-RoFormer-SW (not shipped) | +2.72 (17) | +1.69 (14) | -0.08 (7) | +1.63 (14) | -7.24, drums |
 
 Jamie also voted blind on 16 pairs, on laptop speakers. The SCNet bass won 2, tied 2 and lost none.
+
+### Stem Fission for four stems
+
+Use `./cipher stems song.wav --model fission-small --out parts` when you don't need guitar and piano separately. Small was faster than Cipher and improved 36 of 40 estimates. Large improved 39, but took 47 minutes. Neither replaces the default six stems.
+
+![Median stem quality on ten MUSDB18 excerpts](charts/fission.png)
+
+![Separation time on an M3 Max](charts/fission-time.png)
+
+| Model | Vocals | Drums | Bass | Other | Time | Worst change vs. Cipher |
+|---|---:|---:|---:|---:|---:|---|
+| Cipher with SCNet | 12.74 | 7.95 | 4.87 | 4.86 | 39.33 s | |
+| Stem Fission Small | 12.75 | 11.20 | 7.88 | 8.47 | 28.62 s | −1.09 dB drums |
+| Stem Fission Large | 15.11 | 13.00 | 8.54 | 9.84 | 2843.16 s | −0.12 dB bass |
+
+Median SDR in dB, higher is cleaner. Small won 9 of 10 clips on each stem. Large won all except one bass clip. Large gets “other” by subtracting the three estimates from the song. We counted Cipher's guitar and piano in “other” too.
+
+[Benchmark](../research/stem_fission.py), December 29, 2026: every fifth MUSDB18-7 test excerpt in filename order, starting with the first. Ten 6.8-second clips with 3 seconds of silence after each. One timed run per model with cached weights, including model loading. No blind listening test.
+
+We used [Meta's defaults](https://github.com/facebookresearch/stem-fission#quality-settings) (Small medium, Large highest) with [BF16 on the Mac GPU](https://x.com/pratikg/status/2137771314656199063). The linked Mac benchmark used medium for Large, not highest.
 
 ### Against the published claims
 

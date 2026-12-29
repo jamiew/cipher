@@ -44,6 +44,8 @@ Rank keys by the order of `alternatives`, not by `confidence`, which is low even
 
 Run `./cipher stems song.wav --only vocals,bass --out parts` to get two stereo WAVs without generating a report. Omit `--only` for all six: vocals, drums, bass, guitar, piano and other.
 
+Use `--model fission-small` or `--model fission-large` for Meta's Stem Fission. Both give you vocals, drums, bass and other. Guitar and piano stay in other. The first run downloads the weights (1.8 or 4.1 GB). With Large, `--only vocals` skips the drums and bass models. In JSON, set `"model": "fission-small"` or `"model": "fission-large"`. The default is `cipher`.
+
 Add `--old-record` to clean a crackly transfer first and get a `crackle.wav` too. [How the stems work](stems.md), and [how old record mode works](old-records.md).
 
 ```bash

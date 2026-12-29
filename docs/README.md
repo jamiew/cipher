@@ -5,6 +5,7 @@ What Cipher uses, how well it works, and what we tried and dropped. The [README]
 | Feature | What we use now | License | Runs in | Deep dive |
 |---|---|---|---|---|
 | Vocal stem | [Mel-Band RoFormer](https://huggingface.co/KimberleyJSN/melbandroformer) | MIT | `separate.py` | [stems](stems.md) |
+| Optional four stems | [Stem Fission Small and Large](https://huggingface.co/facebook/stem-fission) | MIT | `separate.py` | [stems](stems.md) |
 | Other stems | [Demucs 6-stem](https://github.com/facebookresearch/demucs), plus [SCNet small](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v.1.0.6) for bass | MIT | `separate.py`, `scnet.py` | [stems](stems.md) |
 | Beat grid | [beatgrid](https://github.com/tha23rd/beatgrid) and [Beat This!](https://github.com/CPJKU/beat_this) | Apache-2.0, MIT | `beats.py` | [beat grid](beat-grid.md) |
 | Key | [S-KEY](https://huggingface.co/musetric/skey-onnx) | MIT | `analyze.py` | [key and chords](key-and-chords.md) |

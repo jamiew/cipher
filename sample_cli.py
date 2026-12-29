@@ -146,10 +146,12 @@ def arguments(argv: list[str]) -> argparse.Namespace:
             cmd.add_argument("--exclude", help="drop matching tracks after selection, e.g. drums,voice")
             cmd.add_argument("--split", action="store_true", help="also write one MIDI per selected track")
         elif name == "stems":
-            from separate import STEM_NAMES
+            from separate import FISSION_MODELS, STEM_NAMES
 
-            names = ",".join(STEM_NAMES)
-            cmd.add_argument("--only", default=names, help=f"comma-separated stems: {names}")
+            cmd.add_argument("--model", choices=("cipher", *FISSION_MODELS), default="cipher")
+            cmd.add_argument(
+                "--only", help=f"comma-separated stems: {','.join(STEM_NAMES)} (guitar and piano: cipher only)"
+            )
             old_record_option(cmd)
         elif name == "analyze":
             cmd.add_argument("--profile", choices=("quick", "standard", "full"), default="standard")
@@ -279,12 +281,18 @@ def process(args: argparse.Namespace, files: list[tuple[Path, Path]], out: Path)
     if args.command == "stems":
         import separate
 
-        stems = list(dict.fromkeys(name.strip().lower() for name in args.only.split(",")))
-        if not set(stems).issubset(separate.STEM_NAMES):
-            raise ValueError("Choose stems from " + ", ".join(separate.STEM_NAMES))
+        available = separate.STEM_NAMES if args.model == "cipher" else separate.FISSION_STEMS
+        stems: list[str] = (
+            list(available)
+            if args.only is None
+            else list(dict.fromkeys(s.strip().lower() for s in args.only.split(",")))
+        )
+        if not set(stems).issubset(available):
+            raise ValueError("Choose stems from " + ", ".join(available))
         source = files[0][0]
         old = ["--old-record"] if args.old_record else []
-        subprocess.run([sys.executable, separate.__file__, source, out, *stems, *old], check=True, capture_output=True)
+        cmd = [sys.executable, separate.__file__, source, out, *stems, "--model", args.model, *old]
+        subprocess.run(cmd, check=True, capture_output=True)
         if args.old_record:
             stems.append("crackle")
         return {"samples": [{"source": str(source), "path": f"{stem}.wav", "stem": stem} for stem in stems]}
