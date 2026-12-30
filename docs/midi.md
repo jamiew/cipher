@@ -1,13 +1,13 @@
 # MIDI
 
-*Last checked 2026-12-26.*
+*Last checked 2026-12-29.*
 
-The standard profile transcribes individual stems. The full profile and `./cipher midi` also support whole-song transcription.
+Quick writes `bass.mid` when a bass stem is available. Standard adds Basic Pitch. Full also runs Dettato on the original mix. The standalone [MIDI command](cli.md#midi) writes `mix.mid` instead of `mix_dettato.mid`.
 
 | File | Made by | Good for |
 |---|---|---|
 | `mix_dettato.mid` | [Dettato](https://github.com/kobimusic/dettato) on the original recording | Everything at once: instruments on their own tracks, and drums |
-| `<stem>_basic_pitch.mid` | [basic-pitch](https://github.com/spotify/basic-pitch) on each stem except drums | One stem's notes and chords |
+| `<stem>_basic_pitch.mid` | [Basic Pitch](https://github.com/spotify/basic-pitch) on bass, guitar, piano, vocals and other | One stem's notes and chords |
 | `bass.mid` | pYIN pitch tracking on the bass stem | A clean, one-note-at-a-time bass line |
 
 Dettato is four small models in a row, 28M parameters in all: [notes](https://huggingface.co/kobimusic/dettato), [repair](https://huggingface.co/kobimusic/dettato-evidence), [instruments](https://huggingface.co/kobimusic/dettato-grouper) and [drums](https://huggingface.co/kobimusic/dettato-drums).
@@ -25,7 +25,7 @@ All three keep the timing as played. Cipher sets the file's tempo to the song's 
 
 Dettato found all 18 drum hits and added 9 that weren't there. These are three short clips we generated, not real songs, so read them as a sanity check.
 
-**Against the claim:** Dettato's author reports [59.2 against MuScriptor's 45.1](https://github.com/kobimusic/dettato#readme) on nine public test sets. We agree on the winner, and haven't tested real recordings with a known score. The author also warns that instrument names are only roughly right.
+Dettato’s author reports [59.2 against MuScriptor’s 45.1](https://github.com/kobimusic/dettato#readme) on nine public test sets. That score combines note and drum metrics. Our test checks onset timing on generated clips, so the scores aren't directly comparable.
 
 ## Known problems
 
@@ -43,7 +43,7 @@ Dettato found all 18 drum hits and added 9 that weren't there. These are three s
 | basic-pitch on TensorFlow | until 2026-12-13 | The ONNX version writes the same notes with a much smaller install. |
 | [dettato.cpp](https://github.com/hidude562/dettato.cpp) ([#12](https://github.com/jamiew/cipher/pull/12)) | 2026-12 | The same model in C++. On one 4 s clip it found the same notes in 8.7 s against 6.1 s, and it needs its own build. |
 
-Reports made before December 2026 still show their `mix_muscriptor.mid`.
+Reports from before the December 25, 2026 switch can still list `mix_muscriptor.mid` if the file is present.
 
 ## What to watch for
 

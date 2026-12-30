@@ -2,7 +2,7 @@
 
 *Last scan 2026-12-26.*
 
-`uv run --no-project python research/scan.py --save` lists new results and prints queries for X and Reddit. Search terms live in `research/topics.toml`.
+`uv run --no-project python research/scan.py` searches arXiv, Hugging Face, Hacker News and GitHub. Add `--save` to remember those results. Run the printed X and Reddit queries separately. Search terms live in `research/topics.toml`.
 
 ## Leads
 
@@ -24,8 +24,9 @@ The numbers are in each deep dive.
 
 | What | Verdict | Date |
 |---|---|---|
-| [S-KEY](https://huggingface.co/musetric/skey-onnx) | **Shipped** for [key](key-and-chords.md#key) | 2026-12-26 |
-| [SCNet small](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v.1.0.6) | **Shipped** for [bass](stems.md) | 2026-12-26 |
+| [Stem Fission](https://huggingface.co/facebook/stem-fission) | Optional [four-stem CLI models](stems.md#stem-fission-for-four-stems), Small and Large | 2026-12-29 |
+| [S-KEY](https://huggingface.co/musetric/skey-onnx) | Integrated for [key](key-and-chords.md#key) | 2026-12-26 |
+| [SCNet small](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v.1.0.6) | Integrated for [bass](stems.md) | 2026-12-26 |
 | [Dettato](https://huggingface.co/kobimusic/dettato) | **Shipped** for [MIDI](midi.md) | 2026-12-25 |
 | [BS-RoFormer-SW](https://huggingface.co/ssmall256/mlx-audio-separator) | On hold: great drums, unknown license | 2026-12-26 |
 | [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) | On hold: better chords, noncommercial | 2026-12-26 |
@@ -43,7 +44,7 @@ The numbers are in each deep dive.
 
 | Date | Covered | What came of it |
 |---|---|---|
-| 2026-12-26 | All six sources, 60 days back | First run of the script. Seven leads above. |
-| 2026-12-25 | X, Hugging Face, web | Ten or so models tested with phrase-dj. S-KEY and SCNet shipped. |
+| 2026-12-26 | Four automated sources, plus X and Reddit queries | First scan. Seven leads above. |
+| 2026-12-25 | X, Hugging Face, web | Tests with phrase-dj led to S-KEY and SCNet integration the next day. |
 | 2026-11-26 | Web | Beat grids, for phrase-dj. Led to beatgrid and Beat This!. |
 | 2026-11-25 | Web | Live stem separation, for phrase-dj. |

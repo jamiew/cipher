@@ -1,14 +1,21 @@
 # Digitakt packs
 
-Pick samples, choose Digitakt or Digitakt II, and click **Build pack**. You get a folder per song in `exports/<pack>/` and a zip you can drag into Elektron Transfer.
+Pick samples or click **Add Starred** to select favorites across the library, even outside the current filters. Choose Digitakt or Digitakt II and click **Build Pack**. Cipher applies your trims.
 
-- Files are 48 kHz, 16-bit and normalized to -1 dBFS. They're mono for Digitakt and stereo for Digitakt II.
-- Steady bar-length phrases become loops. Each bar is stretched onto the song's whole-number BPM and cut to the exact length, with short names like `drum loop 2bar 89bpm`. Everything else keeps a plain short name, like `drum hit` or `vocal phrase`.
-- Trims apply. **Add starred** picks everything you starred.
-- For the Slice machine, **Chain the hits** puts up to 64 one-shots in `chains/hit chain 16 slices.wav`. **Slice loops** adds a copy of each loop with `32 slices` in its name. On the Digitakt, load the file into a Slice track and set GRID to the number in its name.
-- A sample with its own chain from the trim bar also gets a copy with `chain 16 slices` in its name. Cue pieces each start their own equal slice, padded with silence, so GRID still lines up.
-- Files get their full [names](cli.md#file-names). `pack.json` also lists each file's recording ID, exact start and end, and short name.
-- **Send to Digitakt** uploads the pack to `+Drive/cipher/<pack>/` over USB, under the short names so they stay readable on the device. It needs `brew install elektroid` and the Digitakt plugged in. Close Elektron Transfer first, since both can't use the USB port at once.
-- Sends skip files the Digitakt already has unchanged. Click **Send all again** to send everything anyway, for example after deleting files on the device. **Send to Digitakt** in a sample's trim bar (or T) sends just that sample to `+Drive/cipher/singles/<song>/`.
+- `exports/<pack>/` has one folder per song. `pack.json` lists the [file names](cli.md#file-names), short device names, source times and recording IDs when available. For chains, look under `parts`.
+- `exports/<pack>.zip` contains just the WAVs. Extract them for Elektron Transfer. The separate [CLI export](cli.md#verify-repair-and-export) includes its manifest in the ZIP.
 
-Cipher sends files over USB. To play the device from an agent, configure a MIDI server separately in your MCP client.
+## Loops and chains
+
+Cipher renders 48 kHz, 16-bit WAVs, mono for Digitakt and stereo for Digitakt II. It normalizes non-silent samples to a peak of -1 dBFS.
+
+- **Loops** need 1, 2, 4, 8 or 16 bars and a steady grid. If the stretch would exceed 6%, Cipher keeps a phrase instead. Rubber Band aligns individual bars. Without it, Cipher stretches evenly to the target length.
+- **Chain the hits** groups two or more unchained one-shots into files of up to 64 hits each.
+- **Slice loops** adds a copy with 4, 8 or 16 slices per bar, up to 64 total. Set the Slice machine’s GRID to the count in the filename.
+- **Saved chains** replace automatic slicing. Cipher pads cue pieces to equal lengths and cuts pieces longer than 8 seconds to fit.
+
+## Send over USB
+
+Install `elektroid` (`brew install elektroid` on macOS), connect the Digitakt and close Elektron Transfer. **Send to Digitakt** uses short names under `+Drive/cipher/<pack>/`. Press **T** in the trim bar to send one trimmed sample and its saved chain to `+Drive/cipher/singles/<song>/`.
+
+Cipher remembers uploads by device model, destination and file contents. It doesn't check the +Drive. Choose **Send all again** after deleting files or switching to another unit of the same model.

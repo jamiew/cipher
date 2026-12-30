@@ -1,8 +1,8 @@
 # Old records
 
-*Last checked 2026-12-26.*
+*Last checked 2026-12-29.*
 
-**The short version:** old record mode takes clicks and hiss off a transfer before splitting the stems, and saves what came off as a Crackle stem. It's opt-in. It cuts the clicks in the drum stem by 40 to 65%, but nobody has done a careful listening test yet.
+Select **Old record** to remove clicks and hiss before separation and save the difference as a Crackle stem. Cipher may suggest it but never enables it automatically. On three noisy clips, the drum stem had 39 to 66% fewer detected clicks. The clean control didn't change.
 
 Cleaning before separation worked better because the noise otherwise spread across stems.
 
@@ -29,7 +29,7 @@ The 1926 records were also used for tuning, so 80% may be a little generous. A p
 
 - **It takes a little music too.** On brassy records some of the band ends up in Crackle.
 - **It leaves clicks behind** on the worst records.
-- **It misses 1 old record in 5.** Tick the box yourself.
+- **It missed 59 of 298 transfers** on the 1926 tuning set. We haven't measured misses on a separate set of old records.
 
 ## Tried and dropped
 

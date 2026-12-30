@@ -2,11 +2,11 @@
 
 *Last checked 2026-12-29.*
 
-**The short version:** three models share the work. Mel-Band RoFormer takes the vocals, Demucs splits the rest into five stems, and SCNet gives a second opinion on bass. Every stem is cleaner than with Demucs alone. The weak spots are horns that land in the vocal stem, quiet singing that goes missing, and piano.
+By default, Mel-Band RoFormer isolates vocals. Demucs separates the rest into drums, bass, guitar, piano and other. Cipher blends in SCNet's bass estimate when its weights are available. For four stems instead, try [Stem Fission](#stem-fission-for-four-stems).
 
 ## How well it works
 
-SDR measures how close a stem is to the real studio stem. Higher is cleaner, and every 3 dB halves the error.
+SDR measures how close a stem is to the studio recording. A 3 dB gain halves the error power. Median scores improved in all four categories. Guitar and piano counted toward Other, not as separate scores.
 
 ![Every engine on MUSDB18](stems-and-grids/musdb-all.png)
 
@@ -21,14 +21,14 @@ SCNet came later and was tested on 19 other clips, so it isn't in that table:
 
 | 19 MUSDB18 clips, 6.8 s each, median change | Drums | Bass | Vocals | Other | Worst drop |
 |---|---:|---:|---:|---:|---:|
-| **SCNet bass blend** (shipped) | 0 | +0.76 (better on 15) | 0 | +0.12 (11) | -2.25, bass |
+| **SCNet bass blend** (default) | 0 | +0.76 (better on 15) | 0 | +0.12 (11) | -2.25, bass |
 | BS-RoFormer-SW (not shipped) | +2.72 (17) | +1.69 (14) | -0.08 (7) | +1.63 (14) | -7.24, drums |
 
-Jamie also voted blind on 16 pairs, on laptop speakers. The SCNet bass won 2, tied 2 and lost none.
+Of 16 blind comparisons on laptop speakers, four tested SCNet bass. It won two and tied two.
 
 ### Stem Fission for four stems
 
-Use `./cipher stems song.wav --model fission-small --out parts` when you don't need guitar and piano separately. Small was faster than Cipher and improved 36 of 40 estimates. Large improved 39, but took 47 minutes. Neither replaces the default six stems.
+Use `./cipher stems song.wav --model fission-small --out parts` when you don't need guitar and piano separately. In one run on 98 seconds of audio, Small beat the default on 36 of 40 estimates and finished faster. Large improved 39 but took 47 minutes.
 
 ![Median stem quality on ten MUSDB18 excerpts](charts/fission.png)
 
@@ -56,7 +56,7 @@ We used [Meta's defaults](https://github.com/facebookresearch/stem-fission#quali
 
 ## Known problems
 
-- **Horns and organ land in the vocals.** On instrumentals the RoFormer hears the lead as a voice. *So What*'s vocal stem went from -54 dB with Demucs to -20 dB. It can be a nice sample, but it isn't singing.
+- **Horns and organ can land in the vocals.** On one instrumental the vocal stem went from -54 dB with Demucs to -20 dB with RoFormer.
 - **Some quiet vocals vanish.** On one MUSDB18 clip (*Motor Tapes - Shore*) the vocal stem is silent and scores 0.0 dB. All the RoFormers we tried miss it. DeFormer got 2.1 dB.
 - **Demucs is archived.** The last push was April 2024. It still works, but nobody will fix it.
 - **Slow.** About 40 s per minute of song on an M3 Max in November 2026, mostly the RoFormer. SCNet added about 6 s to a 69 s test.

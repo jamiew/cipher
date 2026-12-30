@@ -4,7 +4,7 @@
 
 Jamie, with Claude · 2026-11-26 · ideas and benchmarks from phrase-dj's stem bench (PR #7) and [beat grid PR #9](https://github.com/evanroth/phrase-dj/pull/9)
 
-**The short version:** Cipher now splits vocals with Mel-Band RoFormer and everything else with Demucs, and builds its beat grid from beatgrid + Beat This! instead of librosa. Stems are cleaner on every stem, and beats line up with djay Pro's far more often. The costs: separation is slower, and horn-led instrumentals leak into the vocal stem.
+In November, Cipher switched to Mel-Band RoFormer for vocals and kept Demucs for instruments. Median scores improved in all four measured categories. Choosing between beatgrid and Beat This! also brought more beats in line with djay Pro. Separation took longer, and horns sometimes leaked into the vocal stem.
 
 ![Stems before vs now](stems-and-grids/simple-stems.png)
 

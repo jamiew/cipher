@@ -1,8 +1,10 @@
 # Samples
 
-*Last checked 2026-12-26.*
+*Last checked 2026-12-29.*
 
-**The short version:** Cipher cuts 20 to 30 samples per song with hand-written rules, then you ask for more where you like something. We used to cut thousands and train a model on votes. Fewer, better cuts won.
+Cipher uses hand-written rules to pick drum hits, loops and phrases. Expect roughly 20 to 30 cuts, fewer for short recordings or quiet stems. Use **Dig** to try an unexplored part or **More → Cut More Samples** on a stem.
+
+The trim bar plays a region of the stem, up to 64 seconds. **WAV** downloads the original cut. To keep a trim, star the sample and [build a pack](digitakt.md).
 
 ## How well it works
 

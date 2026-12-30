@@ -14,7 +14,7 @@ What Cipher uses, how well it works, and what we tried and dropped. The [README]
 | Multitrack MIDI | [Dettato](https://huggingface.co/kobimusic/dettato) | Apache-2.0 | `midi_export.py` | [MIDI](midi.md) |
 | Lyrics | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) | MIT | `analyze.py` | [lyrics](lyrics.md) |
 | Old records | FFmpeg's `adeclick` and `afftdn` filters, no model | LGPL/GPL | `old_record.py` | [old records](old-records.md) |
-| Samples | Our own cutting rules, no model | ours | `chop_strategies.py`, `chop.py` | [samples](samples.md) |
+| Samples | Cipher's cutting rules, no model | [MIT](../LICENSE) | `chop_strategies.py`, `chop.py` | [samples](samples.md) |
 
 Reference: [command line](cli.md) · [desktop app](desktop.md) · [Digitakt packs](digitakt.md)
 

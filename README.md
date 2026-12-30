@@ -35,9 +35,9 @@ uv run python serve.py
 Open [127.0.0.1:8765](http://127.0.0.1:8765) in your browser. For a separate window, run `./app.sh` instead.
 
 1. Drop an audio file on the library page or paste a YouTube link. Pick **quick** for your first run.
-2. Open the finished report and play a stem. Choose **+ samples** to cut more from it, or **Dig** to try an unexplored part.
-3. Star a sample to keep it. Drag the trim handles while it loops. Hold Option to turn off snapping.
-4. Download the WAV or open **Digitakt** and choose **Add starred** to build a pack.
+2. Play a stem in the report. Choose **More → Cut More Samples**, or try **Dig** for an unexplored part.
+3. Star a sample and drag the handles while it loops. Hold Option or Alt to skip beat and hit snapping.
+4. **WAV** downloads the original cut. To export your trims, open **Digitakt Packs**, choose **Add Starred**, then **Build Pack**.
 
 ![Waveforms cut into samples and arranged on a sampler](docs/cipher-sampler.jpg)
 
@@ -45,9 +45,9 @@ Open [127.0.0.1:8765](http://127.0.0.1:8765) in your browser. For a separate win
 
 Choose one next to the link box, or pass `--profile`.
 
-- **standard** (default) adds per-stem MIDI and transcribes lyrics if WhisperKit is installed.
-- **quick** skips both.
-- **full** also writes one MIDI file with every instrument and the drums on separate tracks.
+- **Quick** separates stems and cuts samples. It also writes bass MIDI when a bass stem is available.
+- **Standard** (default) adds Basic Pitch MIDI for pitched stems and lyrics if WhisperKit is installed.
+- **Full** also runs Dettato on the mix to put detected instruments and drums on separate MIDI tracks.
 
 Tick **Old record** for a crackly transfer. Cipher takes off clicks and hiss first, and saves them as a Crackle stem. The song's page suggests it when a recording sounds old.
 
@@ -58,12 +58,12 @@ Tick **Old record** for a crackly transfer. Cipher takes off clicks and hiss fir
 ./cipher stems song.wav --only vocals,bass --out parts # just the stems
 ./cipher midi song.mp3 --split --out performance       # just the MIDI
 ./cipher chords song.wav --out harmony                 # just the key and chords
-./cipher --help --json                                 # every command, for scripts and agents
+./cipher --help --json                                 # file command schemas and utility examples
 ```
 
 `./cipher` answers in JSON. The [command line guide](docs/cli.md) has every command.
 
-For recordings already in your library, use `./chop.sh SONG` to cut samples again. Replace `SONG` with the folder name under `analysis/`.
+Use **Analyze Again** to keep starred, trimmed and chained samples. `./chop.sh SONG` replaces the sample folder instead.
 
 See [model licenses and benchmarks](docs/README.md) for accuracy, trade-offs and alternatives.
 
@@ -71,15 +71,15 @@ See [model licenses and benchmarks](docs/README.md) for accuracy, trade-offs and
 
 `./cipher doctor` shows which of these you have.
 
-- **Lyrics:** `brew install whisperkit-cli`. Its speech model is about 1.6 GB.
-- **Tighter loops:** `brew install rubberband`. Without it, loops get one even stretch and drum hits sound a little softer.
+- **Lyrics on macOS:** `brew install whisperkit-cli`. The model varies by Mac.
+- **Digitakt loops:** `brew install rubberband` to align individual bars. Without it, Cipher stretches the loop evenly.
 - **Send samples to a Digitakt:** `brew install elektroid`. See [Digitakt packs](docs/digitakt.md).
 
 ## Where things go
 
-- `media/` holds downloaded audio.
-- `analysis/<song>/` holds the report, stems, MIDI and samples.
-- `exports/<pack>/` holds Digitakt packs and their zips.
+- `media/` holds downloads and files imported through the app.
+- `analysis/<song>/` holds the report, MIDI and samples. Stems live under `analysis/stems/`.
+- `exports/` holds each Digitakt pack folder and its ZIP side by side.
 - The desktop app keeps all three in its own folder ([where](docs/desktop.md)).
 
 ## More

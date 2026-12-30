@@ -1,14 +1,14 @@
 # Beat grid
 
-*Last checked 2026-12-26.*
+*Last checked 2026-12-29.*
 
-**The short version:** Cipher runs two beat trackers and keeps the better fit for each song. beatgrid suits steady, programmed music, and Beat This! suits live bands that drift. Beats are tight. Finding bar 1 is still the weak spot.
+Cipher picks one grid per song. It keeps beatgrid when the two trackers agree closely (F1 of at least 0.85 within 25 ms). Otherwise it uses Beat This!, which follows tempo changes. If only one tracker finds a usable grid, Cipher keeps it.
 
-The timing correction comes from [phrase-dj's grid benchmark](https://github.com/evanroth/phrase-dj/pull/9). Beat This! landed about 7.6 ms late.
+Cipher shifts Beat This! earlier by 7.6 ms, its median delay against djay Pro in [phrase-dj's grid benchmark](https://github.com/evanroth/phrase-dj/pull/9).
 
 ## How well it works
 
-"Right" here means within 15 ms of djay Pro 5's grid. That's about where two drum hits start to sound doubled. djay isn't always right, so treat it as a yardstick.
+The first table shows the median share of djay Pro 5 beats matched within 15 ms. “Bar 1 right” means the tempo matches within 3% and at least 80% of bars start on djay's downbeats. It's a comparison, not a human judgment.
 
 ![Every grid method against djay](stems-and-grids/grid-all.png)
 
@@ -21,7 +21,7 @@ The timing correction comes from [phrase-dj's grid benchmark](https://github.com
 | essentia degara | 67.2% | not tried |
 | librosa | 1.2% | 4.6% |
 
-beatgrid wins overall because most of those songs are steady. On songs that drift 3 to 8%, the combination gets 69% and beatgrid gets 38%. Cipher's own version scored 77% on 120 of these songs, against 46% for what it used before.
+Most songs were steady. On songs that drift 3 to 8%, the two-tracker method got 69% and beatgrid alone got 38%. On a random 120-song subset of the full benchmark, Cipher scored 77% against 46% for librosa with drum-hit snapping.
 
 In December we tried newer trackers on 36 short clips:
 
@@ -37,13 +37,13 @@ In December we tried newer trackers on 36 short clips:
 
 | Model | Claim | What we saw |
 |---|---|---|
-| Beat This! | 89.1% beat F1 and 78.3% downbeat F1 on GTZAN, [within 70 ms](https://arxiv.org/abs/2407.21658) | 70 ms is loose for loops. At 15 ms it drops to 68% before our fixes. |
+| Beat This! | 89.1% beat F1 and 78.3% downbeat F1 on GTZAN, [within 70 ms](https://arxiv.org/abs/2407.21658) | 68.2% beat F1 on our 36 clips at 15 ms. Different music, reference and tolerance. |
 | beatgrid | [73% of DJ-corrected tracks](https://github.com/tha23rd/beatgrid#accuracy) need no edits at 10 ms | 94 to 98% of beats within 15 ms on dance, hip hop and drum & bass, and 42 to 53% on live bands. |
 
 ## Known problems
 
 - **Bar 1 is wrong on about 2 songs in 5.**
-- **Half and double time.** Tempos are folded into 72 to 180 BPM, so a slow song can come out doubled.
+- **Half and double time.** Cipher aims for 72 to 180 BPM, so a slow song can come out doubled.
 - **4/4 only.** Songs in 3/4 or 6/8 get wrong bars.
 - **Some beats sit off the drum hit.** Sample cuts look for the real hit nearby, see [samples](samples.md).
 
@@ -51,7 +51,7 @@ In December we tried newer trackers on 36 short clips:
 
 | What | When | Why |
 |---|---|---|
-| librosa's beat tracker | until 2026-11-26 | 1.2% of beats within 15 ms. It also crashed on some songs. |
+| librosa's beat tracker | until 2026-11-26 | 1.2% within 15 ms before snapping. It also crashed on some songs. |
 | Moving every beat onto the nearest drum hit | 2026-10-29 to 2026-11-26 | It fixed librosa's lateness, but cut the new grid from 77% to 59%. |
 | Guessing bar 1 from the loudest beat | until 2026-11-26 | Right on 1 song in 10. |
 | Mixxx and essentia | 2026-11, phrase-dj | Behind on accuracy, neither finds bar 1, and their licenses (GPL, AGPL) don't suit us. |
