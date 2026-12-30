@@ -17,6 +17,7 @@ overrides = [
     { name = "resampy", specifier = ">=0.4.3" },
     { name = "tensorflow", marker = "python_full_version < '3'" },
     { name = "tensorflow-macos", marker = "python_full_version < '3'" },
+    { name = "torchcodec", marker = "python_full_version < '3'" },
 ]
 
 [[package]]
@@ -256,6 +257,7 @@ dependencies = [
     { name = "pretty-midi" },
     { name = "pyloudnorm" },
     { name = "soundfile" },
+    { name = "stem-fission" },
     { name = "yt-dlp" },
 ]
 
@@ -292,6 +294,7 @@ requires-dist = [
     { name = "pretty-midi", specifier = ">=0.2.11" },
     { name = "pyloudnorm", specifier = ">=0.2.0" },
     { name = "soundfile", specifier = ">=0.14.0" },
+    { name = "stem-fission", url = "https://github.com/facebookresearch/stem-fission/archive/68b464ecb92f6d6b60747e52a46279b77e401db5.zip" },
     { name = "yt-dlp", specifier = ">=2026.12.12" },
 ]
 
@@ -1866,6 +1869,23 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/ba/32/8b02902e52184526b666584eea85575acc12840ddd4d4f95ffca246c23b3/sphn-0.2.1-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:051458b6ab24a0c39d53b3ffe2ea83f675ae9fcc443591570caad3552fae4a78", size = 1752795, upload-time = "2026-01-07T12:00:31.04Z" },
     { url = "https://files.pythonhosted.org/packages/91/73/bffe894f8f06ac5c38a20be99c2854afb43492e0fc193a90f4c62d0813e7/sphn-0.2.1-cp314-cp314-manylinux_2_24_x86_64.whl", hash = "sha256:a793040472e4039fd05ae4d33c75c3f51eea75f94cafc9e54a4ea4cf6df480d7", size = 18086868, upload-time = "2026-01-07T12:00:19.463Z" },
     { url = "https://files.pythonhosted.org/packages/5d/96/92c5a3c879f8bceb7db33f2177726e28729be52c344bfaa0386879ec29c3/sphn-0.2.1-cp314-cp314-win_amd64.whl", hash = "sha256:5d5c715216f36f070115b69de220e918cd7da25f01a02e20a3dc0517d4942101", size = 1606279, upload-time = "2026-01-07T12:00:39.057Z" },
+]
+
+[[package]]
+name = "stem-fission"
+version = "1.0.0"
+source = { url = "https://github.com/facebookresearch/stem-fission/archive/68b464ecb92f6d6b60747e52a46279b77e401db5.zip" }
+dependencies = [
+    { name = "torch" },
+    { name = "torchaudio" },
+]
+sdist = { hash = "sha256:41060c5819aa4d823958127f5e4199b481ca1b079464b0426414fd2e270dc78a" }
+
+[package.metadata]
+requires-dist = [
+    { name = "torch", specifier = ">=2.11" },
+    { name = "torchaudio", specifier = ">=2.11" },
+    { name = "torchcodec", specifier = ">=1.0" },
 ]
 
 [[package]]
