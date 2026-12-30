@@ -46,18 +46,7 @@ Tick **Old record** for a crackly transfer. Cipher takes off clicks and hiss fir
 
 For recordings already in your library, use `./chop.sh SONG` to cut samples again. Replace `SONG` with the folder name under `analysis/`.
 
-## What's inside
-
-| Part | Uses |
-|---|---|
-| [Stems](docs/stems.md) | [Mel-Band RoFormer](https://huggingface.co/KimberleyJSN/melbandroformer) for vocals, [Demucs](https://github.com/facebookresearch/demucs) for the rest, [SCNet](https://github.com/ZFTurbo/Music-Source-Separation-Training) to improve bass |
-| [Beat grid](docs/beat-grid.md) | [beatgrid](https://github.com/tha23rd/beatgrid) and [Beat This!](https://github.com/CPJKU/beat_this) |
-| [Key and chords](docs/key-and-chords.md) | [S-KEY](https://huggingface.co/musetric/skey-onnx) for key, [librosa](https://github.com/librosa/librosa) for chords |
-| [MIDI](docs/midi.md) | [Dettato](https://huggingface.co/kobimusic/dettato) and [basic-pitch](https://github.com/spotify/basic-pitch) |
-| [Lyrics](docs/lyrics.md) | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) |
-| [Old records](docs/old-records.md), [samples](docs/samples.md) | Our own code |
-
-Each page says how well it works, what we tried before and what to watch for. The models download on first use and run on your computer.
+The [models](docs/README.md) download on first use and run on your computer.
 
 ## Optional extras
 

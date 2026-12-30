@@ -5,6 +5,7 @@ What Cipher uses, how well it works, and what we tried and dropped. The [README]
 | Feature | What we use now | License | Runs in | Deep dive |
 |---|---|---|---|---|
 | Vocal stem | [Mel-Band RoFormer](https://huggingface.co/KimberleyJSN/melbandroformer) | MIT | `separate.py` | [stems](stems.md) |
+| Optional four stems | [Stem Fission Small and Large](https://huggingface.co/facebook/stem-fission) | MIT | `separate.py` | [stems](stems.md) |
 | Other stems | [Demucs 6-stem](https://github.com/facebookresearch/demucs), plus [SCNet small](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v.1.0.6) for bass | MIT | `separate.py`, `scnet.py` | [stems](stems.md) |
 | Beat grid | [beatgrid](https://github.com/tha23rd/beatgrid) and [Beat This!](https://github.com/CPJKU/beat_this) | Apache-2.0, MIT | `beats.py` | [beat grid](beat-grid.md) |
 | Key | [S-KEY](https://huggingface.co/musetric/skey-onnx) | MIT | `analyze.py` | [key and chords](key-and-chords.md) |
@@ -18,14 +19,6 @@ What Cipher uses, how well it works, and what we tried and dropped. The [README]
 Reference: [command line](cli.md) · [desktop app](desktop.md) · [Digitakt packs](digitakt.md)
 
 Looking for something better: [research](research.md) has the repeatable search, what it found and what we decided.
-
-## Keep these current
-
-- **Changed a model or a setting that came from a test?** Update its deep dive in the same PR: what we use, the numbers, and a dated line under "Tried and dropped" saying why the old one went.
-- **Tried something and passed?** Write that down too, with the numbers. It saves the next person the same afternoon.
-- **Say how it was measured:** what audio, how many clips, what counts as right, and the date. Don't mix numbers from different tests in one table.
-- **Keep the test script** in `research/`. The November 2026 benchmark scripts weren't kept, so nobody can rerun them.
-- **Keep private song names out.** MUSDB18 and public domain titles are fine.
 
 ## Ideas we closed
 

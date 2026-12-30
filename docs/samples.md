@@ -4,17 +4,6 @@
 
 **The short version:** Cipher cuts 20 to 30 samples per song with hand-written rules, then you ask for more where you like something. We used to cut thousands and train a model on votes. Fewer, better cuts won.
 
-## What we use now
-
-- **Drums:** up to 10 hits that sound different from each other, and up to 2 two-bar grooves.
-- **Every other stem:** up to 4 phrases. Parts that repeat come first. Vocals are cut at the silences between lines.
-- **Bleed is skipped.** A stem more than 20 dB quieter than the loudest one isn't sampled.
-- **Cuts start just before the hit**, 1 to 3 ms early, even when the beat grid is slightly off. Early sounds better than late.
-- **Loops repeat cleanly.** The end blends into the audio just before the start, and drum hits stop before the next hit begins.
-- **Notes on hits:** a drum hit or stab gets a note name only when its pitch is steady. Most snares and hats get none, on purpose.
-
-The settings are at the top of `chop_strategies.py`, `chop.py`, `attacks.py` and `notes.py`.
-
 ## How well it works
 
 | Measured on our songs, Nov 2026 | Before | After |

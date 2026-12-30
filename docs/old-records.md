@@ -4,13 +4,7 @@
 
 **The short version:** old record mode takes clicks and hiss off a transfer before splitting the stems, and saves what came off as a Crackle stem. It's opt-in. It cuts the clicks in the drum stem by 40 to 65%, but nobody has done a careful listening test yet.
 
-## What we use now
-
-- **Cleaning:** two FFmpeg filters, `adeclick` for clicks and `afftdn` for hiss. No model.
-- **The Crackle stem** is the original minus the cleaned version, so nothing is lost.
-- **Spotting old records:** Cipher looks for clicks, little bass and near-mono sound in two 30-second stretches, and both must agree. It only suggests the mode.
-
-Van asked for a crackle stem because the noise made the other stems hard to use. Jamie had already found that cleaning first and separating second worked best.
+Cleaning before separation worked better because the noise otherwise spread across stems.
 
 ## How well it works
 

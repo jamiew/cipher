@@ -126,6 +126,9 @@ def test_pack_holds_device_ready_wavs_and_a_matching_zip(library, tmp_path, mode
     pack = digitakt.build_pack("My Pack!", items, model, library, tmp_path / "exports")
 
     assert pack["name"] == "My Pack"
+    manifest = (Path(pack["dir"]) / "pack.json").read_text()
+    for private in (str(library), "/gone/", "/moved/away/"):
+        assert json.dumps(private)[1:-1] not in manifest
     by_name = {s["name"]: s for s in pack["samples"]}
     assert set(by_name) == {"drum loop 2bar 90bpm", "drum hit"}
     loop = Path(pack["dir"]) / "Song" / "Song - drums loop 2bar 90bpm 2.70-8.10 [x1].wav"

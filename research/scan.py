@@ -5,7 +5,7 @@
     uv run --no-project python research/scan.py --days 90    # look further back, repeats included
 
 Reads arXiv, Hugging Face, Hacker News and GitHub without keys. X and Reddit need an agent with
-xpoz, so the scan ends with the queries to paste. How to judge what it finds: docs/research.md.
+xpoz, so the scan ends with the queries to paste. Past results: docs/research.md.
 """
 
 import argparse

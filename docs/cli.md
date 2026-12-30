@@ -2,24 +2,13 @@
 
 `./cipher` runs each part of Cipher on its own and answers in JSON, so it suits scripts and agents. Run it from the checkout, or use its full path from anywhere. Paths start in your current folder.
 
-| Command | What it does |
-|---|---|
-| `inspect` | Read a file's length and format, or a MIDI file's tracks |
-| `chords` | Key and timed chords |
-| `stems` | Split audio into WAVs |
-| `midi` | Transcribe audio, or pick tracks from a MIDI file |
-| `analyze` | The full report, as files and JSON |
-| `verify`, `repair`, `export` | Check, fix and package WAVs |
-| `batch` | Run several of these in one go |
-| `models`, `doctor`, `cache` | Weights, installed tools and disk use |
-
 ## JSON in and out
 
 `./cipher` shows examples, `./cipher midi --help` shows one command, and `./cipher --help --json` is the same for programs. None of them read audio or write files.
 
 Use `--json request.json` or `--json -` instead of arguments with any command. Use `input` for the source and flag names without `--` for the other keys, e.g. `"hit": true`.
 
-Agents can read `./cipher --help --json | jq '.commands.midi.input_schema'` to build a request without scraping help text. Each command includes a JSON Schema for field types, required keys, defaults and choices. Cipher still checks file paths, numeric limits and combinations of flags when the request runs.
+For a request schema, run `./cipher --help --json | jq '.commands.midi.input_schema'`. Cipher checks paths, limits and flag combinations at runtime.
 
 Success prints one JSON object to stdout with `schema_version` (1), `status` (`ok`), `command`, `out` and `samples`. Each sample has an absolute `source` and a relative `path`. Use these fields to find files under `out`:
 
