@@ -1,5 +1,7 @@
 # Cipher
 
+![Cipher: one waveform splits into six colored ribbons](docs/cipher-banner.jpg)
+
 Turn a recording into a sample pack on your computer. Cipher separates vocals, drums, bass, guitar, piano and other sounds. Listen to each part, trim loops on the beat and export WAVs or a [Digitakt pack](docs/digitakt.md).
 
 ## What runs locally
@@ -36,6 +38,8 @@ Open [127.0.0.1:8765](http://127.0.0.1:8765) in your browser. For a separate win
 2. Open the finished report and play a stem. Choose **+ samples** to cut more from it, or **Dig** to try an unexplored part.
 3. Star a sample to keep it. Drag the trim handles while it loops. Hold Option to turn off snapping.
 4. Download the WAV or open **Digitakt** and choose **Add starred** to build a pack.
+
+![Waveforms cut into samples and arranged on a sampler](docs/cipher-sampler.jpg)
 
 ### Pick a profile
 
