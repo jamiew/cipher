@@ -576,6 +576,7 @@ def render_job_log(job: dict) -> str:
   <pre class="banner" aria-hidden="true">{html.escape(JOB_BANNER)}</pre>
 </header>
 <div class="bar-row">
+  <img id="listening" src="/assets/hato-listening.png" width="64" height="38" alt="" hidden>
   <div class="progress" id="progress" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><span id="bar"></span></div>
   <button type="button" class="push" id="cancel" hidden>Cancel</button>
   <form method="POST" action="/analyze" id="retry" hidden><input type="hidden" name="{retry_field}" value="{html.escape(retry_value, quote=True)}">{OLD_RECORD_FIELD if job.get("old_record") else ""}<button type="submit" class="push">Try Again</button></form>
@@ -659,6 +660,7 @@ function paint() {{
     : job.status === 'queued' ? 'Waiting to start…'
     : p ? p + '%' : 'Starting…';
   $('cancel').hidden = !live;
+  $('listening').hidden = !live;
   $('retry').hidden = !(failed || canceled);
 }}
 
@@ -889,7 +891,8 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
     )
     empty = (
         (
-            '<p class="empty">No songs yet. Paste a YouTube link, choose an audio file, or try one of these.</p>'
+            '<div class="empty"><img src="/assets/hato.png" alt="Hato carrying a record" width="84" height="95">'
+            "<p>No songs yet. Paste a YouTube link, choose an audio file, or try one of these.</p></div>"
             f'<div class="suggestions">{suggestion_cards}</div>'
         )
         if not songs
@@ -1021,7 +1024,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
   .reanalyze button:focus-visible{{outline:2px solid var(--accent);outline-offset:2px}}
   .no-match{{padding:32px 0;text-align:center;color:var(--ink-soft);font-size:13px}}
 
-  .empty{{text-align:center;padding:2rem 1rem 1.2rem;color:var(--ink-soft);font-size:13px}}
+  .empty{{display:flex;align-items:center;justify-content:center;gap:18px;padding:1.2rem 1rem;color:var(--ink-soft);font-size:13px}}
   .suggestions{{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:10px;margin:0 0 3rem;--gl:42%}}
   @media (prefers-color-scheme: dark) {{ .suggestions{{--gl:72%}} }}
   .suggestions button{{width:100%;height:100%;text-align:left;background:var(--paper-2);border:1px solid var(--rule-soft);border-top:3px solid hsl(var(--h),75%,72%);border-radius:8px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:3px;color:var(--ink);font-family:var(--ui);box-shadow:var(--card-shadow)}}

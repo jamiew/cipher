@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cipher · From recording to sample pack</title>
+<meta name="description" content="Separate six stems, trim loops on the beat and export WAVs or a Digitakt pack. Cipher runs on your computer.">
+<link rel="icon" href="icon.png">
+<style>
+  * { box-sizing:border-box }
+  body { margin:0 auto; width:min(94%, 1060px); background:#f9efd9; color:#25231f; font:17px/1.5 system-ui,sans-serif }
+  nav, footer, .intro { display:flex; align-items:center; justify-content:space-between; gap:20px }
+  nav, footer, .label { font:600 12px/1.5 ui-monospace,monospace; letter-spacing:.07em; text-transform:uppercase }
+  nav, footer { padding:18px 0 }
+  a { color:inherit; text-underline-offset:4px }
+  a:hover { color:#9a402d }
+  nav img { vertical-align:middle; margin-right:8px }
+  .cover { display:block; width:100%; border-block:1px solid }
+  .intro { padding:clamp(22px,4vw,48px) 2% }
+  h1 { font:italic 500 clamp(34px,5vw,60px)/1 Georgia,serif; letter-spacing:-.045em; margin:0 }
+  p { margin:14px 0 0; max-width:55ch }
+  .get { background:#292620; color:#fff7e6; padding:14px 22px; border-radius:32px; text-decoration:none; white-space:nowrap; font-weight:600 }
+  .get:hover { color:white; background:#9a402d }
+  section { display:grid; grid-template-columns:2fr 1fr; align-items:center; gap:5%; padding:30px 2%; border-block:1px solid }
+  video { display:block; width:100%; aspect-ratio:16/9; background:#f7efd8 }
+  .label { color:#97432c }
+  section img { width:108px; display:block; margin:0 0 18px }
+  h2 { font:italic 32px Georgia,serif; margin:0 0 14px }
+  article { padding:28px 2%; border-top:1px solid }
+  .controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+  button, select { cursor:pointer; background:transparent; color:inherit; border:1px solid #aa9c82; border-radius:6px; padding:8px 12px; font:inherit }
+  button:hover, button[aria-pressed=true] { background:#302b23; color:#fff7e6 }
+  #pads { display:grid; grid-template-columns:repeat(var(--columns),minmax(0,1fr)); gap:4px; margin:16px 0 }
+  #pads button { padding:0 0 6px; font:13px monospace; overflow:hidden; border-color:var(--ink) }
+  #pads button:hover, #pads .playing { background:var(--ink); color:white }
+  canvas { width:100%; height:72px; color:var(--ink); display:block }
+  #pads button:hover canvas, #pads .playing canvas { filter:brightness(0) invert(1) }
+  table { width:100%; text-align:left; border-collapse:collapse; font-size:16px }
+  th, td { padding:12px 8px; border-bottom:1px solid #cbbda3 }
+  th { width:36% }
+  svg { width:26px; height:26px; margin-right:12px; vertical-align:middle; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round }
+  @media(max-width:680px){
+    body { width:92%; font-size:16px }
+    table, button, select { font-size:14px }
+    th, td { padding:10px 4px }
+    svg { display:block; margin-bottom:4px }
+    #pads { grid-template-columns:repeat(4,minmax(0,1fr)) }
+    canvas { height:48px }
+    nav, footer { font-size:10px; gap:6px }
+    .intro, section { display:flex; flex-direction:column; align-items:start; gap:22px }
+    section img { float:right; width:72px; margin:0 0 8px 16px }
+    video { aspect-ratio:9/16; max-height:70svh; width:auto; max-width:100%; align-self:center }
+  }
+</style>
+</head>
+<body>
+<nav><span><img src="icon.png" width="32" height="32" alt="">Audio sampler</span><a href="https://github.com/jamiew/cipher">Source on GitHub ↗</a></nav>
+<main>
+  <img class="cover" src="cipher-banner.jpg" alt="Cipher. Hato carries a record across six ribbons of sound.">
+  <div class="intro">
+    <div><h1>Take a song apart.</h1>
+    <p>Split a recording into six tracks. Cut loops and one-shots. Export WAVs or a <a href="https://github.com/jamiew/cipher/blob/main/docs/digitakt.md">Digitakt pack</a>.</p></div>
+    <a class="get" href="https://github.com/jamiew/cipher#quick-start">Get Cipher ↗</a>
+  </div>
+  <article id="samples">
+    <h2>Try the samples</h2>
+    <div class="controls" id="parts" role="group" aria-label="Play a two-bar sample">
+      <button data-part="drums" aria-pressed="true">Drums</button>
+      <button data-part="bass" aria-pressed="false">Bass</button>
+      <button data-part="other" aria-pressed="false">Other</button>
+      <label>Split into <select id="count"><option>4</option><option selected>8</option><option>16</option></select> slices</label>
+    </div>
+    <div id="pads" role="group" aria-label="Play a slice"></div>
+    <div class="controls"><button id="play">Play loop</button> Tap a slice to hear it.</div>
+  </article>
+  <section aria-label="Cipher demo">
+    <video controls playsinline preload="metadata" aria-label="Cipher separates a recording into stems, loops two bars and builds a sample pack. Instrumental audio only.">
+      <source media="(max-width:680px)" src="Cipher-portrait.mp4#t=0.001" type="video/mp4">
+      <source src="Cipher-landscape.mp4#t=0.001" type="video/mp4">
+    </video>
+    <div><img src="hato-listening.png" alt="">
+      <span class="label">Watch the demo</span>
+      <p>From a recording to a two-bar loop.</p>
+    </div>
+  </section>
+  <article id="models">
+    <h2>What runs on your computer</h2>
+    <table aria-label="Features and models">
+      <tr><th scope="row"><svg viewBox="0 0 24 24" stroke="#ac432f" style="color:#ac432f" aria-hidden="true"><path d="M2 5h20M2 12h20M2 19h20M6 2v6M18 9v6M10 16v6"/></svg>Stem separation</th><td><a href="https://huggingface.co/KimberleyJSN/melbandroformer">Mel-Band RoFormer</a> for vocals. <a href="https://github.com/facebookresearch/demucs">Demucs</a> for instruments, plus <a href="https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v.1.0.6">SCNet</a> for bass. <a href="https://huggingface.co/facebook/stem-fission">Stem Fission</a> for four stems instead of six.</td></tr>
+      <tr><th scope="row"><svg viewBox="0 0 24 24" style="color:#946610" aria-hidden="true"><path d="M3 3v18M9 8v8M15 8v8M21 3v18M2 12h20"/></svg>Beat grids</th><td><a href="https://github.com/tha23rd/beatgrid">beatgrid</a> and <a href="https://github.com/CPJKU/beat_this">Beat This!</a></td></tr>
+      <tr><th scope="row"><svg viewBox="0 0 24 24" style="color:#784e78" aria-hidden="true"><path d="M8 17V5l12-2v12"/><circle cx="5" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Key detection</th><td><a href="https://huggingface.co/musetric/skey-onnx">S-KEY</a></td></tr>
+      <tr><th scope="row"><svg viewBox="0 0 24 24" style="color:#28736d" aria-hidden="true"><path d="M2 5h20v14H2zM7 5v14m5-14v14m5-14v14M6 5v7m10-7v7" /></svg>Chords and sections</th><td><a href="https://github.com/librosa/librosa">librosa</a></td></tr>
+      <tr><th scope="row"><svg viewBox="0 0 24 24" style="color:#395c92" aria-hidden="true"><path stroke-width="3" d="M3 18h5m3-6h9M3 6h10"/></svg>MIDI</th><td><a href="https://github.com/spotify/basic-pitch">Basic Pitch</a> for individual tracks, <a href="https://librosa.org/doc/0.11.0/generated/librosa.pyin.html">pYIN</a> for bass and <a href="https://huggingface.co/kobimusic/dettato">Dettato</a> for the full mix.</td></tr>
+      <tr><th scope="row"><svg viewBox="0 0 24 24" style="color:#667036" aria-hidden="true"><rect x="8" y="2" width="8" height="13" rx="4"/><path d="M4 11a8 8 0 0 0 16 0M12 19v3"/></svg>Lyrics</th><td><a href="https://github.com/argmaxinc/argmax-oss-swift">WhisperKit</a> on macOS</td></tr>
+      <tr><th scope="row"><svg viewBox="0 0 24 24" style="color:#ac432f" aria-hidden="true"><path d="M3 9v6m4-10v14m5-17v20m5-16v12m4-9v6"/></svg>Sample slicing</th><td><a href="https://github.com/jamiew/cipher/blob/main/docs/samples.md">Cipher’s cutting rules</a> use beats and attacks.</td></tr>
+    </table>
+  </article>
+</main>
+<footer><span>Local analysis · MIT code</span><a href="https://github.com/jamiew/cipher/blob/main/docs/README.md">Models &amp; licenses ↗</a></footer>
+<script src="samples.js"></script>
+<script>
+const pads = document.getElementById('pads');
+const count = document.getElementById('count');
+const play = document.getElementById('play');
+const parts = document.querySelectorAll('[data-part]');
+const audio = new AudioContext();
+const buffers = {};
+let part = 'drums', source, timer;
+function stop() {
+  source?.stop();
+  source = null;
+  clearTimeout(timer);
+  pads.querySelector('.playing')?.classList.remove('playing');
+  play.textContent = 'Play loop';
+}
+function listen(index) {
+  audio.resume();
+  stop();
+  document.querySelector('video').pause();
+  const node = audio.createBufferSource();
+  source = node;
+  node.buffer = buffers[part];
+  node.connect(audio.destination);
+  const start = audio.currentTime;
+  const length = node.buffer.duration / count.value;
+  if (index === undefined) {
+    node.loop = true;
+    node.start(start);
+    play.textContent = 'Stop';
+    function follow() {
+      const elapsed = audio.currentTime - start;
+      const current = Math.floor(elapsed / length) % pads.childElementCount;
+      pads.querySelector('.playing')?.classList.remove('playing');
+      pads.children[current].classList.add('playing');
+      timer = setTimeout(follow, (length - elapsed % length) * 1000 + 1);
+    }
+    follow();
+  } else {
+    pads.children[index].classList.add('playing');
+    node.onended = () => { if (source === node) stop(); };
+    node.start(start, index * length, length);
+  }
+}
+function draw() {
+  pads.replaceChildren();
+  pads.style.setProperty('--columns', Math.min(8, count.value));
+  pads.style.setProperty('--ink', {drums:'#ae442c', bass:'#735582', other:'#286961'}[part]);
+  const pcm = buffers[part].getChannelData(0);
+  const size = pcm.length / count.value;
+  for (let i = 0; i < count.value; i++) {
+    const pad = document.createElement('button');
+    pad.setAttribute('aria-label', `Play ${part} slice ${i+1}`);
+    const wave = document.createElement('canvas');
+    const ctx = wave.getContext('2d');
+    ctx.fillStyle = pads.style.getPropertyValue('--ink');
+    for (let x = 0; x < wave.width; x += 3) {
+      let peak = 0;
+      const end = size * (i + (x+3)/wave.width);
+      for (let j = Math.floor(size * (i + x/wave.width)); j < end; j++) peak = Math.max(peak, Math.abs(pcm[j]));
+      ctx.fillRect(x, 75 - 70*peak, 2, 1 + 140*peak);
+    }
+    pad.append(wave, i+1);
+    pad.onclick = () => listen(i);
+    pads.append(pad);
+  }
+}
+Promise.all(Object.entries(samples).map(async ([key, data]) => {
+  const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+  buffers[key] = await audio.decodeAudioData(bytes.buffer);
+})).then(() => {
+  draw();
+  for (const button of parts) button.onclick = () => {
+    part = button.dataset.part;
+    for (const b of parts) b.setAttribute('aria-pressed', String(b === button));
+    draw();
+    listen();
+  };
+  count.onchange = () => { stop(); draw(); };
+  play.onclick = () => source?.loop ? stop() : listen();
+  document.querySelector('video').onplay = stop;
+}).catch(() => { document.getElementById('samples').textContent = 'Could not load the demo samples.'; });
+</script>
+</body>
+</html>

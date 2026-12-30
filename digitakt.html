@@ -90,6 +90,7 @@
   @media (prefers-color-scheme: dark) { .status.on::before { background:#8fe3a1 } }
   #result { font-size:12px; color:var(--ink-soft) }
   #result:empty { display:none }
+  #result img { float:right; margin:0 0 6px 10px }
   #result a { color:var(--accent) }
   #result code { font:11px ui-monospace,monospace; background:var(--paper-3); padding:1px 4px; border-radius:3px; word-break:break-all }
   #result ul { list-style:none; margin:6px 0 0; padding:0 }
@@ -185,7 +186,7 @@
     <button class="secondary" id="send" type="button" disabled>Send to Digitakt</button>
     <button class="linkish" id="send-all" type="button" disabled title="Send every file again, even ones the Digitakt already has" style="align-self:center">Send all again</button>
   </div>
-  <div id="result"></div>
+  <div id="result" role="status"></div>
 </aside>
 </div>
 <audio id="player" preload="none"></audio>
@@ -425,7 +426,8 @@ $('build').addEventListener('click', async () => {
     });
     const samples = BUILT.samples.filter(s => s.kind !== 'chain'), chains = BUILT.samples.filter(s => s.kind === 'chain');
     const loops = samples.filter(s => s.loop).length;
-    $('result').innerHTML = `Built ${samples.length} samples (${loops} loop${loops === 1 ? '' : 's'})${chains.length ? ` and ${chains.length} chain${chains.length > 1 ? 's' : ''}` : ''} for ${esc(BUILT.model)}.
+    $('result').innerHTML = `<img src="/assets/hato-resting.png" width="60" height="42" alt="">
+      Built ${samples.length} samples (${loops} loop${loops === 1 ? '' : 's'})${chains.length ? ` and ${chains.length} chain${chains.length > 1 ? 's' : ''}` : ''} for ${esc(BUILT.model)}.
       ${chains.length ? '<ul>' + chains.map(c => `<li><span title="${esc(c.path)}">${esc(c.name)}</span><span class="meta">set GRID to ${c.slices}</span></li>`).join('') + '</ul>' : '<br>'}
       <a href="${esc(BUILT.zip_url)}" download>Download zip</a> · folder <code>${esc(BUILT.dir)}</code>`;
   } catch (err) {

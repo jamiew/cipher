@@ -2,7 +2,7 @@
 
 > **A snapshot from November 2026.** For what Cipher uses today, see [stems](stems.md) and [beat grid](beat-grid.md).
 
-Jamie, with Claude · 2026-11-26 · ideas and benchmarks from phrase-dj's stem bench (PR #7) and [beat grid PR #9](https://github.com/evanroth/phrase-dj/pull/9)
+Benchmarks from phrase-dj’s stem tests and [beat grid comparison](https://github.com/evanroth/phrase-dj/pull/9), November 26, 2026.
 
 In November, Cipher switched to Mel-Band RoFormer for vocals and kept Demucs for instruments. Median scores improved in all four measured categories. Choosing between beatgrid and Beat This! also brought more beats in line with djay Pro. Separation took longer, and horns sometimes leaked into the vocal stem.
 

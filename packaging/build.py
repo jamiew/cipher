@@ -33,6 +33,7 @@ DIST = ROOT / "dist"
 APP_FILES = """
     LICENSE pyproject.toml uv.lock digitakt.html report_template.html
     assets/icon.png assets/trim-bar.js assets/wavesurfer/LICENSE
+    assets/hato.png assets/hato-listening.png assets/hato-resting.png
     assets/wavesurfer/regions.esm.js assets/wavesurfer/wavesurfer.esm.js
     analyze.py attacks.py beats.py chop.py chop_meta.py chop_strategies.py
     demucs_compat.py desktop.py digitakt.py fs_utils.py job_runner.py job_store.py
