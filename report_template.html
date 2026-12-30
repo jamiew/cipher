@@ -3,38 +3,38 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,@@favicon_svg@@">
 <style>
   :root {
-    --paper:      #fcfcfe;
-    --paper-2:    #f5f6fa;
-    --paper-3:    #eceef5;
-    --ink:        #16171d;
-    --ink-soft:   #545866;
-    --ink-faint:  #6e7280;
-    --rule:       #d9dce6;
-    --rule-soft:  #e8eaf1;
-    --accent:     #6a4fd8;
+    --paper:      #f9efd9;
+    --paper-2:    #f3e6cb;
+    --paper-3:    #eadbbc;
+    --ink:        #25231f;
+    --ink-soft:   #5a5143;
+    --ink-faint:  #6b614f;
+    --rule:       #d3c3a2;
+    --rule-soft:  #e4d6b9;
+    --accent:     #9a402d;
     --accent-2:   #d4559b;
     --gold:       #f2994a;
     --gold-soft:  #ffe1a8;
     color-scheme: light dark;
     /* report-only colors that differ between light and dark */
-    --topbar-bg:  rgba(252, 252, 254, 0.92);
+    --topbar-bg:  rgba(249,239,217, 0.92);
     --hover-tint: rgba(0, 0, 0, 0.05);
     --glow-1:     rgba(242, 153, 74, 0.04);
-    --glow-2:     rgba(106, 79, 216, 0.025);
+    --glow-2:     rgba(154,64,45, 0.025);
     --key-white:  #ffffff;
-    --key-white-stroke: #545866;
+    --key-white-stroke: #5a5143;
     --key-white-lit: var(--gold-soft);
-    --key-black:  #16171d;
+    --key-black:  #25231f;
     --key-black-stroke: #000000;
-    --key-label:  #9a9eae;
+    --key-label:  #a3967c;
     --chord-sub-active: var(--gold-soft);
-    --wave:       #9a9eae;
+    --wave:       #a3967c;
     /* native macOS look: system font, rounded panels, bordered push buttons */
     --font-ui: -apple-system, BlinkMacSystemFont, system-ui, 'Helvetica Neue', sans-serif;
     --radius-panel: 10px;
     --radius-control: 6px;
     --control-bg: #ffffff;
-    --control-hover: #f2f3f6;
+    --control-hover: #f3e6cb;
     --control-border: rgba(0, 0, 0, 0.14);
     --control-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.12);
     --seg-track: rgba(0, 0, 0, 0.06);
@@ -43,41 +43,41 @@
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --paper:      #1c1d22;
-      --paper-2:    #24252c;
-      --paper-3:    #2c2e36;
-      --ink:        #ececf1;
-      --ink-soft:   #b0b3bf;
-      --ink-faint:  #8a8e9b;
-      --rule:       #3a3d48;
-      --rule-soft:  #2e3039;
-      --accent:     #a99bff;
+      --paper:      #211e19;
+      --paper-2:    #2a2620;
+      --paper-3:    #353028;
+      --ink:        #f5ead5;
+      --ink-soft:   #c2b69e;
+      --ink-faint:  #9c907a;
+      --rule:       #4a4336;
+      --rule-soft:  #383228;
+      --accent:     #e8957a;
       --accent-2:   #f08ab8;
       --gold:       #ffb86b;
       --gold-soft:  #4a3d24;
-      --topbar-bg:  rgba(28, 29, 34, 0.9);
+      --topbar-bg:  rgba(33,30,25, 0.9);
       --hover-tint: rgba(255, 255, 255, 0.07);
       --glow-1:     rgba(255, 184, 107, 0.05);
-      --glow-2:     rgba(169, 155, 255, 0.05);
+      --glow-2:     rgba(232,149,122, 0.05);
       /* white keys turn dark gray, black keys near-black; lit keys stay bright */
-      --key-white:  #3a3d48;
-      --key-white-stroke: #1c1d22;
+      --key-white:  #4a4336;
+      --key-white-stroke: #211e19;
       --key-white-lit: var(--gold);
       --key-black:  #0e0f12;
       --key-black-stroke: #000000;
-      --key-label:  #8a8e9b;
-      --chord-sub-active: #2c2e36;
-      --wave:       #6f7383;
-      --control-bg: #33353e;
-      --control-hover: #3c3e48;
+      --key-label:  #9c907a;
+      --chord-sub-active: #353028;
+      --wave:       #8a7f6a;
+      --control-bg: #3a342b;
+      --control-hover: #464034;
       --control-border: rgba(255, 255, 255, 0.1);
       --control-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.45);
       --seg-track: rgba(255, 255, 255, 0.07);
-      --seg-on: #5a5d6a;
+      --seg-on: #675d4c;
       --popover-shadow: 0 10px 32px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
     }
     /* the matplotlib charts are drawn on white, so give them a light panel */
-    :root .plot { background: #fcfcfe; border-color: var(--rule); border-radius: 10px; }
+    :root .plot { background: #f9efd9; border-color: var(--rule); border-radius: 10px; }
   }
 
   * { box-sizing: border-box; }
@@ -511,7 +511,7 @@
     background: none; color: var(--ink); cursor: default; white-space: nowrap;
   }
   .stem-menu .menu button:hover:not(:disabled), .stem-menu .menu button:focus-visible {
-    background: var(--accent); color: #fff; outline: none;
+    background: var(--accent); color: var(--paper); outline: none;
   }
   .stem-cut:disabled, .sp-more:disabled { opacity: 0.5; cursor: progress; }
   .stem-meta { min-width: 0; }
@@ -1199,7 +1199,7 @@ const mainWs = makePlayer({
   claimClick: t => followSeek(t),
 });
 // section palette (provided by python). minimalist: very low-alpha fill + a stronger top-border-only marker.
-const SECT_PALETTE = data.section_palette || ['#e35d6a','#f59e0b','#facc15','#10b981','#06b6d4','#5b8def','#8b5cf6','#ec4899'];
+const SECT_PALETTE = data.section_palette || ['#d0503a','#d4952a','#c9b23a','#3f9180','#4797a8','#4a76b8','#7a5488','#b4557a'];
 function hexToRgba(hex, a) {
   const h = hex.replace('#','');
   const n = parseInt(h.length === 3 ? h.split('').map(c => c+c).join('') : h, 16);
@@ -1286,7 +1286,7 @@ const stemBands = (() => {
       const v = i1 > i0 ? sum / (i1 - i0) : 0;
       if (v > bestV) { bestV = v; best = s; }
     }
-    const color = best ? best.color : '#9a9eae';
+    const color = best ? best.color : '#a3967c';
     const last = bands[bands.length - 1];
     if (last && last.color === color) last.end = end;
     else bands.push({ start, end, color });

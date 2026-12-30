@@ -2,11 +2,11 @@
 
 ![Cipher and Hato, a pigeon carrying a record across six colored ribbons](docs/cipher-banner.jpg)
 
-Cipher takes songs apart. Give it a file or a YouTube link. Listen to the drums, bass, vocals, guitar, piano and everything else separately.
+**Sampling and song analysis toolkit.** Give Cipher a file or a YouTube link. Listen to the drums, bass, vocals, guitar, piano and everything else separately.
 
 Cut loops and one-shots, slice them into beats and export WAVs or a [Digitakt pack](docs/digitakt.md).
 
-## What runs locally
+## What you get from a song
 
 | Feature | Model or tool | Added |
 |---|---|---|
@@ -22,7 +22,7 @@ Cut loops and one-shots, slice them into beats and export WAVs or a [Digitakt pa
 | | [Dettato](https://huggingface.co/kobimusic/dettato) for the full mix, including drums | Dec 25, 2026 |
 | [Lyrics](docs/lyrics.md) | [Whisper](https://huggingface.co/argmaxinc/whisperkit-coreml) via [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) on macOS | May 14, 2026 |
 
-[Sample cutting](docs/samples.md) uses beat positions and drum hits, not a trained model.
+It all runs on your computer. [Sample cutting](docs/samples.md) uses beat positions and drum hits, not a trained model.
 
 ## Quick start
 
