@@ -2,6 +2,21 @@
 
 Turn a recording into a sample pack on your computer. Cipher separates vocals, drums, bass, guitar, piano and other sounds. Listen to each part, trim loops on the beat and export WAVs or a [Digitakt pack](docs/digitakt.md).
 
+## What runs locally
+
+Dates show when Cipher added each tool.
+
+- **Vocals:** [Mel-Band RoFormer](https://huggingface.co/KimberleyJSN/melbandroformer) isolates the voice first (Nov 26, 2026).
+- **Instruments:** [Demucs 6-stem](https://github.com/facebookresearch/demucs) separates drums, bass, guitar, piano and other sounds (May 14, 2026). [SCNet small](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v.1.0.6) refines the bass (Dec 26, 2026).
+- **Four stems instead of six:** [Stem Fission Small or Large](https://huggingface.co/facebook/stem-fission) keeps guitar and piano in “other.” Opt in with [the CLI](docs/cli.md#stems) (Dec 29, 2026).
+- **Tempo and beats:** [beatgrid](https://github.com/tha23rd/beatgrid) handles steady tempos. [Beat This!](https://github.com/CPJKU/beat_this) follows timing changes (both Nov 26, 2026).
+- **Key:** [S-KEY](https://huggingface.co/musetric/skey-onnx) estimates the song’s key (Dec 26, 2026).
+- **Chords and sections:** Cipher compares pitch patterns with [librosa](https://github.com/librosa/librosa), without a trained model (May 14, 2026).
+- **MIDI per stem:** [Basic Pitch](https://github.com/spotify/basic-pitch) transcribes notes and chords (May 14, 2026, per stem since Jul 13, 2026).
+- **Bass MIDI:** [pYIN](https://librosa.org/doc/0.11.0/generated/librosa.pyin.html) follows the bass one note at a time (May 14, 2026).
+- **Multitrack MIDI:** [Dettato](https://huggingface.co/kobimusic/dettato) transcribes the whole mix into separate instrument and drum tracks (Dec 25, 2026).
+- **Lyrics:** [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) picks a [Whisper model](https://huggingface.co/argmaxinc/whisperkit-coreml) for your Mac and transcribes the vocals (optional, May 14, 2026).
+
 ## Quick start
 
 Use a recording you own or have permission to process. Analysis runs locally. The first run downloads the models it needs, which can take several gigabytes. YouTube links also contact YouTube.
@@ -46,7 +61,7 @@ Tick **Old record** for a crackly transfer. Cipher takes off clicks and hiss fir
 
 For recordings already in your library, use `./chop.sh SONG` to cut samples again. Replace `SONG` with the folder name under `analysis/`.
 
-The [models](docs/README.md) download on first use and run on your computer.
+See [model licenses and benchmarks](docs/README.md) for accuracy, trade-offs and alternatives.
 
 ## Optional extras
 

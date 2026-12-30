@@ -79,6 +79,4 @@ We used [Meta's defaults](https://github.com/facebookresearch/stem-fission#quali
 - **BS-RoFormer-SW's license.** If it's settled, test its drums on more than 19 clips.
 - **[SubRoformer](https://arxiv.org/abs/2611.08130)**, if weights come out.
 
-## Test a change
-
-Use MUSDB18 test songs, since they come with the real stems. Score every stem, not only the one you're changing, and report how many clips got better and the worst drop. Then listen blind, at matched loudness. See the [November benchmark](stems-and-grids.md).
+[Full benchmark](stems-and-grids.md)

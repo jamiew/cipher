@@ -12,9 +12,6 @@ AUDIO = set(".wav .wave .aif .aiff .flac .mp3 .mp4 .m4a .ogg .opus .webm .mid .m
 def private_path(path: PurePosixPath) -> bool:
     if {"analysis", "exports", "media"}.intersection(part.casefold() for part in path.parts[:-1]):
         return True
-    # The published listening report ships with MP3 examples.
-    if path.parent == PurePosixPath("docs/stems-and-grids/report/audio") and path.suffix == ".mp3":
-        return False
     return path.suffix.lower() in AUDIO
 
 
