@@ -190,11 +190,12 @@ def test_chord_timeline_spans_the_recording_offline(tmp_path, capsys, monkeypatc
     assert row["key"]["key"] == "C major"
 
 
-def test_invalid_stem_leaves_no_output(tmp_path, capsys):
+@pytest.mark.parametrize("options", [["--only", "vocals,unknown"], ["--model", "fission-small", "--only", "piano"]])
+def test_invalid_stem_leaves_no_output(tmp_path, capsys, options):
     src = tmp_path / "song.wav"
     sf.write(src, np.zeros(8000), 8000)
     out = tmp_path / "parts"
-    assert main(["stems", str(src), "--only", "vocals,unknown", "--out", str(out)]) == 1
+    assert main(["stems", str(src), *options, "--out", str(out)]) == 1
     assert json.loads(capsys.readouterr().err)["error"]["code"] == "invalid_request"
     assert not out.exists()
 
