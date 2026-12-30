@@ -27,6 +27,6 @@ Looking for something better: [research](research.md) has the repeatable search,
 | Rating game and a model trained on votes | Oct 2026 | Removed. See [samples](samples.md#tried-and-dropped). |
 | Native SwiftUI app ([#1](https://github.com/jamiew/cipher/pull/1)) | Dec 2026 | Closed. The web app in a native window stays. |
 | "Sonic Cipher" rebrand ([#5](https://github.com/jamiew/cipher/pull/5)) | Dec 2026 | Closed. |
-| Homebrew formula ([#11](https://github.com/jamiew/cipher/pull/11)) | Dec 2026 | It worked, but Cipher isn't going public. |
+| Homebrew formula | Dec 2026 | Not maintained. Use the [desktop build or source checkout](../README.md#quick-start). |
 | MCP server ([#15](https://github.com/jamiew/cipher/pull/15)) | Dec 2026 | It worked, but we don't work that way yet. Agents use the [command line](cli.md). |
 | Desktop builds in CI | Dec 2026 | Mac and Windows runners were most of the CI bill. [Build by hand](desktop.md#build-and-release) instead. |

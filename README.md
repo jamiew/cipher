@@ -1,34 +1,47 @@
 # Cipher
 
-Paste a YouTube link and Cipher splits the song into stems, finds its key, chords and lyrics, and cuts a set of samples from every part.
+Turn a recording into a sample pack on your computer. Cipher separates vocals, drums, bass, guitar, piano and other sounds. Listen to each part, trim loops on the beat and export WAVs or a [Digitakt pack](docs/digitakt.md).
 
-![Cipher demo](docs/demo.gif)
+## What runs locally
+
+Dates show when Cipher added each tool.
+
+- **Vocals:** [Mel-Band RoFormer](https://huggingface.co/KimberleyJSN/melbandroformer) isolates the voice first (Nov 26, 2026).
+- **Instruments:** [Demucs 6-stem](https://github.com/facebookresearch/demucs) separates drums, bass, guitar, piano and other sounds (May 14, 2026). [SCNet small](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v.1.0.6) refines the bass (Dec 26, 2026).
+- **Four stems instead of six:** [Stem Fission Small or Large](https://huggingface.co/facebook/stem-fission) keeps guitar and piano in “other.” Opt in with [the CLI](docs/cli.md#stems) (Dec 29, 2026).
+- **Tempo and beats:** [beatgrid](https://github.com/tha23rd/beatgrid) handles steady tempos. [Beat This!](https://github.com/CPJKU/beat_this) follows timing changes (both Nov 26, 2026).
+- **Key:** [S-KEY](https://huggingface.co/musetric/skey-onnx) estimates the song’s key (Dec 26, 2026).
+- **Chords and sections:** Cipher compares pitch patterns with [librosa](https://github.com/librosa/librosa), without a trained model (May 14, 2026).
+- **MIDI per stem:** [Basic Pitch](https://github.com/spotify/basic-pitch) transcribes notes and chords (May 14, 2026, per stem since Jul 13, 2026).
+- **Bass MIDI:** [pYIN](https://librosa.org/doc/0.11.0/generated/librosa.pyin.html) follows the bass one note at a time (May 14, 2026).
+- **Multitrack MIDI:** [Dettato](https://huggingface.co/kobimusic/dettato) transcribes the whole mix into separate instrument and drum tracks (Dec 25, 2026).
+- **Lyrics:** [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) picks a [Whisper model](https://huggingface.co/argmaxinc/whisperkit-coreml) for your Mac and transcribes the vocals (optional, May 14, 2026).
 
 ## Quick start
 
-**Desktop app:** download the build for your OS from [Releases](https://github.com/jamiew/cipher/releases) and open it. The first launch downloads Python and the audio libraries, about 1 GB.
+Use a recording you own or have permission to process. Analysis runs locally. The first run downloads the models it needs, which can take several gigabytes. YouTube links also contact YouTube.
 
-**From source:** you need [uv](https://docs.astral.sh/uv/). The scripts are for macOS and Linux.
+**Desktop:** install the [build prerequisites](docs/desktop.md#first-launch), then open the [release for your platform](https://github.com/jamiew/cipher/releases). The launcher installs Python and the audio libraries on first use. This README describes the latest source, which may include features not in the release.
 
-Until Pillow releases its ImageMath security fix, Cipher builds a patched revision from source. You need a C compiler, JPEG and zlib headers. On macOS install the Xcode command line tools and `brew install jpeg-turbo`. On Debian or Ubuntu use `sudo apt install build-essential libjpeg-dev zlib1g-dev`. On Windows use MSVC, run `vcpkg install zlib:x64-windows-static-md libjpeg-turbo:x64-windows-static-md`, and set `ZLIB_ROOT` and `JPEG_ROOT` to vcpkg's `installed\x64-windows-static-md` folder. If zlib's library is named `libzs.lib` there, copy it to `zlib.lib`.
+**From source (macOS or Linux):** install [uv](https://docs.astral.sh/uv/) and the same [build prerequisites](docs/desktop.md#first-launch). From the repository root:
 
 ```bash
-./serve.sh                     # opens http://127.0.0.1:8765 in your browser
-./app.sh                       # or the same UI in its own window
+uv sync --locked
+uv run python serve.py
 ```
 
-1. Paste a YouTube link, click **Choose file**, or drop an audio file on the box. An empty library also suggests a few songs to try.
-2. The job page shows progress, then opens the report. A song takes about 2-4 minutes, most of it separating the vocals.
-3. Like a part? Click **+ samples** on a stem or **+ similar** on a sample to cut more. **whole stem** cuts all of it, and **Cut Samples at Playhead** cuts right where the stem is playing. New samples show up in place. Select one and its other versions and Similar matches light up. **Analyze Again** keeps your starred, trimmed and chained samples as the older version (v1) and cuts a new version of each starred one.
-4. On **samples**, star the ones you like. Drag the handles under the player to trim a sample while it loops. Handles snap to beats, hits and zero crossings. Hold Option to move one freely, and use the arrow keys to nudge it (Shift for a 16th note, Shift + Option for 1 ms). Pick **Chain** in the trim bar to turn a sample into a Digitakt sample chain: 4 to 64 equal slices, or your own cues (C at the playhead, double-click, or **Beats** and **Hits**). Click a piece or press 1 to 9 to hear it, and **↓ Chain** downloads the WAV.
-5. **Dig** (D) cuts a random part of the song nobody has sampled yet and plays it. Drop a dead end with X: the next sample plays, and Dig won't go back there.
-6. The bar at the top of every page gets you back, to **samples** across every song, and to **digitakt** packs.
+Open [127.0.0.1:8765](http://127.0.0.1:8765) in your browser. For a separate window, run `./app.sh` instead.
+
+1. Drop an audio file on the library page or paste a YouTube link. Pick **quick** for your first run.
+2. Open the finished report and play a stem. Choose **+ samples** to cut more from it, or **Dig** to try an unexplored part.
+3. Star a sample to keep it. Drag the trim handles while it loops. Hold Option to turn off snapping.
+4. Download the WAV or open **Digitakt** and choose **Add starred** to build a pack.
 
 ### Pick a profile
 
 Choose one next to the link box, or pass `--profile`.
 
-- **standard** (default) adds lyrics and MIDI for each stem.
+- **standard** (default) adds per-stem MIDI and transcribes lyrics if WhisperKit is installed.
 - **quick** skips both.
 - **full** also writes one MIDI file with every instrument and the drums on separate tracks.
 
@@ -37,7 +50,7 @@ Tick **Old record** for a crackly transfer. Cipher takes off clicks and hiss fir
 ## Command line
 
 ```bash
-./analyze.sh "https://www.youtube.com/watch?v=..."     # analyze a link or a file into your library
+./analyze.sh song.wav --profile quick                  # add a recording to your library
 ./cipher stems song.wav --only vocals,bass --out parts # just the stems
 ./cipher midi song.mp3 --split --out performance       # just the MIDI
 ./cipher chords song.wav --out harmony                 # just the key and chords
@@ -46,17 +59,9 @@ Tick **Old record** for a crackly transfer. Cipher takes off clicks and hiss fir
 
 `./cipher` answers in JSON. The [command line guide](docs/cli.md) has every command.
 
-To change songs already in your library:
+For recordings already in your library, use `./chop.sh SONG` to cut samples again. Replace `SONG` with the folder name under `analysis/`.
 
-```bash
-./chop.sh <song>                                       # re-cut one song's samples
-uv run python more_samples.py <song> more --stem bass  # cut a few more from one stem
-uv run python more_samples.py <song> dig               # cut one random unexplored window
-uv run python notes.py --all                           # name the note of every drum hit and stab
-uv run python refresh_samples.py --all                 # re-cut every song
-```
-
-The [models](docs/README.md) download on first use and run on your computer.
+See [model licenses and benchmarks](docs/README.md) for accuracy, trade-offs and alternatives.
 
 ## Optional extras
 
@@ -77,4 +82,6 @@ The [models](docs/README.md) download on first use and run on your computer.
 
 [All docs](docs/README.md) · [Desktop app](docs/desktop.md) · [Digitakt packs](docs/digitakt.md) · [Finding new models](docs/research.md) · [What's next](PLAN.md) · [Changelog](CHANGELOG.md)
 
-Working on Cipher? Run `make check` for lint, types and tests.
+**Contributing:** run `make check` before opening a PR. Use generated audio in tests. Leave recordings, song names, reports, local settings and model weights out of Git. For bugs, include your OS, the command or steps and the error without personal paths.
+
+**License:** [MIT](LICENSE) for Cipher's code. [Third-party models and libraries](docs/README.md) have their own terms. The license does not grant rights to recordings or samples.

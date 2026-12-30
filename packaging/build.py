@@ -19,6 +19,7 @@ import sys
 import tarfile
 import tomllib
 import zipfile
+from importlib.metadata import distribution
 from pathlib import Path
 
 from uv import find_uv_bin
@@ -28,18 +29,29 @@ ROOT = HERE.parent
 DIST = ROOT / "dist"
 
 
-def _app_files() -> list[Path]:
-    sources = sorted(p for p in ROOT.glob("*.py") if not p.name.startswith("test_"))
-    templates = sorted(ROOT.glob("*.html"))
-    return [*sources, *templates, ROOT / "pyproject.toml", ROOT / "uv.lock"]
+# A local script or recording next to the source must never ship in a desktop build.
+APP_FILES = """
+    LICENSE pyproject.toml uv.lock digitakt.html report_template.html
+    assets/icon.png assets/trim-bar.js assets/wavesurfer/LICENSE
+    assets/wavesurfer/regions.esm.js assets/wavesurfer/wavesurfer.esm.js
+    analyze.py attacks.py beats.py chop.py chop_meta.py chop_strategies.py
+    demucs_compat.py desktop.py digitakt.py fs_utils.py job_runner.py job_store.py
+    lineage.py listening.py marks.py midi_export.py model_cache.py more_samples.py
+    names.py notes.py old_record.py pack_export.py refresh_samples.py runtime_env.py
+    sample_checks.py sample_cli.py scnet.py separate.py serve.py telemetry.py ui_common.py
+""".split()
 
 
 def _stage_runtime(runtime: Path) -> None:
     app = runtime / "app"
     app.mkdir(parents=True)
-    for f in _app_files():
-        shutil.copy2(f, app / f.name)
-    shutil.copytree(ROOT / "assets", app / "assets")
+    for name in APP_FILES:
+        target = app / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, target)
+    notices = distribution("uv").files or ()
+    license_file = next(file for file in notices if file.name == "LICENSE-MIT")
+    shutil.copy2(license_file.locate(), runtime / "uv-LICENSE-MIT")
     # the uv from the dev group, so its version comes from uv.lock and not
     # whatever (possibly a version-manager shim) is first on PATH
     uv = Path(find_uv_bin())

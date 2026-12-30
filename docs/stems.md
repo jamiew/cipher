@@ -79,4 +79,4 @@ We used [Meta's defaults](https://github.com/facebookresearch/stem-fission#quali
 - **BS-RoFormer-SW's license.** If it's settled, test its drums on more than 19 clips.
 - **[SubRoformer](https://arxiv.org/abs/2611.08130)**, if weights come out.
 
-[Full benchmark with audio](stems-and-grids.md)
+[Full benchmark](stems-and-grids.md)
