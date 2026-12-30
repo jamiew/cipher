@@ -5,7 +5,7 @@ import re
 
 FAVICON_SVG = (
     "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E"
-    "%3Crect width='64' height='64' rx='12' fill='%236a4fd8'/%3E"
+    "%3Crect width='64' height='64' rx='12' fill='%239a402d'/%3E"
     "%3Cg fill='%23fbfaf7'%3E"
     "%3Crect x='10' y='28' width='4' height='8' rx='2'/%3E"
     "%3Crect x='18' y='22' width='4' height='20' rx='2'/%3E"
@@ -23,26 +23,26 @@ _NAV_LINKS = (("Library", "/"), ("Samples", "/samples"), ("Digitakt Packs", "/di
 # --cx-bar is the height of the chrome pinned at the top in both modes (see _BAR_STYLE),
 # so pages add it to their own sticky offsets and anchor margins.
 _NAV_STYLE = """<style>
-:root{--rainbow:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff);--cx-bar:34px}
+:root{--rainbow:linear-gradient(90deg,#d9533a,#e5ab3d,#7a5488,#4d9d8c,#4a76b8,#8a963f);--cx-bar:34px}
 /* px, not rem: the pages set different root font sizes, and the strip should look the same on all of them */
 .cx-nav{position:sticky;top:0;z-index:100;display:flex;align-items:center;gap:14px;height:var(--cx-bar);padding:0 12px 2px 18px;box-sizing:border-box;
-  background:#f5f6fa var(--rainbow) no-repeat bottom/100% 2px;font:12px/1 'JetBrains Mono',ui-monospace,monospace;color:#545866}
-.cx-nav a,.cx-nav button{color:#545866;text-decoration:none;background:none;border:0;padding:0;font:inherit;cursor:pointer;white-space:nowrap}
-.cx-nav a:hover,.cx-nav button:hover{color:#6a4fd8}
+  background:#f3e6cb var(--rainbow) no-repeat bottom/100% 2px;font:12px/1 'JetBrains Mono',ui-monospace,monospace;color:#5a5143}
+.cx-nav a,.cx-nav button{color:#5a5143;text-decoration:none;background:none;border:0;padding:0;font:inherit;cursor:pointer;white-space:nowrap}
+.cx-nav a:hover,.cx-nav button:hover{color:#9a402d}
 .cx-nav .cx-back{flex:none}
 .cx-nav .cx-crumb{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;white-space:nowrap}
-.cx-nav .cx-crumb .cx-here{color:#16171d;overflow:hidden;text-overflow:ellipsis}
+.cx-nav .cx-crumb .cx-here{color:#25231f;overflow:hidden;text-overflow:ellipsis}
 /* the app's areas: a small segmented control, the same shape as a song page's section tabs */
 .cx-nav .cx-links{display:flex;gap:2px;padding:2px;margin-left:auto;flex:none;background:rgba(0,0,0,.06);border-radius:7px}
 .cx-nav .cx-links a{padding:4px 10px;border-radius:5px;line-height:14px}
-.cx-nav .cx-links a[aria-current]{color:#16171d;background:#fff;box-shadow:0 .5px 1.5px rgba(0,0,0,.14)}
+.cx-nav .cx-links a[aria-current]{color:#25231f;background:#fff;box-shadow:0 .5px 1.5px rgba(0,0,0,.14)}
 @media (prefers-color-scheme:dark){
-  .cx-nav{background-color:#24252c;color:#b0b3bf}
-  .cx-nav a,.cx-nav button{color:#b0b3bf}
-  .cx-nav a:hover,.cx-nav button:hover{color:#a99bff}
-  .cx-nav .cx-crumb .cx-here{color:#ececf1}
+  .cx-nav{background-color:#2a2620;color:#c2b69e}
+  .cx-nav a,.cx-nav button{color:#c2b69e}
+  .cx-nav a:hover,.cx-nav button:hover{color:#e8957a}
+  .cx-nav .cx-crumb .cx-here{color:#f5ead5}
   .cx-nav .cx-links{background:rgba(255,255,255,.07)}
-  .cx-nav .cx-links a[aria-current]{color:#ececf1;background:#5a5d6a;box-shadow:0 .5px 1.5px rgba(0,0,0,.45)}
+  .cx-nav .cx-links a[aria-current]{color:#f5ead5;background:#675d4c;box-shadow:0 .5px 1.5px rgba(0,0,0,.45)}
 }
 /* phones: shorter links, no "library /" in the crumb (the links show it), and no back button (phones have their own) */
 @media (max-width:600px){
@@ -87,12 +87,12 @@ html[data-shell=desktop]{--cx-bar:52px;--cx-side:212px;padding-top:var(--cx-bar)
 @supports (color:AccentColor){html[data-shell=desktop]{--accent:AccentColor}}
 html[data-shell=desktop].cx-noside{--cx-side:0px}
 html[data-shell=desktop] #playerbar{left:calc(var(--cx-side) + 12px)}
-.cx-side,.cx-bar{--ink:#1d1d22;--dim:#8a8d99;--fill:rgba(0,0,0,.06);--line:rgba(0,0,0,.09);--field:rgba(0,0,0,.05);
-  --sel:rgba(106,79,216,.16);--tint:var(--accent,#6a4fd8);
+.cx-side,.cx-bar{--ink:#25231f;--dim:#7d725e;--fill:rgba(0,0,0,.06);--line:rgba(0,0,0,.09);--field:rgba(0,0,0,.05);
+  --sel:rgba(154,64,45,.16);--tint:var(--accent,#9a402d);
   font:13px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;color:var(--ink);
   -webkit-user-select:none;user-select:none;cursor:default;box-sizing:border-box}
 .cx-side{position:fixed;top:0;left:0;bottom:0;width:var(--cx-side);z-index:1001;overflow:auto;
-  padding:calc(var(--cx-bar) + 4px) 10px 16px;background:rgba(236,238,245,.82);
+  padding:calc(var(--cx-bar) + 4px) 10px 16px;background:rgba(240,227,200,.82);
   -webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);border-right:1px solid var(--line)}
 html.cx-noside .cx-side{display:none}
 .cx-side h3{margin:14px 8px 4px;padding:0;font:600 11px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
@@ -105,7 +105,7 @@ html.cx-noside .cx-side{display:none}
 .cx-side .cx-song svg{stroke:var(--dim)}
 .cx-side .cx-song span{overflow:hidden;text-overflow:ellipsis}
 .cx-bar{position:fixed;top:0;left:var(--cx-side);right:0;z-index:1000;height:var(--cx-bar);display:flex;align-items:center;gap:6px;
-  padding:0 12px;background:rgba(250,250,253,.8);-webkit-backdrop-filter:saturate(180%) blur(20px);
+  padding:0 12px;background:rgba(249,239,217,.8);-webkit-backdrop-filter:saturate(180%) blur(20px);
   backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line)}
 html[data-os=mac].cx-noside .cx-bar{padding-left:84px}
 .cx-bar button,.cx-bar a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;cursor:default;
@@ -131,15 +131,15 @@ html[data-shell=desktop] [data-toolbar-search]{visibility:hidden}
   -webkit-user-select:text;user-select:text;transition:width .2s ease}
 .cx-bar .cx-search input::placeholder{color:var(--dim)}
 .cx-bar .cx-search input::-webkit-search-decoration{display:none}
-.cx-bar .cx-search input:focus{width:260px;box-shadow:0 0 0 3px rgba(106,79,216,.4);box-shadow:0 0 0 3px color-mix(in srgb,var(--tint) 45%,transparent)}
+.cx-bar .cx-search input:focus{width:260px;box-shadow:0 0 0 3px rgba(154,64,45,.4);box-shadow:0 0 0 3px color-mix(in srgb,var(--tint) 45%,transparent)}
 @media (prefers-reduced-motion:reduce){.cx-bar .cx-search input{transition:none}}
 html.cx-inactive .cx-bar,html.cx-inactive .cx-side{--ink:#a3a6b0;--tint:#a3a6b0}
 /* the window chrome follows the system appearance, like the pages it frames */
 @media (prefers-color-scheme:dark){
-  .cx-side,.cx-bar{--ink:#ececf1;--dim:#8d909c;--fill:rgba(255,255,255,.07);--line:rgba(255,255,255,.1);--field:rgba(255,255,255,.08);
-    --sel:rgba(169,155,255,.22);--tint:var(--accent,#a99bff)}
-  .cx-side{background:rgba(36,37,44,.82)}
-  .cx-bar{background:rgba(28,29,34,.82)}
+  .cx-side,.cx-bar{--ink:#f5ead5;--dim:#9c907a;--fill:rgba(255,255,255,.07);--line:rgba(255,255,255,.1);--field:rgba(255,255,255,.08);
+    --sel:rgba(232,149,122,.22);--tint:var(--accent,#e8957a)}
+  .cx-side{background:rgba(42,38,32,.82)}
+  .cx-bar{background:rgba(33,30,25,.82)}
   html.cx-inactive .cx-bar,html.cx-inactive .cx-side{--ink:#6c6f7b;--tint:#6c6f7b}
 }
 @media (max-width:760px){html[data-shell=desktop]{--cx-side:0px}html[data-shell=desktop] .cx-side{display:none}}
@@ -231,7 +231,7 @@ html[data-shell=desktop] .cx-panel{-webkit-backdrop-filter:blur(24px);backdrop-f
 /* alerts in the style of a macOS NSAlert: icon, bold title, small text, verb buttons */
 .cx-alert{position:fixed;inset:0;z-index:2002;display:grid;place-items:center;background:rgba(0,0,0,.18)}
 .cx-alert .cx-box{width:260px;padding:20px 16px 16px;border-radius:12px;text-align:center;
-  background:rgba(246,246,248,.92);color:#1d1d22;-webkit-backdrop-filter:blur(30px);backdrop-filter:blur(30px);
+  background:rgba(246,246,248,.92);color:#25231f;-webkit-backdrop-filter:blur(30px);backdrop-filter:blur(30px);
   box-shadow:0 0 0 .5px rgba(0,0,0,.18),0 18px 50px rgba(0,0,0,.3);font:13px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif}
 .cx-alert img{width:56px;height:56px;display:block;margin:0 auto 10px}
 .cx-alert h2{font-size:13px;font-weight:700;margin:0 0 6px}
@@ -244,11 +244,11 @@ html[data-shell=desktop] .cx-panel{-webkit-backdrop-filter:blur(24px);backdrop-f
 .cx-alert .cx-no:focus-visible{outline:3px solid color-mix(in srgb,AccentColor 50%,transparent);outline-offset:1px}
 .cx-alert .cx-ok:focus-visible{outline:none}
 @media (prefers-color-scheme:dark){
-  .cx-sheet{--panel:#24252c;--ink:#ececf1;--dim:#8a8e9b;--key:#2c2e36;--line:#3a3d48;background:rgba(0,0,0,.45)}
-  .cx-toast{background:rgba(44,46,54,.92);color:#ececf1;box-shadow:0 8px 30px rgba(0,0,0,.5)}
-  html[data-shell=desktop] .cx-panel{background:rgba(36,37,44,.9)}
+  .cx-sheet{--panel:#2a2620;--ink:#f5ead5;--dim:#9c907a;--key:#353028;--line:#4a4336;background:rgba(0,0,0,.45)}
+  .cx-toast{background:rgba(44,46,54,.92);color:#f5ead5;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+  html[data-shell=desktop] .cx-panel{background:rgba(42,38,32,.9)}
   .cx-alert{background:rgba(0,0,0,.35)}
-  .cx-alert .cx-box{background:rgba(44,46,54,.92);color:#ececf1;box-shadow:0 0 0 .5px rgba(255,255,255,.14),0 18px 50px rgba(0,0,0,.55)}
+  .cx-alert .cx-box{background:rgba(44,46,54,.92);color:#f5ead5;box-shadow:0 0 0 .5px rgba(255,255,255,.14),0 18px 50px rgba(0,0,0,.55)}
   .cx-alert p{color:#a3a6b0}
   .cx-alert button{background:rgba(255,255,255,.12)}
 }

@@ -1,10 +1,14 @@
-.PHONY: serve app test check
+.PHONY: serve app test check promo
 
 serve:
 	./serve.sh
 
 app:
 	./app.sh
+
+# The promo page, from one song analyzed into .build/tour and the two demo videos in .build/
+promo:
+	uv run python packaging/promo.py .build/tour
 
 test:
 	uv run pytest

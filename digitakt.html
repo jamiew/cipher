@@ -2,12 +2,12 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Digitakt packs · Cipher</title>
 <style>
-  :root { --paper:#fcfcfe; --paper-3:#eceef5; --ink:#16171d; --ink-soft:#545866; --ink-faint:#6e7280;
-          --rule:#d9dce6; --rule-soft:#e8eaf1; --accent:#6a4fd8; --gold:#f2994a; --err:#d70015; color-scheme:light dark;
+  :root { --paper:#f9efd9; --paper-3:#eadbbc; --ink:#25231f; --ink-soft:#5a5143; --ink-faint:#6b614f;
+          --rule:#d3c3a2; --rule-soft:#e4d6b9; --accent:#9a402d; --gold:#f2994a; --err:#d70015; color-scheme:light dark;
           --group:rgba(0,0,0,.03); --group-line:rgba(0,0,0,.08) }
   @media (prefers-color-scheme: dark) {
-    :root { --paper:#1c1d22; --paper-3:#2c2e36; --ink:#ececf1; --ink-soft:#b0b3bf; --ink-faint:#8a8e9b;
-            --rule:#3a3d48; --rule-soft:#2e3039; --accent:#a99bff; --gold:#ffb86b; --err:#ff453a;
+    :root { --paper:#211e19; --paper-3:#353028; --ink:#f5ead5; --ink-soft:#c2b69e; --ink-faint:#9c907a;
+            --rule:#4a4336; --rule-soft:#383228; --accent:#e8957a; --gold:#ffb86b; --err:#ff453a;
             --group:rgba(255,255,255,.045); --group-line:rgba(255,255,255,.08) }
   }
   /* selection is a tint of the accent, so it follows the System Settings accent in the app */
@@ -41,8 +41,8 @@
   .row:hover { background:color-mix(in srgb,var(--ink) 6%,transparent) }
   .row.sel, .row.sel:hover { background:var(--sel); box-shadow:inset 3px 0 0 var(--accent) }
   .play { width:20px; height:20px; border-radius:50%; border:1px solid var(--rule); background:var(--paper); cursor:default; font-size:8px; line-height:1; padding:0; color:var(--ink-soft) }
-  .play.on { background:var(--accent); color:#fff; border-color:var(--accent) }
-  @media (prefers-color-scheme: dark) { html:not([data-shell=desktop]) .play.on { color:#1c1d22 } }
+  .play.on { background:var(--accent); color:var(--paper); border-color:var(--accent) }
+  @media (prefers-color-scheme: dark) { html:not([data-shell=desktop]) .play.on { color:#211e19 } }
   .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:7px; vertical-align:0 }
   .badge { font-size:10px; padding:0 5px; border-radius:4px; margin-left:6px; vertical-align:1px }
@@ -76,8 +76,8 @@
   .group:has(> #picked:empty) { display:none }
   .buttons { display:flex; flex-direction:column; gap:8px }
   .primary, .secondary { width:100%; height:28px; border-radius:6px; cursor:default; font-weight:500 }
-  .primary { background:var(--accent); color:#fff; border:none; box-shadow:0 1px 1px rgba(0,0,0,.15) }
-  @media (prefers-color-scheme: dark) { html:not([data-shell=desktop]) .primary:not(:disabled) { color:#1c1d22 } }
+  .primary { background:var(--accent); color:var(--paper); border:none; box-shadow:0 1px 1px rgba(0,0,0,.15) }
+  @media (prefers-color-scheme: dark) { html:not([data-shell=desktop]) .primary:not(:disabled) { color:#211e19 } }
   .primary:active:not(:disabled) { filter:brightness(.9) }
   .secondary { background:var(--paper); color:var(--ink); border:1px solid var(--rule); box-shadow:0 1px 1px rgba(0,0,0,.06) }
   button:disabled { opacity:0.45 }
@@ -90,6 +90,7 @@
   @media (prefers-color-scheme: dark) { .status.on::before { background:#8fe3a1 } }
   #result { font-size:12px; color:var(--ink-soft) }
   #result:empty { display:none }
+  #result img { float:right; margin:0 0 6px 10px }
   #result a { color:var(--accent) }
   #result code { font:11px ui-monospace,monospace; background:var(--paper-3); padding:1px 4px; border-radius:3px; word-break:break-all }
   #result ul { list-style:none; margin:6px 0 0; padding:0 }
@@ -185,13 +186,13 @@
     <button class="secondary" id="send" type="button" disabled>Send to Digitakt</button>
     <button class="linkish" id="send-all" type="button" disabled title="Send every file again, even ones the Digitakt already has" style="align-self:center">Send all again</button>
   </div>
-  <div id="result"></div>
+  <div id="result" role="status"></div>
 </aside>
 </div>
 <audio id="player" preload="none"></audio>
 <script>
 // same stem colors as the song page (analyze.stem_colors)
-const STEM_COLORS = { drums:'#6c757d', bass:'#8b5cf6', vocals:'#e35d6a', guitar:'#f59e0b', piano:'#10b981', other:'#5b8def' };
+const STEM_COLORS = { drums:'#756c5c', bass:'#7a5488', vocals:'#d0503a', guitar:'#d4952a', piano:'#3f9180', other:'#4a76b8' };
 const $ = id => document.getElementById(id);
 const key = s => s.song_slug + '|' + s.file;
 // BUSY: a build or send is running, so its buttons stay off until it finishes
@@ -425,7 +426,8 @@ $('build').addEventListener('click', async () => {
     });
     const samples = BUILT.samples.filter(s => s.kind !== 'chain'), chains = BUILT.samples.filter(s => s.kind === 'chain');
     const loops = samples.filter(s => s.loop).length;
-    $('result').innerHTML = `Built ${samples.length} samples (${loops} loop${loops === 1 ? '' : 's'})${chains.length ? ` and ${chains.length} chain${chains.length > 1 ? 's' : ''}` : ''} for ${esc(BUILT.model)}.
+    $('result').innerHTML = `<img src="/assets/hato-resting.png" width="60" height="42" alt="">
+      Built ${samples.length} samples (${loops} loop${loops === 1 ? '' : 's'})${chains.length ? ` and ${chains.length} chain${chains.length > 1 ? 's' : ''}` : ''} for ${esc(BUILT.model)}.
       ${chains.length ? '<ul>' + chains.map(c => `<li><span title="${esc(c.path)}">${esc(c.name)}</span><span class="meta">set GRID to ${c.slices}</span></li>`).join('') + '</ul>' : '<br>'}
       <a href="${esc(BUILT.zip_url)}" download>Download zip</a> · folder <code>${esc(BUILT.dir)}</code>`;
   } catch (err) {

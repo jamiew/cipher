@@ -1,7 +1,7 @@
 [project]
 name = "cipher"
 version = "0.2.0"
-description = "Split recordings into stems, find chords and cut samples locally."
+description = "Sampling and song analysis toolkit"
 license = "MIT"
 # one Python, the one CI tests (.python-version); onnxruntime has no 3.15 wheels yet
 requires-python = ">=3.14,<3.15"

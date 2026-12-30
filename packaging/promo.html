@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cipher · Sampling and song analysis toolkit</title>
+<meta name="description" content="Split a song into stems, cut samples, and get the chords, lyrics and MIDI. Cipher runs on your computer.">
+<link rel="icon" href="icon.png">
+<style>
+  :root { --paper:#f9efd9; --ink:#25231f; --line:#cbbda3; --rust:#9a402d; --Drums:#756c5c; --Keys:#3f9180; --Guitar:#c98a1f; --Vocals:#d0503a }
+  * { box-sizing:border-box }
+  body { margin:0 auto; width:min(94%, 1060px); background:var(--paper); color:var(--ink); font:17px/1.5 system-ui,sans-serif }
+  nav, footer, .intro { display:flex; align-items:center; justify-content:space-between; gap:20px }
+  nav, footer { font:600 12px/1.5 ui-monospace,monospace; letter-spacing:.07em; text-transform:uppercase; padding:18px 0 }
+  a { color:inherit; text-underline-offset:4px }
+  a:hover { color:var(--rust) }
+  nav img { vertical-align:middle; margin-right:8px }
+  .cover { display:block; width:100%; border-block:1px solid }
+  .intro { padding:clamp(22px,4vw,48px) 2% }
+  h1 { font:italic 500 clamp(34px,5vw,60px)/1 Georgia,serif; letter-spacing:-.045em; margin:0 }
+  h2 { font:italic 32px/1.15 Georgia,serif; margin:0 0 6px }
+  p { margin:0 0 16px; max-width:58ch }
+  h1 + p { margin:14px 0 0 }
+  .get { background:#292620; color:#fff7e6; padding:14px 22px; border-radius:32px; text-decoration:none; white-space:nowrap; font-weight:600 }
+  .get:hover { color:white; background:var(--rust) }
+  article { padding:34px 2%; border-top:1px solid }
+  .controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px }
+  button, select { cursor:pointer; background:transparent; color:inherit; border:1px solid #aa9c82; border-radius:6px; padding:8px 12px; font:inherit }
+  button:hover, button[aria-pressed=true] { background:#302b23; color:#fff7e6 }
+  .play { min-width:84px; background:var(--rust); border-color:var(--rust); color:#fff7e6 }
+  .stat { margin-left:auto; font:600 13px ui-monospace,monospace }
+  canvas { width:100%; display:block }
+  /* anything on the song's timeline: a playhead runs across it */
+  .timeline { position:relative }
+  .head { position:absolute; inset-block:0; left:0; width:2px; background:var(--ink); pointer-events:none; opacity:0 }
+  .on .head { opacity:1 }
+  .stem { display:grid; grid-template-columns:104px 1fr; gap:12px; align-items:center; margin-bottom:6px }
+  .stem canvas { height:58px }
+  .stem button { text-align:left; border-left:6px solid var(--c) }
+  .stem.off canvas { opacity:.2 }
+  #pads { display:grid; grid-template-columns:repeat(var(--columns),minmax(0,1fr)); gap:4px }
+  #pads button { padding:0 0 6px; font:13px monospace; overflow:hidden; border-color:var(--c) }
+  #pads canvas { height:72px }
+  #pads button:hover, #pads .playing { background:var(--c); color:white }
+  #pads button:hover canvas, #pads .playing canvas { filter:brightness(0) invert(1) }
+  #blocks { height:74px }
+  #blocks span { position:absolute; inset-block:0; display:grid; place-items:center; border-radius:6px; border:2px solid var(--paper); color:#fff7e6; font:italic 26px Georgia,serif; overflow:hidden }
+  #blocks span.now { box-shadow:inset 0 0 0 3px var(--ink) }
+  #beats { display:grid; grid-template-columns:repeat(16,1fr); gap:3px; margin-top:6px; font:600 12px/26px ui-monospace,monospace; text-align:center }
+  #beats i { font-style:normal; background:#eadbbc; border-radius:3px }
+  #beats i:nth-child(4n+1) { background:#d8c49b }
+  #beats i.now { background:var(--ink); color:#fff7e6 }
+  #words { font:italic clamp(24px,3.6vw,38px)/1 Georgia,serif; display:flex; flex-wrap:wrap; gap:10px .3em }
+  #words span::before { content:attr(data-chord); display:block; height:20px; font:600 14px/20px ui-monospace,monospace; color:var(--rust) }
+  #words b { font-weight:inherit; padding:2px 4px; margin-left:-4px; border-radius:4px; display:inline-block }
+  #words .now b { background:var(--rust); color:#fff7e6 }
+  #roll canvas { height:200px; background:#f3e6cb; border-radius:6px }
+  table { width:100%; text-align:left; border-collapse:collapse; font-size:16px; margin-top:12px }
+  th, td { padding:12px 8px; border-bottom:1px solid var(--line) }
+  th { width:36% }
+  svg { width:26px; height:26px; margin-right:12px; vertical-align:middle; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round }
+  video { display:block; width:100%; aspect-ratio:16/9; background:#f7efd8 }
+  .hato { float:right; width:92px }
+  @media(max-width:680px){
+    body { width:92%; font-size:16px }
+    nav, footer { font-size:10px; gap:6px }
+    nav span { max-width:62% }
+    .intro { flex-direction:column; align-items:start; gap:22px }
+    table, button, select { font-size:14px }
+    th, td { padding:10px 4px }
+    svg { display:block; margin-bottom:4px }
+    #pads { grid-template-columns:repeat(4,minmax(0,1fr)) }
+    #pads canvas { height:48px }
+    .stem { grid-template-columns:82px 1fr; gap:8px }
+    .stem canvas { height:46px }
+    #blocks span { font-size:18px }
+    #beats { font-size:10px; gap:2px }
+    #roll canvas { height:150px }
+    .hato { width:64px }
+    video { aspect-ratio:9/16; max-height:78svh; width:auto; max-width:100%; margin:auto }
+  }
+</style>
+</head>
+<body>
+<nav><span><img src="icon.png" width="32" height="32" alt="">Sampling and song analysis toolkit</span><a href="https://github.com/jamiew/cipher">GitHub ↗</a></nav>
+<main>
+  <img class="cover" src="cipher-banner.jpg" alt="Cipher. Hato carries a record across six ribbons of sound.">
+  <div class="intro">
+    <div><h1>Take a song apart.</h1>
+    <p>Stems, samples, chords, lyrics and MIDI from any recording. It all runs on your computer.</p></div>
+    <a class="get" href="https://github.com/jamiew/cipher#quick-start">Get Cipher ↗</a>
+  </div>
+  <article id="models">
+    <h2>What you get from a song</h2>
+    <table aria-label="Features and models">
+      <tr><th scope="row"><svg viewBox="0 0 24 24" stroke="#ac432f" style="color:#ac432f" aria-hidden="true"><path d="M2 5h20M2 12h20M2 19h20M6 2v6M18 9v6M10 16v6"/></svg>Stem separation</th><td><a href="https://huggingface.co/KimberleyJSN/melbandroformer">Mel-Band RoFormer</a> for vocals. <a href="https://github.com/facebookresearch/demucs">Demucs</a> for instruments, plus <a href="https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v.1.0.6">SCNet</a> for bass. <a href="https://huggingface.co/facebook/stem-fission">Stem Fission</a> for four stems instead of six.</td></tr>
+      <tr><th scope="row"><svg viewBox="0 0 24 24" style="color:#946610" aria-hidden="true"><path d="M3 3v18M9 8v8M15 8v8M21 3v18M2 12h20"/></svg>Beat grids</th><td><a href="https://github.com/tha23rd/beatgrid">beatgrid</a> and <a href="https://github.com/CPJKU/beat_this">Beat This!</a></td></tr>
+      <tr><th scope="row"><svg viewBox="0 0 24 24" style="color:#784e78" aria-hidden="true"><path d="M8 17V5l12-2v12"/><circle cx="5" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Key detection</th><td><a href="https://huggingface.co/musetric/skey-onnx">S-KEY</a></td></tr>
+      <tr><th scope="row"><svg viewBox="0 0 24 24" style="color:#28736d" aria-hidden="true"><path d="M2 5h20v14H2zM7 5v14m5-14v14m5-14v14M6 5v7m10-7v7" /></svg>Chords and sections</th><td><a href="https://github.com/librosa/librosa">librosa</a></td></tr>
+      <tr><th scope="row"><svg viewBox="0 0 24 24" style="color:#395c92" aria-hidden="true"><path stroke-width="3" d="M3 18h5m3-6h9M3 6h10"/></svg>MIDI</th><td><a href="https://github.com/spotify/basic-pitch">Basic Pitch</a> for individual tracks, <a href="https://librosa.org/doc/0.11.0/generated/librosa.pyin.html">pYIN</a> for bass and <a href="https://huggingface.co/kobimusic/dettato">Dettato</a> for the full mix.</td></tr>
+      <tr><th scope="row"><svg viewBox="0 0 24 24" style="color:#667036" aria-hidden="true"><rect x="8" y="2" width="8" height="13" rx="4"/><path d="M4 11a8 8 0 0 0 16 0M12 19v3"/></svg>Lyrics</th><td><a href="https://github.com/argmaxinc/argmax-oss-swift">WhisperKit</a> on macOS</td></tr>
+      <tr><th scope="row"><svg viewBox="0 0 24 24" style="color:#ac432f" aria-hidden="true"><path d="M3 9v6m4-10v14m5-17v20m5-16v12m4-9v6"/></svg>Sample slicing</th><td><a href="https://github.com/jamiew/cipher/blob/main/docs/samples.md">Cipher’s cutting rules</a> use beats and attacks.</td></tr>
+    </table>
+  </article>
+  <article id="stems">
+    <h2>Split it into stems</h2>
+    <p>Tap a part to hear it alone.</p>
+    <div class="controls"><button class="play" data-demo="stems">Play</button></div>
+    <div id="rows"></div>
+  </article>
+  <article id="samples">
+    <h2>Cut it into samples</h2>
+    <p>Loops, one-shots and phrases, cut on the beat. Tap a pad.</p>
+    <div class="controls">
+      <span class="controls" id="kinds" role="group" aria-label="Sample" style="margin:0"></span>
+      <label id="slicing">Split into <select id="count"><option>4</option><option selected>8</option><option>16</option></select> slices</label>
+    </div>
+    <div id="pads" role="group" aria-label="Pads"></div>
+  </article>
+  <article id="chords">
+    <h2>See the chords</h2>
+    <p>Key, tempo, chords and where every beat lands.</p>
+    <div class="controls"><button class="play" data-demo="chords">Play</button><span class="stat" id="stat"></span></div>
+    <div class="timeline"><div id="blocks" class="timeline"></div><div id="beats" aria-hidden="true"></div><i class="head"></i></div>
+  </article>
+  <article id="lyrics">
+    <h2>Follow the lyrics</h2>
+    <p>Follow the words and chords as the vocal plays.</p>
+    <div class="controls"><button class="play" data-demo="lyrics">Play</button></div>
+    <div id="words"></div>
+  </article>
+  <article id="midi">
+    <h2>Take the MIDI</h2>
+    <p>The notes Cipher heard, played on a plain synth.</p>
+    <div class="controls"><button class="play" data-demo="midi">Play</button><span class="stat" id="tracks"></span></div>
+    <div class="timeline" id="roll"><canvas role="img" aria-label="Transcribed keys and guitar notes"></canvas><i class="head"></i></div>
+  </article>
+  <article id="demo">
+    <img class="hato" src="hato-listening.png" alt="">
+    <h2>Watch it work</h2>
+    <p>From a recording to a sample pack.</p>
+    <video controls playsinline preload="metadata" aria-label="Cipher splits a recording into stems, cuts samples, shows chords and lyrics, and builds a pack.">
+      <source media="(max-width:680px)" src="Cipher-portrait.mp4#t=0.001" type="video/mp4">
+      <source src="Cipher-landscape.mp4#t=0.001" type="video/mp4">
+    </video>
+  </article>
+</main>
+<footer><span>MIT license</span><a href="https://github.com/jamiew/cipher/blob/main/docs/README.md">Models &amp; licenses ↗</a></footer>
+<script src="song.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, props) => Object.assign(document.createElement(tag), props);
+const color = name => getComputedStyle(document.documentElement).getPropertyValue('--' + name);
+const audio = new AudioContext();
+const stems = {}, samples = {};
+let now = null;  // what's playing: { demo, nodes, gains }
+
+function stop() {
+  if (!now) return;
+  const { demo, nodes } = now;
+  now = null;
+  nodes.forEach(n => { n.onended = null; n.stop(); });
+  document.querySelectorAll('.on, .now, .playing').forEach(e => e.classList.remove('on', 'now', 'playing'));
+  const button = document.querySelector(`[data-demo=${demo}]`);
+  if (button) button.textContent = 'Play';
+}
+
+function begin(demo) {
+  audio.resume();
+  stop();
+  document.querySelector('video').pause();
+  now = { demo, nodes: [], gains: {} };
+}
+
+function voice(buffer, gain = 1, ...range) {
+  const node = audio.createBufferSource(), level = audio.createGain();
+  node.buffer = buffer;
+  level.gain.value = gain;
+  node.connect(level).connect(audio.destination);
+  node.start(...range);
+  now.nodes.push(node);
+  return level.gain;
+}
+
+// each demo starts its own sound and lights up whatever is under the playhead
+const demos = {
+  stems: { start(offset) { for (const name in stems) now.gains[name] = voice(stems[name], 1, 0, offset); mix(); } },
+  chords: {
+    start() { for (const name of ['Drums', 'Keys', 'Guitar']) voice(stems[name]); },
+    tick(t) { light('#blocks span', SONG.chords, t); lightBeat(t); },
+  },
+  lyrics: {
+    start() { voice(stems.Vocals, 1.5); voice(stems.Keys, .5); },
+    tick(t) { light('#words span', SONG.words, t); },
+  },
+  midi: {
+    start() {
+      const out = audio.createGain();
+      out.gain.value = .11;
+      out.connect(audio.destination);
+      for (const [a, b, pitch] of SONG.notes) {
+        const osc = audio.createOscillator(), env = audio.createGain(), at = audio.currentTime + a;
+        osc.type = 'triangle';
+        osc.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
+        env.gain.setValueAtTime(0, at);
+        env.gain.linearRampToValueAtTime(1, at + .008);
+        env.gain.exponentialRampToValueAtTime(.01, at + Math.max(.12, b - a));
+        osc.connect(env).connect(out);
+        osc.start(at);
+        osc.stop(at + Math.max(.13, b - a));
+        now.nodes.push(osc);
+      }
+    },
+  },
+};
+
+function light(selector, spans, t) {
+  document.querySelectorAll(selector).forEach((e, i) => e.classList.toggle('now', spans[i][0] <= t && t < spans[i][1]));
+}
+function lightBeat(t) {
+  const beat = Math.floor(t / SONG.seconds * 16);
+  [...$('beats').children].forEach((e, i) => e.classList.toggle('now', i === beat));
+}
+
+function toggle(demo) {
+  if (now?.demo === demo) return stop();
+  begin(demo);
+  const offset = demo === 'stems' && solo === 'Guitar' ? SONG.seconds / 2 : 0;
+  const mine = now, section = $(demo), from = audio.currentTime - offset;
+  demos[demo].start(offset);
+  section.querySelector('.play').textContent = 'Stop';
+  section.querySelectorAll('.timeline').forEach(e => e.classList.add('on'));
+  (function frame() {
+    if (now !== mine) return;
+    const t = audio.currentTime - from;
+    if (t >= SONG.seconds) return stop();
+    section.querySelectorAll('.head').forEach(h => { h.style.left = t / SONG.seconds * 100 + '%'; });
+    demos[demo].tick?.(t);
+    requestAnimationFrame(frame);
+  })();
+}
+
+function wave(canvas, buffer, from, to, ink) {
+  const pcm = buffer.getChannelData(0), ctx = canvas.getContext('2d');
+  const { width, height } = canvas, step = pcm.length * (to - from) / width;
+  let top = 0;
+  for (const v of pcm) top = Math.max(top, Math.abs(v));
+  ctx.fillStyle = ink;
+  for (let x = 0; x < width; x += 3) {
+    let peak = 0;
+    for (let j = Math.floor(pcm.length * from + step * x), end = j + step * 3; j < end; j++) peak = Math.max(peak, Math.abs(pcm[j] || 0));
+    const h = Math.max(1, peak / top * height * .94);
+    ctx.fillRect(x, (height - h) / 2, 2, h);
+  }
+}
+
+let solo = null;
+function mix() {
+  document.querySelectorAll('.stem').forEach(row => {
+    const quiet = solo && row.dataset.name !== solo;
+    row.classList.toggle('off', !!quiet);
+    row.querySelector('button').setAttribute('aria-pressed', String(row.dataset.name === solo));
+    now?.gains[row.dataset.name]?.setTargetAtTime(quiet ? 0 : 1, audio.currentTime, .01);
+  });
+}
+function drawStems() {
+  for (const name in stems) {
+    const row = el('div', { className: 'stem' }), line = el('div', { className: 'timeline' });
+    const canvas = el('canvas', { width: 1200, height: 116 });
+    row.dataset.name = name;
+    row.style.setProperty('--c', color(name));
+    const button = el('button', { textContent: name, onclick() {
+      solo = solo === name ? null : name;
+      if (now?.demo !== 'stems') toggle('stems');
+      mix();
+    } });
+    button.setAttribute('aria-pressed', 'false');
+    line.append(canvas, el('i', { className: 'head' }));
+    row.append(button, line);
+    $('rows').append(row);
+    wave(canvas, stems[name], 0, 1, color(name));
+  }
+}
+
+let kind = 'Drum loop';
+const inks = { 'Drum loop': 'Drums', 'One-shots': 'Drums' };
+function drawPads() {
+  const cuts = samples[kind], ink = color(inks[kind] || kind), sliced = cuts.length === 1;
+  const n = sliced ? +$('count').value : cuts.length;
+  $('slicing').hidden = !sliced;
+  $('pads').style.setProperty('--columns', Math.min(8, n));
+  $('pads').style.setProperty('--c', ink);
+  $('pads').replaceChildren(...Array.from({ length: n }, (_, i) => {
+    const buffer = sliced ? cuts[0] : cuts[i], from = sliced ? i / n : 0, to = sliced ? (i + 1) / n : 1;
+    const canvas = el('canvas', { width: 300, height: 144 });
+    const pad = el('button', { onclick() { hit(pad, buffer, from, to); } });
+    pad.setAttribute('aria-label', `Play ${kind} ${i + 1}`);
+    pad.append(canvas, i + 1);
+    wave(canvas, buffer, from, to, ink);
+    return pad;
+  }));
+}
+function hit(pad, buffer, from, to) {
+  begin('pad');
+  voice(buffer, 1, 0, from * buffer.duration, (to - from) * buffer.duration);
+  pad.classList.add('playing');
+  now.nodes[0].onended = stop;
+}
+// picking a sample plays it through, lighting each slice as it passes
+function run(buffer) {
+  begin('pad');
+  voice(buffer);
+  const mine = now, from = audio.currentTime, pads = [...$('pads').children];
+  (function frame() {
+    if (now !== mine) return;
+    const at = (audio.currentTime - from) / buffer.duration;
+    if (at >= 1) return stop();
+    pads.forEach((p, i) => p.classList.toggle('playing', i === Math.floor(at * pads.length)));
+    requestAnimationFrame(frame);
+  })();
+}
+
+function drawChords() {
+  const inkOf = {}, inks = ['#b8492f', '#3f7f74', '#7a5488', '#3f659c', '#9a7420', '#6d7630'];
+  for (const [a, b, name] of SONG.chords) {
+    inkOf[name] ??= inks[Object.keys(inkOf).length % inks.length];
+    const block = el('span', { textContent: name });
+    block.style.cssText = `left:${a / SONG.seconds * 100}%;width:${(b - a) / SONG.seconds * 100}%;background:${inkOf[name]}`;
+    $('blocks').append(block);
+  }
+  for (let i = 0; i < 16; i++) $('beats').append(el('i', { textContent: i % 4 + 1 }));
+  $('stat').textContent = `${SONG.key} · ${SONG.bpm} BPM`;
+}
+
+function drawWords() {
+  const over = new Map();
+  for (const [start, , name] of SONG.chords) {
+    const i = SONG.words.findIndex(w => w[1] > start);
+    if (i >= 0) over.set(i, name);
+  }
+  SONG.words.forEach(([, , text], i) => {
+    const word = el('span');
+    word.dataset.chord = over.get(i) || '';
+    word.append(el('b', { textContent: text }));
+    $('words').append(word);
+  });
+}
+
+function drawRoll() {
+  const canvas = document.querySelector('#roll canvas'), ctx = canvas.getContext('2d');
+  const pitches = SONG.notes.map(n => n[2]), low = Math.min(...pitches) - 2, high = Math.max(...pitches) + 2;
+  canvas.width = 2000; canvas.height = 400;
+  const row = 400 / (high - low);
+  const ink = name => color(name.includes('guitar') ? 'Guitar' : 'Keys');
+  for (const [a, b, pitch, name] of SONG.notes) {
+    ctx.fillStyle = ink(name);
+    ctx.fillRect(a / SONG.seconds * 2000, (high - pitch) * row, Math.max(6, (b - a) / SONG.seconds * 2000 - 2), row - 1);
+  }
+  for (const name of new Set(SONG.notes.map(n => n[3]))) {
+    const label = el('span', { textContent: name });
+    label.style.cssText = `color:${ink(name)};margin-left:14px`;
+    $('tracks').append(label);
+  }
+}
+
+const load = async data => audio.decodeAudioData(Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer);
+(async () => {
+  for (const name in SONG.stems) stems[name] = await load(SONG.stems[name]);
+  for (const name in SONG.samples) samples[name] = await Promise.all(SONG.samples[name].map(load));
+  drawStems(); drawPads(); drawChords(); drawWords(); drawRoll();
+  for (const name in samples) {
+    const tab = el('button', { textContent: name, onclick() {
+      kind = name;
+      [...$('kinds').children].forEach(b => b.setAttribute('aria-pressed', String(b === tab)));
+      drawPads();
+      if (samples[name].length === 1) run(samples[name][0]); else hit($('pads').firstChild, samples[name][0], 0, 1);
+    } });
+    tab.setAttribute('aria-pressed', String(name === kind));
+    $('kinds').append(tab);
+  }
+  $('count').onchange = () => { stop(); drawPads(); };
+  document.querySelectorAll('[data-demo]').forEach(b => { b.onclick = () => toggle(b.dataset.demo); });
+  document.querySelector('video').onplay = stop;
+})();
+</script>
+</body>
+</html>

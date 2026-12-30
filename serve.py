@@ -470,22 +470,22 @@ def render_job_log(job: dict) -> str:
 <style>
   :root {{
     color-scheme:light dark;
-    --paper:#fcfcfe; --paper-2:#f5f6fa; --paper-3:#eceef5;
-    --ink:#16171d; --ink-soft:#545866; --ink-faint:#6e7280;
-    --rule:#d9dce6; --rule-soft:#e8eaf1;
-    --accent:#6a4fd8;
+    --paper:#f9efd9; --paper-2:#f3e6cb; --paper-3:#eadbbc;
+    --ink:#25231f; --ink-soft:#5a5143; --ink-faint:#6b614f;
+    --rule:#d3c3a2; --rule-soft:#e4d6b9;
+    --accent:#9a402d;
     --ok:#28a745; --bad:#e0453a;
-    --rainbow:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff);
+    --rainbow:linear-gradient(90deg,#d9533a,#e5ab3d,#7a5488,#4d9d8c,#4a76b8,#8a963f);
     --ui:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
     /* the log is a console, so it keeps dark console colours in both modes */
-    --con-bg:#1c1d22; --con-ink:#ececf1; --con-dim:#8a8e9b; --con-bad:#ff7b72; --con-step:#f08ab8; --con-arrow:#ffe27a;
+    --con-bg:#211e19; --con-ink:#f5ead5; --con-dim:#9c907a; --con-bad:#ff7b72; --con-step:#f08ab8; --con-arrow:#ffe27a;
   }}
   @media (prefers-color-scheme: dark) {{
     :root {{
-      --paper:#1c1d22; --paper-2:#24252c; --paper-3:#2c2e36;
-      --ink:#ececf1; --ink-soft:#b0b3bf; --ink-faint:#8a8e9b;
-      --rule:#3a3d48; --rule-soft:#2e3039;
-      --accent:#a99bff;
+      --paper:#211e19; --paper-2:#2a2620; --paper-3:#353028;
+      --ink:#f5ead5; --ink-soft:#c2b69e; --ink-faint:#9c907a;
+      --rule:#4a4336; --rule-soft:#383228;
+      --accent:#e8957a;
       --ok:#30d158; --bad:#ff6961;
       --con-bg:#16171b;
     }}
@@ -503,7 +503,7 @@ def render_job_log(job: dict) -> str:
   .dev {{ font-size:11px; color:var(--ink-faint); font-variant-numeric:tabular-nums; }}
   .dev code {{ font:11px ui-monospace,Menlo,monospace; }}
   .banner {{ margin:0; font:700 7px/1.15 ui-monospace,Menlo,monospace; white-space:pre; opacity:0.85;
-    background:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff,#ff8fab); background-size:300% 100%;
+    background:linear-gradient(90deg,#d9533a,#e5ab3d,#7a5488,#4d9d8c,#4a76b8,#8a963f,#d9533a); background-size:300% 100%;
     -webkit-background-clip:text; background-clip:text; color:transparent; animation:shimmer 6s linear infinite; }}
   @media (prefers-color-scheme: light) {{ .banner {{ filter:saturate(1.6) brightness(0.82); }} }}
   @keyframes shimmer {{ to {{ background-position:-300% 0; }} }}
@@ -576,6 +576,7 @@ def render_job_log(job: dict) -> str:
   <pre class="banner" aria-hidden="true">{html.escape(JOB_BANNER)}</pre>
 </header>
 <div class="bar-row">
+  <img id="listening" src="/assets/hato-listening.png" width="64" height="38" alt="" hidden>
   <div class="progress" id="progress" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><span id="bar"></span></div>
   <button type="button" class="push" id="cancel" hidden>Cancel</button>
   <form method="POST" action="/analyze" id="retry" hidden><input type="hidden" name="{retry_field}" value="{html.escape(retry_value, quote=True)}">{OLD_RECORD_FIELD if job.get("old_record") else ""}<button type="submit" class="push">Try Again</button></form>
@@ -659,6 +660,7 @@ function paint() {{
     : job.status === 'queued' ? 'Waiting to start…'
     : p ? p + '%' : 'Starting…';
   $('cancel').hidden = !live;
+  $('listening').hidden = !live;
   $('retry').hidden = !(failed || canceled);
 }}
 
@@ -889,7 +891,8 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
     )
     empty = (
         (
-            '<p class="empty">No songs yet. Paste a YouTube link, choose an audio file, or try one of these.</p>'
+            '<div class="empty"><img src="/assets/hato.png" alt="Hato carrying a record" width="84" height="95">'
+            "<p>No songs yet. Paste a YouTube link, choose an audio file, or try one of these.</p></div>"
             f'<div class="suggestions">{suggestion_cards}</div>'
         )
         if not songs
@@ -913,11 +916,11 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
 <style>
   :root {{
     color-scheme:light dark;
-    --paper:#fcfcfe; --paper-2:#f5f6fa; --paper-3:#eceef5;
-    --ink:#16171d; --ink-soft:#545866; --ink-faint:#6e7280;
-    --rule:#d9dce6; --rule-soft:#e8eaf1;
-    --accent:#6a4fd8; --accent-2:#d6488a; --gold:#f2994a; --gold-soft:#fdf0e3;
-    --rainbow:linear-gradient(90deg,#ff8fab,#ffb86b,#ffe27a,#8fe3a1,#7cc8ff,#a99bff);
+    --paper:#f9efd9; --paper-2:#f3e6cb; --paper-3:#eadbbc;
+    --ink:#25231f; --ink-soft:#5a5143; --ink-faint:#6b614f;
+    --rule:#d3c3a2; --rule-soft:#e4d6b9;
+    --accent:#9a402d; --accent-2:#d6488a; --gold:#f2994a; --gold-soft:#fdf0e3;
+    --rainbow:linear-gradient(90deg,#d9533a,#e5ab3d,#7a5488,#4d9d8c,#4a76b8,#8a963f);
     /* page-local: text on an accent fill, and card shadows that read on both backgrounds */
     --on-accent:#fff;
     --card-shadow:0 1px 2px rgba(0,0,0,0.06),0 2px 8px rgba(0,0,0,0.04);
@@ -925,11 +928,11 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
   }}
   @media (prefers-color-scheme: dark) {{
     :root {{
-      --paper:#1c1d22; --paper-2:#24252c; --paper-3:#2c2e36;
-      --ink:#ececf1; --ink-soft:#b0b3bf; --ink-faint:#8a8e9b;
-      --rule:#3a3d48; --rule-soft:#2e3039;
-      --accent:#a99bff; --accent-2:#f08ab8; --gold:#ffb86b; --gold-soft:#4a3d24;
-      --on-accent:#16171d;
+      --paper:#211e19; --paper-2:#2a2620; --paper-3:#353028;
+      --ink:#f5ead5; --ink-soft:#c2b69e; --ink-faint:#9c907a;
+      --rule:#4a4336; --rule-soft:#383228;
+      --accent:#e8957a; --accent-2:#f08ab8; --gold:#ffb86b; --gold-soft:#4a3d24;
+      --on-accent:#25231f;
       --card-shadow:0 1px 2px rgba(0,0,0,0.35),0 2px 8px rgba(0,0,0,0.25);
     }}
   }}
@@ -1021,7 +1024,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
   .reanalyze button:focus-visible{{outline:2px solid var(--accent);outline-offset:2px}}
   .no-match{{padding:32px 0;text-align:center;color:var(--ink-soft);font-size:13px}}
 
-  .empty{{text-align:center;padding:2rem 1rem 1.2rem;color:var(--ink-soft);font-size:13px}}
+  .empty{{display:flex;align-items:center;justify-content:center;gap:18px;padding:1.2rem 1rem;color:var(--ink-soft);font-size:13px}}
   .suggestions{{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:10px;margin:0 0 3rem;--gl:42%}}
   @media (prefers-color-scheme: dark) {{ .suggestions{{--gl:72%}} }}
   .suggestions button{{width:100%;height:100%;text-align:left;background:var(--paper-2);border:1px solid var(--rule-soft);border-top:3px solid hsl(var(--h),75%,72%);border-radius:8px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:3px;color:var(--ink);font-family:var(--ui);box-shadow:var(--card-shadow)}}
@@ -1175,10 +1178,10 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // ruler ink and thread lightness follow the color scheme; the loop reads them every frame
   const darkMq = matchMedia('(prefers-color-scheme: dark)');
-  let INK = '22,23,29', LIGHT = [55, 62, 52];
+  let INK = '37,35,31', LIGHT = [47, 54, 45];
   function scheme() {{
-    INK = darkMq.matches ? '236,236,241' : '22,23,29';
-    LIGHT = darkMq.matches ? [68, 70, 66] : [55, 62, 52];  // accent thread, plain thread, dot
+    INK = darkMq.matches ? '245,234,213' : '37,35,31';
+    LIGHT = darkMq.matches ? [66, 68, 64] : [47, 54, 45];  // accent thread, plain thread, dot
     if (reduced && W) draw();
   }}
   darkMq.addEventListener('change', scheme);
@@ -1251,11 +1254,11 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
       ctx.beginPath();
       for (let x = 0; x <= W; x += 2) x ? ctx.lineTo(x, y(x)) : ctx.moveTo(x, y(x));
       ctx.lineWidth = accent ? 1.4 : 0.9;
-      ctx.strokeStyle = `hsla(${{h}},78%,${{accent ? LIGHT[0] : LIGHT[1]}}%,${{accent ? 0.9 : 0.22 + 0.25 * (1 - Math.abs(v) * 2)}})`;
+      ctx.strokeStyle = `hsla(${{h}},56%,${{accent ? LIGHT[0] : LIGHT[1]}}%,${{accent ? 0.9 : 0.22 + 0.25 * (1 - Math.abs(v) * 2)}})`;
       ctx.stroke();
       if (accent) {{
         const x = ((t * 0.035 + i * 0.37) % 1) * W;
-        ctx.fillStyle = `hsl(${{h}},78%,${{LIGHT[2]}}%)`;
+        ctx.fillStyle = `hsl(${{h}},56%,${{LIGHT[2]}}%)`;
         ctx.beginPath();
         ctx.arc(x, y(x), 2.4, 0, Math.PI * 2);
         ctx.fill();
@@ -1326,25 +1329,25 @@ def render_samples_browser() -> str:
 <style>
   :root {
     color-scheme: light dark;
-    --paper:#fcfcfe; --paper-2:#f5f6fa; --paper-3:#eceef5;
-    --ink:#16171d; --ink-soft:#545866; --ink-faint:#6e7280;
-    --rule:#d9dce6; --rule-soft:#e8eaf1;
-    --accent:#6a4fd8; --accent-2:#d6488a; --gold:#f2994a;
+    --paper:#f9efd9; --paper-2:#f3e6cb; --paper-3:#eadbbc;
+    --ink:#25231f; --ink-soft:#5a5143; --ink-faint:#6b614f;
+    --rule:#d3c3a2; --rule-soft:#e4d6b9;
+    --accent:#9a402d; --accent-2:#d6488a; --gold:#f2994a;
     --on-accent:#fff;
     /* same hex as analyze.stem_colors, so stems match the song page */
-    --stem-drums:#6c757d; --stem-bass:#8b5cf6; --stem-vocals:#e35d6a; --stem-guitar:#f59e0b; --stem-piano:#10b981; --stem-other:#5b8def;
+    --stem-drums:#756c5c; --stem-bass:#7a5488; --stem-vocals:#d0503a; --stem-guitar:#d4952a; --stem-piano:#3f9180; --stem-other:#4a76b8;
     /* fonts and push buttons as on the song page */
     --ui:-apple-system, BlinkMacSystemFont, system-ui, 'Helvetica Neue', sans-serif;
     --control-bg:#ffffff; --control-border:rgba(0,0,0,0.14); --control-shadow:0 0.5px 1.5px rgba(0,0,0,0.12);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --paper:#1c1d22; --paper-2:#24252c; --paper-3:#2c2e36;
-      --ink:#ececf1; --ink-soft:#b0b3bf; --ink-faint:#8a8e9b;
-      --rule:#3a3d48; --rule-soft:#2e3039;
-      --accent:#a99bff; --accent-2:#f08ab8; --gold:#ffb86b;
-      --on-accent:#16171d;
-      --control-bg:#33353e; --control-border:rgba(255,255,255,0.1); --control-shadow:0 0.5px 1.5px rgba(0,0,0,0.45);
+      --paper:#211e19; --paper-2:#2a2620; --paper-3:#353028;
+      --ink:#f5ead5; --ink-soft:#c2b69e; --ink-faint:#9c907a;
+      --rule:#4a4336; --rule-soft:#383228;
+      --accent:#e8957a; --accent-2:#f08ab8; --gold:#ffb86b;
+      --on-accent:#25231f;
+      --control-bg:#3a342b; --control-border:rgba(255,255,255,0.1); --control-shadow:0 0.5px 1.5px rgba(0,0,0,0.45);
     }
   }
   body { font: 13px/1.3 var(--ui); margin: 0; padding: 0 0 64px; background: var(--paper); color: var(--ink); overflow-x:hidden; -webkit-font-smoothing:antialiased; }

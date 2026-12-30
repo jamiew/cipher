@@ -112,26 +112,26 @@ KRUMHANSL_MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98
 
 # stem color palette shared between matplotlib stems plot and wavesurfer instances
 stem_colors = {
-    "vocals.wav": "#e35d6a",
-    "drums.wav": "#6c757d",
-    "bass.wav": "#8b5cf6",
-    "guitar.wav": "#f59e0b",
-    "piano.wav": "#10b981",
-    "other.wav": "#5b8def",
+    "vocals.wav": "#d0503a",
+    "drums.wav": "#756c5c",
+    "bass.wav": "#7a5488",
+    "guitar.wav": "#d4952a",
+    "piano.wav": "#3f9180",
+    "other.wav": "#4a76b8",
     "crackle.wav": "#a3835b",
 }
 # section accent palette — same hue family as stem_colors so sections "rhyme" with the stems they highlight,
 # but rotated through 8 distinct hues so consecutive sections never collide.
 # order: warm → cool, with 5 echoes of stem hues (vocals/guitar/piano/other/bass) + 3 bridge hues.
 section_palette = [
-    "#e35d6a",  # vocals red
-    "#f59e0b",  # guitar orange
-    "#facc15",  # bridge: amber
-    "#10b981",  # piano green
-    "#06b6d4",  # bridge: cyan
-    "#5b8def",  # other blue
-    "#8b5cf6",  # bass purple
-    "#ec4899",  # bridge: pink
+    "#d0503a",  # vocals red
+    "#d4952a",  # guitar orange
+    "#c9b23a",  # bridge: amber
+    "#3f9180",  # piano green
+    "#4797a8",  # bridge: cyan
+    "#4a76b8",  # other blue
+    "#7a5488",  # bass purple
+    "#b4557a",  # bridge: pink
 ]
 
 
@@ -845,8 +845,8 @@ def render_report(
         centroid = librosa.feature.spectral_centroid(y=ya, sr=sr, hop_length=hop)[0]
         t_frames = librosa.frames_to_time(np.arange(len(rms)), sr=sr, hop_length=hop)
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(16, 4), dpi=110, sharex=True)
-        ax1.plot(t_frames, rms_db, color="#e35d6a", linewidth=1.1)
-        ax1.fill_between(t_frames, rms_db, rms_db.min(), color="#e35d6a", alpha=0.15)
+        ax1.plot(t_frames, rms_db, color="#d0503a", linewidth=1.1)
+        ax1.fill_between(t_frames, rms_db, rms_db.min(), color="#d0503a", alpha=0.15)
         ax1.set_ylabel("Loudness (dB)")
         ax1.set_title("Loudness and brightness over time")
         ax1.grid(True, alpha=0.15, linewidth=0.5)
@@ -1017,7 +1017,7 @@ def render_report(
                 "label": name,
                 "desc": stem_descriptions.get(s.name, ""),
                 "url": f"{stems_rel}/{s.name}",
-                "color": stem_colors.get(s.name, "#5b8def"),
+                "color": stem_colors.get(s.name, "#4a76b8"),
                 "peaks": sp["peaks"],
                 "duration": sp["duration"],
             }
