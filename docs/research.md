@@ -2,39 +2,7 @@
 
 *Last scan 2026-12-26.*
 
-**The short version:** run one script to see what's new since last time, add X and Reddit through an agent, then test the few things worth it. Write the verdict down here so we don't look twice.
-
-## Run a scan
-
-Once a month is plenty. It takes about three minutes.
-
-1. **Scan.** This reads arXiv, Hugging Face, Hacker News and GitHub, and shows only what's new. It also flags changes to the projects we use.
-
-   ```bash
-   uv run --no-project python research/scan.py --save
-   ```
-
-2. **X and Reddit.** The scan ends with ready-made queries. Ask an agent with xpoz to run them with `getTwitterPostsByKeywords` and `getRedditPostsByKeywords`. New models often show up on X first, as an author's own post.
-3. **Pick a few.** Use the checks below. Most of the list won't pass.
-4. **Record it.** Add a line under "Leads" or "Decided", update the feature's deep dive, and commit `research/state.json` so the next scan starts from here.
-
-To search for something new, edit `research/topics.toml`. To look further back, add `--days 90`.
-
-## Is it worth testing?
-
-- **Can we get it?** Open weights we can download, not a paid service or a paper with no code.
-- **Can we ship it?** MIT, Apache-2.0 and CC BY are fine. Noncommercial or unknown licenses are for learning only.
-- **Is it new, or a copy?** Hugging Face is full of the same model re-uploaded. The scan hides format conversions and puts models with no likes on one line.
-- **Is the claim about music like ours?** Many scores come from piano, speech or a private test set.
-- **Skip GitHub repos that offer paid apps for free**, such as DJ or audio software "for Windows". They show up in every scan, and they aren't safe to run.
-
-## Test it
-
-1. Use the same clips and scoring as the feature's deep dive, with Cipher as it is today as the baseline.
-2. Tune on one half, then check on the other.
-3. Report how many clips got better and the worst result, not only the average.
-4. If the numbers are close, listen blind at matched loudness.
-5. Keep the test script in `research/`.
+`uv run --no-project python research/scan.py --save` lists new results and prints queries for X and Reddit. Search terms live in `research/topics.toml`.
 
 ## Leads
 

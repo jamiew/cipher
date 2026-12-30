@@ -4,12 +4,7 @@
 
 **The short version:** [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) transcribes the vocal stem on your Mac. It's optional, and we've never measured how accurate it is.
 
-## What we use now
-
-- `whisperkit-cli` runs on the vocal stem, not the full song, and gives a time for every word. The report uses those times to put each chord over the word being sung.
-- Cipher doesn't pick a Whisper model. WhisperKit chooses one for your Mac (about 1.6 GB, from [these](https://huggingface.co/argmaxinc/whisperkit-coreml)), so two Macs can get different lyrics.
-- Mac only. Without it, Cipher skips lyrics.
-- The model is saved in `analysis/_cache/whisperkit`. WhisperKit's default is your Documents folder, which made macOS ask for access and hang the app.
+WhisperKit [chooses a model](https://huggingface.co/argmaxinc/whisperkit-coreml) for your Mac, so results can vary by machine. Its default cache in Documents triggered a macOS permission prompt that hung the app.
 
 ## Known problems
 

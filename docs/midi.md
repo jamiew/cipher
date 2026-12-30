@@ -2,9 +2,7 @@
 
 *Last checked 2026-12-26.*
 
-**The short version:** Cipher makes two kinds of MIDI. The standard profile turns each stem into notes with basic-pitch. The full profile and `./cipher midi` use Dettato, which hears the whole song and writes a track per instrument, drums included. We like Dettato a lot.
-
-## What we use now
+The standard profile transcribes individual stems. The full profile and `./cipher midi` also support whole-song transcription.
 
 | File | Made by | Good for |
 |---|---|---|

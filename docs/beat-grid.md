@@ -4,13 +4,7 @@
 
 **The short version:** Cipher runs two beat trackers and keeps the better fit for each song. beatgrid suits steady, programmed music, and Beat This! suits live bands that drift. Beats are tight. Finding bar 1 is still the weak spot.
 
-## What we use now
-
-1. **[beatgrid](https://github.com/tha23rd/beatgrid)** fits one exact tempo, or a few. Pinned to commit `ae25ffb`.
-2. **[Beat This!](https://github.com/CPJKU/beat_this)** ([paper](https://arxiv.org/abs/2407.21658), 78 MB `final0` weights, pinned to `b95c8ab`) places every beat on its own. Its beats land about 7.6 ms late, so Cipher moves them earlier and smooths them.
-3. When 85% of the beats agree within 25 ms, Cipher keeps beatgrid's. Otherwise it keeps Beat This!'s.
-
-This came from [phrase-dj's grid benchmark](https://github.com/evanroth/phrase-dj/pull/9). `analysis.json` says which one won, in `grid`.
+The timing correction comes from [phrase-dj's grid benchmark](https://github.com/evanroth/phrase-dj/pull/9). Beat This! landed about 7.6 ms late.
 
 ## How well it works
 
@@ -70,6 +64,4 @@ In December we tried newer trackers on 36 short clips:
 - **[Beat This! Live](https://arxiv.org/abs/2611.34277)** tracks in real time, so it matters more to phrase-dj.
 - **[GlobalTap](https://arxiv.org/abs/2611.11137)**, a public test set of music from around the world. We need one, because djay Pro 6 encrypts its grids and our yardstick is stuck on version 5.
 
-## Test a change
-
-Score at 15 ms, not the 70 ms that papers use. Keep steady and live music separate, and count bar 1 on its own. The full report is in [stems and beat grids](stems-and-grids.md).
+[Full benchmark](stems-and-grids.md)

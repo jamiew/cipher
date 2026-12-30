@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -46,8 +47,10 @@ def test_inspect_audio_and_selectable_midi_parts(tmp_path, capsys):
     sf.write(audio, np.zeros((8000, 2)), 16000)
     assert main(["inspect", str(audio)]) == 0
     data = json.loads(capsys.readouterr().out)
+    assert data["schema_version"] == 1 and data["status"] == "ok" and data["command"] == "inspect"
     assert data["out"] is None
     row = data["samples"][0]
+    assert row["source"] == str(audio.resolve()) and row["path"] == audio.name
     assert (row["channels"], row["sample_rate"], row["duration"]) == (2, 16000, 0.5)
     midi = pretty_midi.PrettyMIDI()
     inst = pretty_midi.Instrument(0, is_drum=True)
@@ -125,7 +128,10 @@ def test_agent_help_lists_runnable_examples(capsys, tmp_path):
     with pytest.raises(SystemExit) as exit_status:
         main(["--help", "--json"])
     assert exit_status.value.code == 0
-    commands = json.loads(capsys.readouterr().out)["commands"]
+    catalog = json.loads(capsys.readouterr().out)
+    assert catalog["schema_version"] == 1
+    assert {"schema_version", "status", "command", "out", "samples"} <= set(catalog["success"]["fields"])
+    commands = catalog["commands"]
     for name in ("inspect", "chords", "analyze", "stems", "midi", "verify", "repair", "export"):
         args = arguments(commands[name]["example"].split()[1:])
         assert args.command == name
@@ -293,9 +299,32 @@ def test_export_keeps_local_paths_out_of_shared_metadata(tmp_path):
     pack = run(arguments(["export", str(mix), "--drums", str(drums), "--out", str(out)]))
     row = pack["samples"][0]
     assert row["source"] == str(mix.resolve()) and row["drums_source"] == str(drums.resolve())
-    shared = json.loads((out / pack["manifest"]).read_text())["samples"][0]
+    manifest = (out / pack["manifest"]).read_bytes()
+    with zipfile.ZipFile(out / pack["archive"]) as archive:
+        assert archive.read("pack.json") == manifest
+        assert set(archive.namelist()) == {"pack.json", "mix.wav", "mix drums.wav"}
+    metadata = json.loads(manifest)
+    assert json.dumps(str(tmp_path.resolve()))[1:-1] not in json.dumps(metadata)
+    shared = metadata["samples"][0]
     assert "source" not in shared and "drums_source" not in shared
     assert (out / shared["path"]).is_file() and (out / shared["drums"]).is_file()
+
+
+@pytest.mark.parametrize("command", ["verify", "repair", "export"])
+def test_pack_commands_refuse_nested_or_existing_output(tmp_path, command):
+    source = tmp_path / "source"
+    source.mkdir()
+    wav = source / "hit.wav"
+    sf.write(wav, np.ones(480), 48000)
+    existing = tmp_path / "existing"
+    existing.mkdir()
+    original = wav.read_bytes()
+    with pytest.raises(ValueError, match="outside"):
+        run(arguments([command, str(source), "--out", str(source / "new")]))
+    with pytest.raises(FileExistsError):
+        run(arguments([command, str(wav), "--out", str(existing)]))
+    assert list(source.iterdir()) == [wav] and wav.read_bytes() == original
+    assert not any(existing.iterdir())
 
 
 def test_bad_file_does_not_leave_partial_pack(tmp_path):
