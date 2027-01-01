@@ -37,7 +37,7 @@ APP_FILES = """
     analyze.py attacks.py beats.py chop.py chop_meta.py chop_strategies.py
     demucs_compat.py desktop.py digitakt.py fs_utils.py job_runner.py job_store.py
     lineage.py listening.py marks.py midi_export.py model_cache.py more_samples.py
-    names.py notes.py old_record.py pack_export.py refresh_samples.py runtime_env.py
+    names.py notes.py old_record.py pack_export.py pd2027.py refresh_samples.py runtime_env.py
     sample_checks.py sample_cli.py scnet.py separate.py serve.py telemetry.py ui_common.py
 """.split()
 

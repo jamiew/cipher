@@ -263,7 +263,7 @@ _KEYS_SCRIPT = """<script>
   const desktop = root.dataset.shell === 'desktop';
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const menuOwns = desktop && root.dataset.os === 'mac';
-  const YOUTUBE = /^https?:\\/\\/((www|m|music)\\.)?(youtube\\.com|youtu\\.be)\\//i;
+  const RECORDING = /^https?:\\/\\/(((www|m|music)\\.)?(youtube\\.com|youtu\\.be)|pd2027\\.evan-roth\\.com)\\//i;
 
   const toast = document.createElement('div');
   toast.className = 'cx-toast'; toast.hidden = true; toast.setAttribute('role', 'status');
@@ -328,7 +328,7 @@ _KEYS_SCRIPT = """<script>
     if (desktop) return shell('analyze-clipboard');
     let text = '';
     try { text = (await navigator.clipboard.readText()).trim(); } catch (e) {}
-    if (YOUTUBE.test(text)) analyzeUrl(text); else cipherToast('No YouTube link on the clipboard');
+    if (RECORDING.test(text)) analyzeUrl(text); else cipherToast('No YouTube or PD2027 recording link on the clipboard');
   }
   function focusField(name) {
     const el = document.querySelector(`[data-shortcut="${name}"]`);
@@ -347,8 +347,8 @@ _KEYS_SCRIPT = """<script>
   const SHEET = [
     ['Analyze', [
       [['Mod', 'O'], 'Analyze an audio file', desktop || '[data-shortcut=file]'],
-      [['Mod', 'Shift', 'V'], 'Analyze the YouTube link on the clipboard', true],
-      [['Mod', 'L'], 'Type a YouTube link (library)', desktop],
+      [['Mod', 'Shift', 'V'], 'Analyze the recording link on the clipboard', true],
+      [['Mod', 'L'], 'Type a recording link (library)', desktop],
     ]],
     ['Go', [
       [['Mod', '1'], 'Library', desktop], [['Mod', '2'], 'Samples', desktop], [['Mod', '3'], 'Digitakt Packs', desktop],
@@ -508,7 +508,7 @@ def display_title(stem: str) -> str:
     """A song file's name as people would write it: no trailing YouTube id, no upload
     labels, normal punctuation, single spaces.
     "Can I Kick It？ (Official Audio) [D-uV8TGjaGU]" → "Can I Kick It?"."""
-    title = re.sub(r"\s*\[[\w-]{11}\]$", "", stem)
+    title = re.sub(r"\s*\[(?:[\w-]{11}|pd27-[\w.-]+)\]$", "", stem)
     title = _TITLE_JUNK.sub(lambda m: f" ({m.group(2)})" if m.group(2) else "", title)
     title = re.sub(r"\s+", " ", title.translate(_FULL_WIDTH)).strip()
     return title or stem

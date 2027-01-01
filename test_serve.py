@@ -255,6 +255,9 @@ def test_oversized_post_is_413(server):
     "fields",
     [
         {"url": "https://vimeo.com/123"},
+        {"url": "https://pd2027.evan-roth.com/browse/"},
+        {"url": "https://pd2027.evan-roth.com.example.org/recording/dc-123/"},
+        {"url": "https://pd2027.evan-roth.com/recording/../"},
         {"url": ""},
         {"src": "/etc/passwd"},
         {"url": "https://youtu.be/abc", "profile": "turbo"},
@@ -309,6 +312,15 @@ def test_local_file_outside_media_and_library_is_400(server):
     (server.root / "stray.mp3").write_bytes(b"x")
     status, _, _ = post_analyze(server, {"src": str(server.root / "stray.mp3")})
     assert status == 400
+
+
+def test_pd2027_recording_variants_share_a_job(server):
+    page = "https://pd2027.evan-roth.com/recording/dc-12345"
+    status, headers, _ = post_analyze(server, {"url": page + "?share=1"})
+    assert status == 303
+    assert post_analyze(server, {"url": page + "/"})[1]["Location"] == headers["Location"]
+    assert len(server.launched) == 1
+    assert serve._source_key(page) in serve._song_source_keys("Example [pd27-dc-12345].m4a")
 
 
 def test_youtube_url_starts_one_job_and_dedupes_variants(server):

@@ -18,7 +18,7 @@ from notes import wants_note
 from ui_common import display_title, is_title_junk
 
 # A YouTube id, or any one-word id with a digit in it, so "[Remix]" stays part of the title
-_RECORDING_ID = re.compile(r"\s*\[([\w-]{11}|(?=[\w-]*\d)[\w-]{1,32})\]$")
+_RECORDING_ID = re.compile(r"\s*\[(pd27-[\w.-]+|[\w-]{11}|(?=[\w-]*\d)[\w-]{1,32})\]$")
 # Square brackets are kept for the recording id. The rest can't be in a file name on every OS.
 _SWAPS = str.maketrans(
     {"[": "(", "]": ")", "–": "-", "—": "-"} | dict.fromkeys(":/\\|⧸\t\n", " ") | dict.fromkeys('<>"?*\ufe0f')
@@ -49,7 +49,7 @@ def load_song(analysis_root: Path, slug: str) -> Song:
     if performer and performer.casefold() not in title.casefold():
         title = f"{performer} - {title}"
     return Song(
-        title=_clean(title) or slug,
+        title=clean_title(title) or slug,
         recording_id=found[1] if found else None,
         performer=performer,
         bpm=data.get("bpm"),
@@ -57,7 +57,7 @@ def load_song(analysis_root: Path, slug: str) -> Song:
     )
 
 
-def _clean(text: str) -> str:
+def clean_title(text: str) -> str:
     text = unicodedata.normalize("NFC", text).translate(_SWAPS)
     # drop emoji and invisible characters, keep every alphabet
     text = "".join(c for c in text if unicodedata.category(c) not in ("So", "Cc", "Cf", "Co", "Cn"))

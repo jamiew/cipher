@@ -1,16 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2027-01-01)
 
-- `./cipher stems` now offers Meta's Stem Fission with `--model fission-small` or `--model fission-large`. Both keep guitar and piano in “other.” The default six stems haven't changed.
-- Cipher now uses S-KEY for key detection and blends SCNet with Demucs for bass. Both download on first use and fall back to the previous methods if the weights are unavailable.
-- **Old record** takes clicks and hiss off a transfer before splitting the stems, and saves them as a Crackle stem. Tick it when you analyze a song, or pass `--old-record` to `./cipher analyze` or `stems`. Song pages suggest it when a recording sounds like an old record, and `./cipher inspect` reports `old_record_likely`.
-- Library downloads and Digitakt pack samples use [recording-based names](docs/cli.md#file-names). Downloads from YouTube links include the credited artist when available. USB transfers keep short names.
-- Digitakt `pack.json` lists source times and available recording IDs, including the parts of a chain. `./cipher analyze` returns a `filename` for each sample without renaming the files on disk.
-- `./cipher` can now do each part on its own: `inspect` a file, find `chords`, split `stems` or `analyze` a whole song into a new folder. `batch` runs several requests in one go.
-- `./cipher models` manages Dettato weights, `doctor` checks dependencies and `cache status` shows disk use. `./cipher --help --json` describes file commands and lists utilities.
-- The desktop launcher accepts `--cli`. From a source checkout, `./cipher midi song.mid --out parts` installs only MIDI editing dependencies.
-- Desktop builds are made by hand now, not in CI.
+- Paste a recording link from [Evan Roth’s Public Domain Class of 2027](https://pd2027.evan-roth.com/) to split stems and cut samples.
+- **Old record** cleans up clicks and hiss. Key and bass detection improved.
+- Downloads include recording details. The CLI adds Stem Fission, batch jobs and model management.
 
 ## 0.2.0 (2026-12-25)
 

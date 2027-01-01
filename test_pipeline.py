@@ -9,7 +9,10 @@ import tempfile
 import threading
 import time
 from collections import Counter
+from http.client import HTTPMessage
+from io import BytesIO
 from pathlib import Path
+from urllib.request import Request
 
 import numpy as np
 import pretty_midi
@@ -18,11 +21,28 @@ import soundfile as sf
 
 import analyze
 import job_runner
+import pd2027
 from chop import chop_stems
 from chop_strategies import CURATED_PER_STEM_CAP, DRUM_LOOP_CAP
 from fs_utils import atomic_build_directory
 from job_store import load_jobs, save_job
 from telemetry import emit
+
+
+def test_pd2027_rejects_external_audio_and_redirects():
+    page = "https://pd2027.evan-roth.com/recording/dc-123/"
+    assert pd2027._audio_url(page, "/audio/yt/abcdefghijk.m4a") == (
+        "https://pd2027.evan-roth.com/audio/yt/abcdefghijk.m4a",
+        ".m4a",
+    )
+    archive = "https://archive.org/download/example/Side%20A.mp3"
+    assert pd2027._audio_url(page, archive) == (archive, ".mp3")
+    with pytest.raises(ValueError, match="Unsupported audio"):
+        pd2027._audio_url(page, "//example.org/track.mp3")
+    with pytest.raises(ValueError, match="Unexpected redirect"):
+        pd2027._ArchiveRedirects().redirect_request(
+            Request(archive), BytesIO(), 302, "", HTTPMessage(), "https://archive.org.example.org/"
+        )
 
 
 def test_job_roundtrip_is_atomic():

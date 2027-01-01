@@ -21,7 +21,7 @@ Dates show when Cipher added each tool.
 
 ## Quick start
 
-Use a recording you own or have permission to process. Analysis runs locally. The first run downloads the models it needs, which can take several gigabytes. YouTube links also contact YouTube.
+Use a recording you own or have permission to process. Analysis runs locally. The first run downloads the models it needs, which can take several gigabytes. Links contact the source site and its audio host.
 
 **Desktop:** install the [build prerequisites](docs/desktop.md#first-launch), then open the [release for your platform](https://github.com/jamiew/cipher/releases). The launcher installs Python and the audio libraries on first use. This README describes the latest source, which may include features not in the release.
 
@@ -34,7 +34,7 @@ uv run python serve.py
 
 Open [127.0.0.1:8765](http://127.0.0.1:8765) in your browser. For a separate window, run `./app.sh` instead.
 
-1. Drop an audio file on the library page or paste a YouTube link. Pick **quick** for your first run.
+1. Drop an audio file on the library page or paste a YouTube link or an [Evan Roth PD2027](https://pd2027.evan-roth.com/browse/) recording page with playable audio. Pick **quick** for your first run.
 2. Play a stem in the report. Choose **More → Cut More Samples**, or try **Dig** for an unexplored part.
 3. Star a sample and drag the handles while it loops. Hold Option or Alt to skip beat and hit snapping.
 4. **WAV** downloads the original cut. To export your trims, open **Digitakt Packs**, choose **Add Starred**, then **Build Pack**.

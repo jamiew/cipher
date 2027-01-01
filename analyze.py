@@ -21,6 +21,7 @@ import pretty_midi
 
 import names
 import old_record
+import pd2027
 import runtime_env  # noqa: F401  # configure caches before third-party imports
 import separate
 from fs_utils import DATA_ROOT, STEM_MODEL, atomic_build_directory, resolve_stored_input, stem_folder
@@ -1481,9 +1482,12 @@ def main(input_path: str, profile: str = "standard", old: bool = False):
     emit("starting", 1, "Preparing analysis", source=input_path, profile=profile)
     # if it's a URL, download first
     if input_path.startswith(("http://", "https://")):
-        emit("download", 3, "Downloading the YouTube audio")
+        emit("download", 3, "Downloading audio")
         print(f"→ downloading: {input_path}")
-        src, performer = download_youtube(input_path, DATA_ROOT / "media")
+        if page := pd2027.canonical_url(input_path):
+            src, performer = pd2027.download(page, DATA_ROOT / "media")
+        else:
+            src, performer = download_youtube(input_path, DATA_ROOT / "media")
         print(f"→ saved: {src.name}")
     else:
         src, performer = Path(input_path).resolve(), ""
@@ -1679,7 +1683,7 @@ def main(input_path: str, profile: str = "standard", old: bool = False):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("input", help="audio file or youtube URL")
+    ap.add_argument("input", help="audio file, YouTube URL or PD2027 recording URL")
     ap.add_argument(
         "--profile",
         default="standard",

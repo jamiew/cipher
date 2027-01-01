@@ -1,5 +1,5 @@
 """Local dev server for Cipher: serves all the reports plus a homepage listing
-analyzed songs and a form to kick off a new analysis from a youtube URL."""
+analyzed songs and a form to start an analysis from a link or audio file."""
 
 import html
 import http.server
@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import marks
+import pd2027
 from fs_utils import CODE_ROOT, DATA_ROOT, resolve_stored_input
 from job_store import ACTIVE_STATUSES, job_path, load_jobs, process_exists, save_job, stop_process_group
 from ui_common import FAVICON_SVG, display_title, nav_bar
@@ -86,6 +87,8 @@ def _source_key(src: str) -> str:
     parts = urlsplit(src)
     host = parts.netloc.lower().removeprefix("www.")
     query = parse_qs(parts.query)
+    if host == pd2027.HOST:
+        return pd2027.source_key(src)
     if host in {"youtube.com", "m.youtube.com", "music.youtube.com"}:
         if query.get("v"):
             return f"youtube:{query['v'][0]}"
@@ -103,7 +106,9 @@ def _song_source_keys(input_path: str) -> set[str]:
     if not input_path:
         return set()
     keys = {_source_key(input_path)}
-    if m := re.search(r"\[([\w-]{11})\]$", Path(input_path).stem):
+    if m := re.search(r"\[(pd27-[\w.-]+)\]$", Path(input_path).stem):
+        keys.add(m[1])
+    elif m := re.search(r"\[([\w-]{11})\]$", Path(input_path).stem):
         keys.add(f"youtube:{m.group(1)}")
     return keys
 
@@ -112,8 +117,10 @@ def _validated_web_source(src: str) -> tuple[str, bool]:
     """Validate browser-submitted sources and return the canonical value and URL flag."""
     parts = urlsplit(src)
     if parts.scheme in {"http", "https"}:
+        if page := pd2027.canonical_url(src):
+            return page, True
         if (parts.hostname or "").lower() not in YOUTUBE_HOSTS:
-            raise ValueError("Only YouTube URLs are accepted in the web interface.")
+            raise ValueError("Paste a YouTube link or a PD2027 recording link.")
         return src, True
     path = Path(src).expanduser().resolve()
     media_root = (ROOT / "media").resolve()
@@ -448,7 +455,7 @@ def _job_title(job: dict) -> str:
     except OSError, KeyError:
         head = ""
     m = re.search(r"^→ (?:saved|analyzing): (.+)$", head, re.M)
-    return display_title(Path(m.group(1).strip()).stem) if m else "YouTube link"
+    return display_title(Path(m.group(1).strip()).stem) if m else "Recording link"
 
 
 def _job_subtitle(job: dict) -> str:
@@ -889,7 +896,7 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
     )
     empty = (
         (
-            '<p class="empty">No songs yet. Paste a YouTube link, choose an audio file, or try one of these.</p>'
+            '<p class="empty">No songs yet. Paste a link, choose an audio file, or try one of these.</p>'
             f'<div class="suggestions">{suggestion_cards}</div>'
         )
         if not songs
@@ -1060,9 +1067,9 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
 <main>
 <form class="new-form" method="POST" action="/analyze">
   <h2>Analyze a song</h2>
-  <p class="sub">Paste a YouTube link, or bring your own audio. Cipher splits it into stems and cuts samples.</p>
+  <p class="sub">Paste a YouTube or PD2027 recording link, or bring your own audio. Cipher splits it into stems and cuts samples.</p>
   <div class="row">
-    <input type="url" name="url" placeholder="https://www.youtube.com/watch?v=…" required autofocus data-shortcut="url" aria-label="YouTube link">
+    <input type="url" name="url" placeholder="YouTube or PD2027 recording URL" required autofocus data-shortcut="url" aria-label="YouTube or PD2027 recording link">
     <button type="submit" class="go">Analyze</button>
   </div>
   <div class="drop-row">
@@ -1131,6 +1138,8 @@ def render_homepage(port: int = 8765, songs: list[dict] | None = None) -> str:
 // local files: the picker or a drop sends the file to /upload, which starts the job
 (() => {{
   const form = document.querySelector('.new-form');
+  const link = new URLSearchParams(location.search).get('url');
+  if (link && link.startsWith('https://{pd2027.HOST}/')) form.elements.url.value = link;
   const pick = form.querySelector('input[type=file]');
   const status = form.querySelector('.upload-status');
   async function upload(file) {{

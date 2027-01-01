@@ -153,7 +153,7 @@ class Shell:
                 raise ValueError(text)
             src, _ = serve._validated_web_source(text)
         except ValueError:
-            return {"message": "No YouTube link on the clipboard"}
+            return {"message": "No YouTube or PD2027 recording link on the clipboard"}
         return {"go": f"/jobs/{serve._queue_job(src, True, 'standard')}"}
 
     def open_folder(self) -> dict:
